@@ -105,7 +105,15 @@ PUNCH_IN = os.getenv("PUNCH_IN", "true").strip().lower() != "false"
 BGM_DIR = os.path.abspath(os.path.expanduser(
     os.getenv("BGM_DIR", os.path.join(os.path.dirname(__file__), "..", "assets", "bgm"))
 ))
-BGM_VOLUME = float(os.getenv("BGM_VOLUME", "0.12"))
+BGM_VOLUME = float(os.getenv("BGM_VOLUME", "0.22"))
+# No tracks in BGM_DIR → use a simple built-in beat so the ducking is still there.
+BGM_SYNTH = os.getenv("BGM_SYNTH", "true").strip().lower() != "false"
+# Drop the pauses between sentences (jump cuts).
+JUMP_CUTS = os.getenv("JUMP_CUTS", "true").strip().lower() != "false"
+# Whoosh / boom / pop. Put your own whoosh*.wav, boom*.wav, pop*.wav in assets/sfx to override.
+SFX_ENABLED = os.getenv("SFX", "true").strip().lower() != "false"
+# Meme sounds (assets/sfx/funny*, meme*) placed where Gemma thinks they fit.
+MEME_SFX = os.getenv("MEME_SFX", "true").strip().lower() != "false"
 FACE_MODEL_PATH = os.path.expanduser(
     os.getenv("FACE_MODEL_PATH", r"~/tools/models/face_detection_yunet_2023mar.onnx").strip()
 )

@@ -28,6 +28,20 @@ from .highlights import call_muapi_llm, get_highlights
 from .transcriber import transcribe
 
 
+def demote_game_dialogue(transcript: Dict, highlights: List[Dict]) -> List[Dict]:
+    """Clips that are mostly in-game NPC dialogue (not the streamer) drop to the bottom."""
+    from .highlights import game_share
+
+    out = []
+    for h in highlights:
+        share = game_share(transcript, float(h.get("start_time", 0)), float(h.get("end_time", 0)))
+        if share > 0.4:
+            print(f"[pipeline/local] skipping '{h.get('title')}': {share:.0%} game dialogue", flush=True)
+            h = {**h, "score": int(h.get("score", 0)) - 100}
+        out.append(h)
+    return out
+
+
 def _run_local(
     youtube_url: str,
     num_clips: int,
@@ -111,6 +125,7 @@ def _run_local(
     if not all_highlights:
         raise RuntimeError("Highlight generator returned zero clips.")
 
+    all_highlights = demote_game_dialogue(transcript, all_highlights)
     top = sorted(all_highlights, key=lambda h: int(h.get("score", 0)), reverse=True)[:num_clips]
     print(f"[pipeline/local] cropping {len(top)} of {len(all_highlights)} candidates", flush=True)
 

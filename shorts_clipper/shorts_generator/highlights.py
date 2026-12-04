@@ -54,6 +54,7 @@ Rules:
 - Duration sweet spot: 45-90 seconds. Go shorter (20-44s) only for a perfect standalone one-liner. Go longer (91-180s) only when a story arc needs full context to land
 - Never cut mid-sentence or mid-thought — each clip must feel complete and self-contained
 - Clips must not overlap significantly with each other
+- Lines marked [GAME] are in-game NPC / cutscene dialogue, NOT the creator. A highlight must be built around the creator's own words and reactions (unmarked lines). [GAME] lines may give context but are never the hook_sentence, and never pick a clip that is mostly [GAME] lines
 - Score 0-100 on viral potential (not general quality)
 - {num_clips_instruction}
 - For each highlight, identify the single best "hook_sentence" — the opening line that would make someone stop scrolling
@@ -178,15 +179,59 @@ def detect_content_type(transcript: Dict, llm_fn: LLMFn = call_muapi_llm) -> Dic
         return {"content_type": "other", "density": "medium"}
 
 
+_DEVANAGARI = re.compile(r"[\u0900-\u097F]")
+_LATIN = re.compile(r"[A-Za-z]")
+
+
+def is_game_line(text: str, hindi_run: bool) -> bool:
+    """In a Hindi stream, whisper writes the streamer in Devanagari; whole English
+    sentences are almost always in-game NPC / cutscene dialogue."""
+    if not hindi_run:
+        return False
+    d, l = len(_DEVANAGARI.findall(text)), len(_LATIN.findall(text))
+    return l > 12 and l > 2 * d
+
+
+def is_hindi_run(transcript: Dict) -> bool:
+    text = " ".join(str(s.get("text", "")) for s in transcript.get("segments", []))
+    return len(_DEVANAGARI.findall(text)) > len(_LATIN.findall(text))
+
+
+def game_share(transcript: Dict, start: float, end: float) -> float:
+    """Fraction of the speech in [start, end] that is game dialogue (0 = all streamer)."""
+    hindi = transcript.get("_hindi_run")
+    if hindi is None:
+        hindi = is_hindi_run(transcript)
+    game = total = 0
+    for seg in transcript.get("segments", []):
+        if seg["end"] <= start or seg["start"] >= end:
+            continue
+        n = len(str(seg.get("text", "")))
+        total += n
+        if is_game_line(str(seg.get("text", "")), hindi):
+            game += n
+    return game / total if total else 0.0
+
+
 def build_transcript_text(transcript: Dict) -> str:
     """Timestamps are relative to the chunk start (`_offset`), matching the
-    chunk-relative duration the model is told about; callers add the offset back."""
+    chunk-relative duration the model is told about; callers add the offset back.
+    In Hindi streams, English-only lines are marked [GAME] (NPC / cutscene audio)."""
     segments = transcript.get("segments", [])
     offset = float(transcript.get("_offset", 0))
-    return "\n".join(f"[{s['start'] - offset:.1f}s] {s['text'].strip()}" for s in segments)
+    hindi = transcript.get("_hindi_run")
+    if hindi is None:
+        hindi = is_hindi_run(transcript)
+    lines = []
+    for s in segments:
+        text = s["text"].strip()
+        tag = "[GAME] " if is_game_line(text, hindi) else ""
+        lines.append(f"[{s['start'] - offset:.1f}s] {tag}{text}")
+    return "\n".join(lines)
 
 
 def chunk_transcript(transcript: Dict) -> List[Dict]:
+    transcript["_hindi_run"] = is_hindi_run(transcript)
     segments = transcript.get("segments", [])
     duration = transcript.get("duration", segments[-1]["end"] if segments else 0)
     chunks = []

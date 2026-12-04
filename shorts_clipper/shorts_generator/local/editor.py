@@ -1,12 +1,14 @@
 """Short-form editing layer: turns a highlight into a finished, "edited" short.
 
-One ffmpeg pass per short:
+Per short:
+  jump cuts (pauses removed, using word timestamps)
   layout (facecam-on-top stack / blurred background / centre crop)
-  + punch-in zoom on loud moments
+  + punch-in zoom on loud moments, tighter framing on alternate cuts, shake + flash on the big hit
+  + whoosh / boom / pop sound effects
   + word-by-word karaoke captions (Hinglish Roman or Devanagari)
   + hook title for the first seconds
   + progress bar, white flash intro
-  + optional background music, ducked under the voice
+  + background music (your tracks or a built-in beat), ducked under the voice, loudness -14 LUFS
 
 Ported / adapted from MIT-licensed projects (see THIRD_PARTY_NOTICES.md):
   * OpenShorts (c) 2024 OpenShorts — karaoke ASS generation (subtitles.generate_ass),
@@ -32,7 +34,12 @@ from ..config import (
     CAPTION_PRESET,
     CAPTION_SCRIPT,
     FACE_MODEL_PATH,
+    BGM_SYNTH,
     HOOK_SECONDS,
+    JUMP_CUTS,
+    MEME_SFX,
+    PUNCH_IN,
+    SFX_ENABLED,
 )
 
 OUT_W, OUT_H = 1080, 1920
@@ -244,11 +251,14 @@ def detect_facecam(source: str, start: float, end: float, samples: int = 12) -> 
 # ---------------------------------------------------------------------------
 # Punch-in zoom (OpenShorts punch_in.py: loud beats → short eased push)
 # ---------------------------------------------------------------------------
-PUNCH_ZOOM, RISE, HOLD, FALL = 1.12, 0.25, 1.30, 0.55
+# Snappy punch: fast push in, short hold, quick release (shorts-style, not documentary).
+PUNCH_ZOOM, RISE, HOLD, FALL = 1.16, 0.12, 0.90, 0.30
+CUT_ZOOM = 1.08      # every other jump-cut segment is framed tighter (hides the cut)
+SHAKE_PX, SHAKE_LEN = 16, 0.40
 
 
-def emphasis_times(source: str, start: float, end: float, min_gap: float = 12.0,
-                   prominence: float = 0.6, skip_first: float = 2.0) -> List[float]:
+def emphasis_times(source: str, start: float, end: float, min_gap: float = 4.0,
+                   prominence: float = 0.45, skip_first: float = 1.0) -> List[float]:
     """Seconds (relative to clip) where loudness jumps well above the clip's baseline."""
     try:
         raw = subprocess.run(
@@ -277,29 +287,330 @@ def emphasis_times(source: str, start: float, end: float, min_gap: float = 12.0,
     return times
 
 
-def _zoom_expr(beats: List[float]) -> str:
-    if not beats:
-        return "1"
-    parts = []
-    for b in beats:
-        parts.append(
-            f"if(between(t,{b:.2f},{b + RISE:.2f}),(t-{b:.2f})/{RISE},"
-            f"if(between(t,{b + RISE:.2f},{b + RISE + HOLD:.2f}),1,"
-            f"if(between(t,{b + RISE + HOLD:.2f},{b + RISE + HOLD + FALL:.2f}),"
-            f"1-(t-{b + RISE + HOLD:.2f})/{FALL},0)))"
-        )
-    amount = parts[0]
-    for p in parts[1:]:
-        amount = f"max({amount},{p})"
-    return f"(1+{PUNCH_ZOOM - 1:.3f}*{amount})"
+def _zoom_expr(beats: List[float], tight_segments: Optional[List[Tuple[float, float]]] = None) -> str:
+    """Zoom factor over time: punch-ins on loud beats × tighter framing on alternate jump cuts."""
+    factors = []
+    if beats:
+        parts = []
+        for b in beats:
+            parts.append(
+                f"if(between(t,{b:.2f},{b + RISE:.2f}),(t-{b:.2f})/{RISE},"
+                f"if(between(t,{b + RISE:.2f},{b + RISE + HOLD:.2f}),1,"
+                f"if(between(t,{b + RISE + HOLD:.2f},{b + RISE + HOLD + FALL:.2f}),"
+                f"1-(t-{b + RISE + HOLD:.2f})/{FALL},0)))"
+            )
+        amount = parts[0]
+        for p in parts[1:]:
+            amount = f"max({amount},{p})"
+        factors.append(f"(1+{PUNCH_ZOOM - 1:.3f}*{amount})")
+    if tight_segments:
+        on = "+".join(f"between(t,{a:.3f},{b - 0.001:.3f})" for a, b in tight_segments)
+        factors.append(f"(1+{CUT_ZOOM - 1:.3f}*min(1,{on}))")
+    return "*".join(factors) if factors else "1"
 
 
-def _zoomed(w: int, h: int, zexpr: str) -> str:
-    """scale up per frame by zexpr, then crop back to w x h around the centre."""
-    if zexpr == "1":
+def _shake_expr(hits: List[float], freq: float = 71.0) -> str:
+    """Decaying camera shake (pixels, oscillating) starting at each impact time."""
+    if not hits:
+        return "0"
+    terms = [f"between(t,{h:.2f},{h + SHAKE_LEN:.2f})*(1-(t-{h:.2f})/{SHAKE_LEN})" for h in hits]
+    return f"{SHAKE_PX}*sin(t*{freq})*({'+'.join(terms)})"
+
+
+def _zoomed(w: int, h: int, motion) -> str:
+    """Scale up per frame by the zoom expression, then crop back to w x h (with optional shake).
+
+    `motion` is a zoom expression string or a (zoom, shake_x, shake_y) tuple."""
+    zexpr, sx, sy = (motion, "0", "0") if isinstance(motion, str) else motion
+    if zexpr == "1" and sx == "0":
         return f"scale={w}:{h}"
-    return (f"scale=w='trunc({w}*{zexpr}/2)*2':h='trunc({h}*{zexpr}/2)*2':eval=frame,"
-            f"crop={w}:{h}")
+    if zexpr == "1":
+        zexpr = "1.04"  # leave room for the shake
+    crop = f"crop={w}:{h}"
+    if sx != "0":
+        crop += f":x='(iw-ow)/2+{sx}':y='(ih-oh)/2+{sy}'"
+    return (f"scale=w='trunc({w}*{zexpr}/2)*2':h='trunc({h}*{zexpr}/2)*2':eval=frame,{crop}")
+
+
+# ---------------------------------------------------------------------------
+# Jump cuts: drop the pauses between phrases (uses the word timestamps)
+# ---------------------------------------------------------------------------
+JUMP_MIN_GAP, JUMP_PAD_BEFORE, JUMP_PAD_AFTER = 0.40, 0.08, 0.18
+
+
+def vad_ranges(source: str, start: float, end: float) -> List[Tuple[float, float]]:
+    """Speech ranges (clip-relative seconds) from Silero VAD via whisper.cpp. Empty if unavailable.
+
+    whisper's word timestamps run back-to-back through pauses, so they can't find the gaps."""
+    from ..config import WHISPER_CPP_BIN, WHISPER_CPP_VAD_MODEL
+
+    tool = os.path.join(os.path.dirname(WHISPER_CPP_BIN), "whisper-vad-speech-segments.exe")
+    if not (os.path.isfile(tool) and os.path.isfile(WHISPER_CPP_VAD_MODEL)):
+        return []
+    with tempfile.TemporaryDirectory(prefix="vad_") as tmp:
+        wav = os.path.join(tmp, "a.wav")
+        _run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{start:.3f}", "-i", source,
+              "-t", f"{end - start:.3f}", "-vn", "-ac", "1", "-ar", "16000", wav])
+        out = subprocess.run([tool, "-vm", WHISPER_CPP_VAD_MODEL, "-f", wav, "-vsd", "250", "-vp", "60", "-np"],
+                             capture_output=True, text=True, errors="replace").stdout
+    ranges = []
+    for m in re.finditer(r"start\s*=\s*([\d.]+),\s*end\s*=\s*([\d.]+)", out):
+        ranges.append((float(m.group(1)) / 100.0, float(m.group(2)) / 100.0))  # centiseconds
+    return ranges
+
+
+def speech_segments(words: List[Dict], duration: float,
+                    speech: Optional[List[Tuple[float, float]]] = None) -> List[Tuple[float, float]]:
+    """Ranges to keep: speech (VAD ranges, else words) merged across short gaps, padded."""
+    items = speech if speech else [(w["start"], w["end"]) for w in words]
+    if not items:
+        return [(0.0, duration)]
+    segs: List[List[float]] = []
+    for a, b in sorted(items):
+        s = max(0.0, a - JUMP_PAD_BEFORE)
+        e = min(duration, b + JUMP_PAD_AFTER)
+        if segs and s - segs[-1][1] < JUMP_MIN_GAP:
+            segs[-1][1] = max(segs[-1][1], e)
+        else:
+            segs.append([s, e])
+    # Keep the very start (hook) and let the last line breathe.
+    segs[0][0] = 0.0 if segs[0][0] < 0.6 else segs[0][0]
+    segs[-1][1] = min(duration, segs[-1][1] + 0.25)
+    return [(round(a, 3), round(b, 3)) for a, b in segs if b - a > 0.15]
+
+
+def apply_jump_cuts(source: str, start: float, end: float, words: List[Dict], out: str) -> Tuple[List[Dict], List[Tuple[float, float]], float]:
+    """Write `out` containing only the kept speech ranges of source[start:end].
+
+    Returns (words retimed to the new clip, kept segments in new-clip time, new duration).
+    If cutting would save less than a second it does nothing and returns ([], [], 0)."""
+    duration = end - start
+    keep = speech_segments(words, duration, vad_ranges(source, start, end))
+    kept_total = sum(b - a for a, b in keep)
+    if duration - kept_total < 1.0 or len(keep) < 2:
+        return [], [], 0.0
+    sel = "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in keep)
+    vf = f"fps=30,select='{sel}',setpts=N/30/TB"
+    af = f"aselect='{sel}',asetpts=N/SR/TB,aresample=async=1"
+    _run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{start:.3f}", "-t", f"{duration:.3f}",
+          "-i", source, "-vf", vf, "-af", af,
+          "-c:v", "libx264", "-preset", "veryfast", "-crf", "14", "-c:a", "pcm_s16le", out])
+
+    # Map old clip time → new clip time.
+    new_segs, offsets, acc = [], [], 0.0
+    for a, b in keep:
+        new_segs.append((acc, acc + (b - a)))
+        offsets.append((a, b, acc))
+        acc += b - a
+
+    def remap(t: float) -> Optional[float]:
+        for a, b, off in offsets:
+            if t <= b + 1e-3:  # inside this segment, or in the dropped pause before it
+                return off + max(t, a) - a
+        return None
+
+    retimed = []
+    for w in words:
+        s, e = remap(w["start"]), remap(w["end"])
+        if s is None:
+            continue
+        retimed.append({**w, "start": s, "end": e if e is not None and e > s else s + 0.15})
+    return retimed, new_segs, acc
+
+
+# ---------------------------------------------------------------------------
+# Sound design: synthesized whoosh / boom / pop (or your own in assets/sfx) + music bed
+# ---------------------------------------------------------------------------
+SR = 48000
+SFX_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "assets", "sfx"))
+
+
+def _load_audio(path: str) -> Optional[np.ndarray]:
+    try:
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"],
+                             capture_output=True, check=True).stdout
+        a = np.frombuffer(raw, dtype=np.float32).copy()
+        return a / (np.abs(a).max() + 1e-6) if len(a) else None
+    except Exception:
+        return None
+
+
+def _user_sfx(name: str, max_len: Optional[float] = None) -> Optional[np.ndarray]:
+    """A random file from assets/sfx whose name starts with `name`, trimmed to max_len with a fade."""
+    if not os.path.isdir(SFX_DIR):
+        return None
+    files = sorted(f for f in os.listdir(SFX_DIR)
+                   if f.lower().startswith(name) and f.lower().endswith((".wav", ".mp3", ".ogg", ".m4a")))
+    if not files:
+        return None
+    a = _load_audio(os.path.join(SFX_DIR, random.choice(files)))
+    if a is not None and max_len and len(a) > int(max_len * SR):
+        a = a[: int(max_len * SR)].copy()
+        fade = int(0.35 * SR)
+        a[-fade:] *= np.linspace(1, 0, fade, dtype=np.float32)
+    return a
+
+
+SFX_MOMENTS_PROMPT = """You add meme sound effects to a short gaming clip (Hindi/Hinglish streamer).
+Below are the spoken lines with their start time in seconds.
+
+Pick moments ONLY if they clearly fit, otherwise return empty lists (most clips need none):
+- "funny": a fail, a dumb mistake, an awkward or silly moment, a joke landing -> a duck "quack" plays.
+- "wait": someone waited a long time / "kitna time laga" / "finally" / time passing -> "2000 years later" plays.
+At most 1 of each. Use the start time of the line where it happens.
+
+Lines:
+{lines}
+
+Return JSON: {{"funny": [seconds], "wait": [seconds]}}"""
+
+
+def pick_sfx_moments(words: List[Dict], duration: float) -> Dict[str, List[float]]:
+    """Ask Gemma where meme sounds fit (quack, 2000-years-later). Empty when nothing fits."""
+    if not words:
+        return {"funny": [], "wait": []}
+    lines, cur, cur_t = [], [], None
+    for w in words:
+        if cur_t is None:
+            cur_t = w["start"]
+        cur.append(w["word"])
+        if len(cur) >= 8:
+            lines.append(f"{cur_t:.1f}: {' '.join(cur)}")
+            cur, cur_t = [], None
+    if cur:
+        lines.append(f"{cur_t:.1f}: {' '.join(cur)}")
+    try:
+        from .llm import call_local_llm
+
+        data = json.loads(call_local_llm(SFX_MOMENTS_PROMPT.format(lines="\n".join(lines))))
+    except Exception:
+        return {"funny": [], "wait": []}
+    out = {}
+    for key in ("funny", "wait"):
+        vals = data.get(key) if isinstance(data, dict) else None
+        times = []
+        for v in (vals or [])[:1]:
+            try:
+                t = float(v)
+            except (TypeError, ValueError):
+                continue
+            if 0.5 <= t <= duration - 1.0:
+                times.append(round(t, 2))
+        out[key] = times
+    return out
+
+
+def _whoosh(length: float = 0.45) -> np.ndarray:
+    n = int(SR * length)
+    rng = np.random.default_rng(7)
+    noise = rng.standard_normal(n).astype(np.float32)
+    # Swept one-pole low-pass: cutoff rises then falls → "air rushing past".
+    t = np.linspace(0, 1, n, dtype=np.float32)
+    cutoff = 300 + 5200 * np.sin(np.pi * t) ** 2
+    alpha = 1 - np.exp(-2 * np.pi * cutoff / SR)
+    out = np.empty(n, dtype=np.float32)
+    y = 0.0
+    for i in range(n):
+        y += alpha[i] * (noise[i] - y)
+        out[i] = y
+    env = np.sin(np.pi * np.clip(t / 0.75, 0, 1)) ** 2 * np.where(t > 0.75, np.exp(-(t - 0.75) * 12), 1)
+    out *= env
+    return out / (np.abs(out).max() + 1e-6)
+
+
+def _boom(length: float = 0.9) -> np.ndarray:
+    t = np.arange(int(SR * length), dtype=np.float32) / SR
+    phase = 2 * np.pi * (95 * t - 38 * t * t)  # pitch drops ~95 → 30 Hz
+    body = np.sin(phase) * np.exp(-4.5 * t)
+    click = np.random.default_rng(3).standard_normal(len(t)).astype(np.float32) * np.exp(-60 * t) * 0.5
+    out = np.tanh(2.2 * (body + click))
+    return (out / (np.abs(out).max() + 1e-6)).astype(np.float32)
+
+
+def _pop(length: float = 0.16) -> np.ndarray:
+    t = np.arange(int(SR * length), dtype=np.float32) / SR
+    out = np.sin(2 * np.pi * (520 * t + 2600 * t * t)) * np.exp(-28 * t)
+    return out.astype(np.float32)
+
+
+def build_sfx_track(duration: float, whooshes: List[float], booms: List[float], pops: List[float],
+                    funny: List[float] = (), wait: List[float] = (), outro: bool = True) -> Tuple[np.ndarray, List[str]]:
+    """Sound-effect layer. Your files in assets/sfx (boom*, whoosh*, pop*, funny*, meme*, outro*)
+    win over the synthesized ones. Returns (track, list of sounds used)."""
+    track = np.zeros(int(SR * duration) + SR, dtype=np.float32)
+    used: List[str] = []
+    # kind: (user-file prefix, max seconds, synth fallback, gain, lead-in seconds, times)
+    plan = [
+        ("whoosh", 1.0, _whoosh, 0.35, 0.30, whooshes),
+        ("boom", 2.5, _boom, 0.55, 0.0, booms),
+        ("pop", 0.6, _pop, 0.45, 0.0, pops),
+        ("funny", 1.5, None, 0.70, 0.0, list(funny)),
+        ("meme", 4.0, None, 0.80, 0.0, list(wait)),
+    ]
+    for kind, max_len, synth, gain, lead, times in plan:
+        if not times:
+            continue
+        clip = _user_sfx(kind, max_len)
+        if clip is None:
+            if synth is None:
+                continue
+            clip = synth()
+        for t in times:
+            i = max(0, int((t - lead) * SR))
+            seg = clip[: max(0, len(track) - i)]
+            track[i:i + len(seg)] += gain * seg
+        used.append(f"{len(times)} {kind}")
+    if outro:
+        clip = _user_sfx("outro", 2.0)
+        if clip is not None and duration > len(clip) / SR + 2:
+            i = int(duration * SR) - len(clip)
+            track[i:i + len(clip)] += 0.6 * clip
+            used.append("outro")
+    return track[: int(SR * duration)], used
+
+
+def synth_music_bed(duration: float, bpm: int = 96) -> np.ndarray:
+    """Simple royalty-free beat (kick, hats, sub bass) used when assets/bgm is empty."""
+    n = int(SR * duration)
+    out = np.zeros(n + SR, dtype=np.float32)
+    beat = 60.0 / bpm
+    kt = np.arange(int(SR * 0.35), dtype=np.float32) / SR
+    kick = np.sin(2 * np.pi * (110 * kt - 120 * kt * kt)) * np.exp(-9 * kt)
+    ht = np.arange(int(SR * 0.05), dtype=np.float32) / SR
+    hat = np.random.default_rng(11).standard_normal(len(ht)).astype(np.float32) * np.exp(-90 * ht)
+    hat = np.diff(hat, prepend=0) * 0.6  # crude high-pass
+    roots = [55.0, 43.65, 65.41, 49.0]  # A1 F1 C2 G1
+    bar = 4 * beat
+    b = 0
+    t0 = 0.0
+    while t0 < duration:
+        i = int(t0 * SR)
+        if b % 4 in (0, 2) or b % 8 == 7:
+            out[i:i + len(kick)] += 0.9 * kick[: max(0, len(out) - i)]
+        j = int((t0 + beat / 2) * SR)
+        out[j:j + len(hat)] += 0.35 * hat[: max(0, len(out) - j)]
+        if b % 4 == 0:
+            f = roots[(b // 4) % len(roots)]
+            st = np.arange(int(SR * bar), dtype=np.float32) / SR
+            bass = 0.35 * np.sin(2 * np.pi * f * st) * np.minimum(1, st * 20) * np.exp(-0.6 * st)
+            out[i:i + len(bass)] += bass[: max(0, len(out) - i)]
+        b += 1
+        t0 += beat
+    out = out[:n]
+    fade = min(n, SR)
+    out[-fade:] *= np.linspace(1, 0, fade, dtype=np.float32)
+    return out / (np.abs(out).max() + 1e-6)
+
+
+def write_wav(path: str, mono: np.ndarray) -> None:
+    import wave
+
+    pcm = (np.clip(mono, -1, 1) * 32767).astype(np.int16)
+    with wave.open(path, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(SR)
+        w.writeframes(pcm.tobytes())
 
 
 # ---------------------------------------------------------------------------
@@ -563,14 +874,28 @@ def pick_bgm() -> Optional[str]:
     return random.choice(tracks) if tracks else None
 
 
-def bgm_filter(voice: str, music: str, volume: float) -> str:
-    return (
-        f"{voice}aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,volume=1.15[voc];"
-        f"{music}aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,volume={volume}[bgm];"
-        f"[voc]asplit=2[voc_sc][voc_mix];"
-        f"[bgm][voc_sc]sidechaincompress=threshold=0.08:ratio=5.0:attack=100:release=1000[bgm_d];"
-        f"[voc_mix][bgm_d]amix=inputs=2:duration=first:normalize=0[aout]"
-    )
+def audio_filter(voice: str, music: Optional[str], sfx: Optional[str], music_volume: float) -> str:
+    """Voice + (music ducked under the voice, opensource-clipping style) + sound effects, loudness-normalised."""
+    fmt = "aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo"
+    g = f"{voice}{fmt},volume=1.1[voc]"
+    mix = ["[voc_mix]"]
+    if music:
+        g += (f";{music}{fmt},volume={music_volume}[bgm]"
+              f";[voc]asplit=2[voc_sc][voc_mix]"
+              # Strong, quick ducking: music drops while you talk and swells back in the pauses.
+              f";[bgm][voc_sc]sidechaincompress=threshold=0.03:ratio=10:attack=15:release=350:makeup=1[bgm_d]")
+        mix.append("[bgm_d]")
+    else:
+        g += ";[voc]anull[voc_mix]"
+    if sfx:
+        g += f";{sfx}{fmt}[fx]"
+        mix.append("[fx]")
+    if len(mix) > 1:
+        g += f";{''.join(mix)}amix=inputs={len(mix)}:duration=first:normalize=0[premix]"
+    else:
+        g += ";[voc_mix]anull[premix]"
+    g += ";[premix]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[aout]"
+    return g
 
 
 # ---------------------------------------------------------------------------
@@ -590,64 +915,99 @@ def render_short(
     punch_in: bool = True,
     music: bool = True,
 ) -> Dict:
-    """Edit one short in a single ffmpeg pass. Returns what was applied."""
-    duration = end - start
+    """Edit one short. Returns what was applied."""
     src_w, src_h, _fps = _probe_size(source)
     applied: Dict = {}
-
-    # 1. words → captions
-    if words is None:
-        words = clip_words(source, start, end, language)
-    script = (caption_script or CAPTION_SCRIPT or "roman").lower()
-    if words and script == "roman":
-        words = romanize_words(words)
-    applied["caption_words"] = len(words)
-
-    # 2. punch-in beats
-    beats = emphasis_times(source, start, end) if punch_in else []
-    applied["punch_ins"] = beats
-    zexpr = _zoom_expr(beats)
-
-    # 3. layout
-    vertical = src_h > src_w
-    cam = None
-    if not vertical and layout in ("auto", "stack"):
-        cam = detect_facecam(source, start, end)
-    if vertical:
-        graph, pos = vertical_layout(zexpr)
-        applied["layout"] = "vertical"
-    elif cam:
-        graph, pos = stack_layout(src_w, src_h, cam, zexpr)
-        applied["layout"] = f"stack (facecam {cam})"
-    elif layout == "center":
-        graph, pos = center_layout(src_w, src_h, zexpr)
-        applied["layout"] = "center"
-    else:
-        graph, pos = blur_layout(src_w, src_h, zexpr)
-        applied["layout"] = "blur"
-
     work = tempfile.mkdtemp(prefix="edit_")
     try:
+        # 1. words → captions
+        if words is None:
+            words = clip_words(source, start, end, language)
+        script = (caption_script or CAPTION_SCRIPT or "roman").lower()
+        if words and script == "roman":
+            words = romanize_words(words)
+
+        # 2. layout geometry from the original footage (facecam needs the full context)
+        vertical = src_h > src_w
+        cam = None
+        if not vertical and layout in ("auto", "stack"):
+            cam = detect_facecam(source, start, end)
+
+        # 3. jump cuts: drop the pauses, retime the words
+        clip_src, clip_start, duration = source, start, end - start
+        segments: List[Tuple[float, float]] = []
+        if JUMP_CUTS and words:
+            tight = os.path.join(work, "tight.mkv")
+            retimed, segments, new_dur = apply_jump_cuts(source, start, end, words, tight)
+            if segments:
+                applied["jump_cuts"] = f"{len(segments) - 1} cuts, {duration:.1f}s → {new_dur:.1f}s"
+                words, clip_src, clip_start, duration = retimed, tight, 0.0, new_dur
+        applied["caption_words"] = len(words)
+
+        # 4. motion: punch-ins on loud moments, tighter framing on alternate cuts, shake on the biggest hit
+        beats = emphasis_times(clip_src, clip_start, clip_start + duration) if punch_in and PUNCH_IN else []
+        tight_segs = segments[1::2]
+        loudest = _loudest(clip_src, clip_start, duration, beats)
+        hits = [loudest] if loudest is not None else []
+        zexpr = _zoom_expr(beats, tight_segs)
+        motion = (zexpr, _shake_expr(hits, 71.0), _shake_expr(hits, 53.0))
+        applied["punch_ins"] = beats
+        applied["shake"] = hits
+
+        if vertical:
+            graph, pos = vertical_layout(motion)
+            applied["layout"] = "vertical"
+        elif cam:
+            graph, pos = stack_layout(src_w, src_h, cam, motion)
+            applied["layout"] = f"stack (facecam {cam})"
+        elif layout == "center":
+            graph, pos = center_layout(src_w, src_h, motion)
+            applied["layout"] = "center"
+        else:
+            graph, pos = blur_layout(src_w, src_h, motion)
+            applied["layout"] = "blur"
+
         # libass on Windows: keep the subtitle + fonts paths relative to ffmpeg's cwd
         # (absolute "C:\..." paths need fragile escaping inside a filtergraph).
         shutil.copytree(FONT_DIR, os.path.join(work, "fonts"))
         has_caps = write_captions(words, os.path.join(work, "subs.ass"), pos["caption_y"],
                                   caption_preset or CAPTION_PRESET)
         hook = make_hook_image(title, os.path.join(work, "hook.png")) if title else None
-        track = pick_bgm() if music else None
-        applied.update(captions=has_caps, hook=bool(hook), music=os.path.basename(track) if track else None)
 
-        inputs = ["-ss", f"{start:.3f}", "-t", f"{duration:.3f}", "-i", os.path.abspath(source)]
+        # 5. sound: whoosh into each punch-in, boom on the big hit, pop when the title lands
+        sfx_path = None
+        if SFX_ENABLED:
+            whooshes = sorted(set(beats) | {a for a, _ in tight_segs[:6]})
+            pops = [0.05] if hook else []
+            memes = pick_sfx_moments(words, duration) if MEME_SFX else {"funny": [], "wait": []}
+            fx, used = build_sfx_track(duration, whooshes, hits, pops,
+                                       funny=memes["funny"], wait=memes["wait"])
+            write_wav(os.path.join(work, "sfx.wav"), fx)
+            sfx_path = "sfx.wav"
+            applied["sfx"] = ", ".join(used)
+        track = pick_bgm() if music else None
+        if music and track is None and BGM_SYNTH:
+            write_wav(os.path.join(work, "bed.wav"), synth_music_bed(duration))
+            track = "bed.wav"
+        applied.update(captions=has_caps, hook=bool(hook),
+                       music=("built-in beat" if track == "bed.wav" else os.path.basename(track)) if track else None)
+
+        inputs = ["-ss", f"{clip_start:.3f}", "-t", f"{duration:.3f}", "-i", os.path.abspath(clip_src)]
         idx = 1
-        hook_idx = bar_idx = music_idx = None
+        hook_idx = music_idx = sfx_idx = None
         if hook:
-            inputs += ["-loop", "1", "-t", f"{duration:.3f}", "-i", "hook.png"]
+            hs = min(HOOK_SECONDS, duration)
+            n_frames = _hook_frames(os.path.join(work, "hook.png"), os.path.join(work, "hook_%03d.png"), hs)
+            inputs += ["-framerate", "30", "-i", "hook_%03d.png"]
             hook_idx, idx = idx, idx + 1
         inputs += ["-f", "lavfi", "-i", f"color=c=0xFFE500:s={OUT_W}x12:r=30:d={duration:.3f}"]
         bar_idx, idx = idx, idx + 1
         if track:
             inputs += ["-stream_loop", "-1", "-i", track]
             music_idx, idx = idx, idx + 1
+        if sfx_path:
+            inputs += ["-i", sfx_path]
+            sfx_idx, idx = idx, idx + 1
 
         chain = graph
         last = "base"
@@ -655,26 +1015,80 @@ def render_short(
             chain += f";[{last}]ass=subs.ass:fontsdir=fonts[cap]"
             last = "cap"
         if hook:
-            hs = min(HOOK_SECONDS, duration)
-            chain += (f";[{hook_idx}:v]format=rgba,fade=out:st={max(0.0, hs - 0.3):.2f}:d=0.3:alpha=1[hk]"
-                      f";[{last}][hk]overlay=x=(W-w)/2:y={pos['hook_y']}:enable='lte(t,{hs:.2f})'[hooked]")
+            # Title slams in (1.3x → 1x) and fades out: pre-rendered frames on a fixed canvas.
+            pad_y = int(hook[1] * HOOK_SLAM / 2)
+            chain += (f";[{hook_idx}:v]format=rgba[hk]"
+                      f";[{last}][hk]overlay=x=(W-w)/2:y={pos['hook_y'] - pad_y}:eof_action=pass[hooked]")
             last = "hooked"
-        chain += (f";[{last}][{bar_idx}:v]overlay=x='-w+w*t/{duration:.3f}':y=H-12:shortest=1,"
-                  f"fade=in:st=0:d=0.25:color=white,format=yuv420p[v]")
-        maps = ["-map", "[v]"]
-        if track:
-            chain += ";" + bgm_filter("[0:a]", f"[{music_idx}:a]", BGM_VOLUME)
-            maps += ["-map", "[aout]"]
-        else:
-            maps += ["-map", "0:a:0?"]
+        flash = "".join(f",eq=brightness=0.35:enable='between(t,{h:.2f},{h + 0.07:.2f})'" for h in hits)
+        chain += (f";[{last}][{bar_idx}:v]overlay=x='-w+w*t/{duration:.3f}':y=H-12:shortest=1"
+                  f"{flash},fade=in:st=0:d=0.25:color=white,format=yuv420p[v]")
+        chain += ";" + audio_filter(
+            "[0:a]",
+            f"[{music_idx}:a]" if music_idx is not None else None,
+            f"[{sfx_idx}:a]" if sfx_idx is not None else None,
+            BGM_VOLUME,
+        )
+        maps = ["-map", "[v]", "-map", "[aout]"]
 
         cmd = (["ffmpeg", "-y", "-loglevel", "error"] + inputs +
                ["-filter_complex", chain] + maps +
                ["-t", f"{duration:.3f}", "-c:v", "libx264", "-preset", "fast", "-crf", "20",
-                "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", os.path.abspath(out_path)])
+                "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", os.path.abspath(out_path)])
         proc = subprocess.run(cmd, cwd=work, capture_output=True, text=True, encoding="utf-8", errors="replace")
         if proc.returncode != 0:
             raise RuntimeError("ffmpeg edit failed: " + proc.stderr.strip()[-800:])
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return applied
+
+
+HOOK_SLAM = 0.30  # title starts 30% bigger
+
+
+def _hook_frames(png: str, pattern: str, seconds: float, fps: int = 30) -> int:
+    """Animated title: slam-in (scale) for 0.18 s, hold, fade-out for 0.3 s; fixed canvas size."""
+    from PIL import Image
+
+    img = Image.open(png).convert("RGBA")
+    w, h = img.size
+    cw, ch = int(w * (1 + HOOK_SLAM)) // 2 * 2, int(h * (1 + HOOK_SLAM)) // 2 * 2
+    n = max(1, int(seconds * fps))
+    cache = {}
+    for k in range(n):
+        t = k / fps
+        sc = 1 + HOOK_SLAM * max(0.0, 1 - t / 0.18) ** 2
+        alpha = min(1.0, max(0.0, (seconds - t) / 0.3), t / 0.06 if t < 0.06 else 1.0)
+        key = (round(sc, 3), round(alpha, 2))
+        if key not in cache:
+            frame = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+            im = img.resize((max(1, int(w * sc)), max(1, int(h * sc))), Image.LANCZOS)
+            if alpha < 1:
+                a = im.getchannel("A").point(lambda v: int(v * alpha))
+                im.putalpha(a)
+            frame.alpha_composite(im, ((cw - im.width) // 2, (ch - im.height) // 2))
+            cache[key] = frame
+        cache[key].save(pattern % k, compress_level=1)
+    return n
+
+
+def _loudest(source: str, start: float, duration: float, beats: List[float]) -> Optional[float]:
+    """The single biggest moment (for boom + shake + flash): the loudest punch-in beat."""
+    if not beats:
+        return None
+    try:
+        raw = subprocess.run(
+            ["ffmpeg", "-v", "error", "-ss", f"{start:.3f}", "-i", source, "-t", f"{duration:.3f}",
+             "-vn", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"],
+            capture_output=True, check=True,
+        ).stdout
+    except subprocess.CalledProcessError:
+        return beats[0]
+    pcm = np.abs(np.frombuffer(raw, dtype=np.int16).astype(np.float32))
+
+    def level(t: float) -> float:
+        i = int(t * 8000)
+        seg = pcm[i:i + 4000]
+        return float(seg.mean()) if len(seg) else 0.0
+
+    return max(beats, key=level)

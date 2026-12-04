@@ -99,6 +99,29 @@ def _resolve_device() -> str:
     return "cpu"
 
 
+def _is_loop(text: str) -> bool:
+    """Whisper hallucination: the same 1-3 words repeated over and over."""
+    words = re.findall(r"\w+", text.lower())
+    if len(words) < 12:
+        return False
+    return len(set(words)) / len(words) < 0.25
+
+
+def clean_segments(transcript: Dict) -> Dict:
+    """Remove whisper repetition loops and exact back-to-back duplicate lines."""
+    out, prev = [], None
+    for seg in transcript.get("segments", []):
+        text = str(seg.get("text", "")).strip()
+        if not text or _is_loop(text) or text == prev:
+            continue
+        out.append(seg)
+        prev = text
+    dropped = len(transcript.get("segments", [])) - len(out)
+    if dropped:
+        print(f"[transcribe/local] dropped {dropped} repeated/hallucinated segment(s)", flush=True)
+    return {**transcript, "segments": out}
+
+
 def transcribe_local(media_path: str, language: Optional[str] = None) -> Dict:
     """Run faster-whisper on a local file path, caching the result as .srt."""
     cache_path = _transcript_cache_path(media_path)
@@ -118,7 +141,7 @@ def transcribe_local(media_path: str, language: Optional[str] = None) -> Dict:
                     f"{cached['duration']:.0f}s of audio",
                     flush=True,
                 )
-                return cached
+                return clean_segments(cached)
 
     from ..config import WHISPER_BACKEND
 
@@ -138,7 +161,7 @@ def transcribe_local(media_path: str, language: Optional[str] = None) -> Dict:
     )
     cache_path = _write_srt_cache(media_path, transcript)
     print(f"[transcribe/local] wrote cache: {cache_path}", flush=True)
-    return transcript
+    return clean_segments(transcript)
 
 
 def _media_duration(media_path: str) -> float:
