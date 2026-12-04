@@ -337,6 +337,8 @@ def _zoomed(w: int, h: int, motion) -> str:
 # ---------------------------------------------------------------------------
 # Only pauses longer than this are cut (gameplay keeps going while you are quiet).
 JUMP_MIN_GAP, JUMP_PAD_BEFORE, JUMP_PAD_AFTER = 0.80, 0.10, 0.25
+# Pauses longer than this are gameplay, not dead air: never cut.
+JUMP_MAX_GAP = 3.0
 
 
 def vad_ranges(source: str, start: float, end: float) -> List[Tuple[float, float]]:
@@ -374,6 +376,14 @@ def speech_segments(words: List[Dict], duration: float,
             segs[-1][1] = max(segs[-1][1], e)
         else:
             segs.append([s, e])
+    # Long quiet stretches in a game are usually action (chase, fight, crash): keep them.
+    joined: List[List[float]] = [segs[0]]
+    for a, b in segs[1:]:
+        if a - joined[-1][1] > JUMP_MAX_GAP:
+            joined[-1][1] = b
+        else:
+            joined.append([a, b])
+    segs = joined
     # Keep the very start (hook) and let the last line breathe.
     segs[0][0] = 0.0 if segs[0][0] < 0.6 else segs[0][0]
     segs[-1][1] = min(duration, segs[-1][1] + 0.25)
