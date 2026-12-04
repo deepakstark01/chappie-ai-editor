@@ -1,0 +1,334 @@
+"""Shorts skill: runs the shorts engine (shorts_clipper/ inside this project)
+as a background process so Chappie stays responsive while shorts render.
+
+Sources it understands:
+  * a YouTube link (video, ended live stream, or a stream that is live right now)
+  * "clipboard"        — the link/path currently copied
+  * "latest_recording" — newest video in the OBS recording / replay-buffer folder
+  * a local file path
+
+It can also run short-clipper's --watch mode on the OBS folder so every new
+replay-buffer save / recording automatically becomes shorts.
+"""
+import os
+import re
+import subprocess
+import threading
+import time
+from typing import Callable, Dict, List, Optional
+
+from src.core.queue import JobManager, JobStatus
+from src.utils.config import PROJECT_ROOT, section
+from src.utils.logger import get_logger
+
+logger = get_logger("shorts_skill")
+
+VIDEO_EXTS = {".mp4", ".mkv", ".mov", ".flv", ".ts", ".webm"}
+YOUTUBE_URL_RE = re.compile(r"https?://(?:www\.|m\.)?(?:youtube\.com|youtu\.be)/\S+", re.IGNORECASE)
+SECTION_RE = re.compile(r"^\d{1,2}(?::\d{1,2}){0,2}-\d{1,2}(?::\d{1,2}){0,2}$")
+
+Notify = Callable[[str], None]
+
+
+def find_youtube_url(text: str) -> Optional[str]:
+    m = YOUTUBE_URL_RE.search(text or "")
+    return m.group(0).rstrip(".,)>\"'") if m else None
+
+
+def read_clipboard() -> str:
+    try:
+        out = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
+        )
+        return (out.stdout or "").strip()
+    except Exception as e:
+        logger.error(f"Clipboard read failed: {e}")
+        return ""
+
+
+def _friendly_step(line: str) -> str:
+    """Turn a short-clipper progress line into a speakable Hinglish phrase."""
+    m = re.match(r"\[([\w/]+)\]\s*(.*)", line or "")
+    if not m:
+        return "kaam shuru ho raha hai"
+    tag, rest = m.group(1), m.group(2)
+    if tag == "download/live":
+        return "live stream record ho rahi hai"
+    if tag.startswith("download"):
+        return "video download ho rahi hai"
+    if tag.startswith("transcribe"):
+        return "awaaz se text ban raha hai"
+    if tag.startswith("highlights"):
+        return "Gemma best moments dhoondh raha hai"
+    if tag.startswith("pipeline"):
+        return "best clips select ho gaye, cutting shuru"
+    if tag.startswith("clip"):
+        n = re.match(r"(\d+)/(\d+)", rest)
+        return f"short {n.group(1)} of {n.group(2)} cut ho raha hai" if n else "shorts cut ho rahe hain"
+    return "kaam chal raha hai"
+
+
+class ShortsSkill:
+    def __init__(self, job_manager: Optional[JobManager] = None, notify: Optional[Notify] = None):
+        cfg = section("shorts")
+        def _abs(path: str) -> str:
+            path = os.path.expanduser(path)
+            return path if os.path.isabs(path) else os.path.join(PROJECT_ROOT, path)
+
+        self.clipper_dir = _abs(cfg.get("clipper_dir", "shorts_clipper"))
+        self.python = _abs(cfg.get("python", r".venv\Scripts\python.exe"))
+        self.shorts_folder = _abs(cfg.get("shorts_folder", os.path.join("~", "Videos", "Shorts")))
+        self.obs_folder = cfg.get("obs_folder", os.path.expanduser(r"~\Videos"))
+        self.defaults = {
+            "num_clips": int(cfg.get("num_clips", 3)),
+            "crop": cfg.get("crop", "auto"),
+            "language": cfg.get("language", "hi"),
+            "live_minutes": float(cfg.get("live_minutes", 20)),
+        }
+        self.open_folder = bool(cfg.get("open_folder_when_done", True))
+        self.jobs = job_manager or JobManager()
+        self.notify: Notify = notify or (lambda msg: print(f"[chappie] {msg}"))
+        self._procs: Dict[str, subprocess.Popen] = {}
+        self._progress: Dict[str, str] = {}
+        self._watch_proc: Optional[subprocess.Popen] = None
+        self.log_dir = os.path.join(PROJECT_ROOT, "logs", "shorts")
+        os.makedirs(self.log_dir, exist_ok=True)
+
+    # ------------------------------------------------------------------ sources
+    def latest_recording(self) -> Optional[str]:
+        if not os.path.isdir(self.obs_folder):
+            return None
+        videos = [
+            os.path.join(self.obs_folder, n)
+            for n in os.listdir(self.obs_folder)
+            if os.path.splitext(n)[1].lower() in VIDEO_EXTS
+        ]
+        return max(videos, key=os.path.getmtime) if videos else None
+
+    def resolve_source(self, source: Optional[str], user_text: str = "") -> str:
+        """Turn what the user said into a URL or a file path. Raises ValueError with a speakable message."""
+        src = (source or "").strip().strip('"')
+        url_in_text = find_youtube_url(user_text)
+
+        if src.lower() in ("", "url", "link") and url_in_text:
+            return url_in_text
+        if src.lower() == "clipboard" or (not src and not url_in_text and "clipboard" in user_text.lower()):
+            clip = read_clipboard()
+            url = find_youtube_url(clip)
+            if url:
+                return url
+            if clip and os.path.isfile(clip.strip('"')):
+                return clip.strip('"')
+            raise ValueError("Clipboard mein koi YouTube link ya video file nahi mili. Pehle link copy karo.")
+        if src.lower() in ("latest_recording", "latest", "last_recording", "last_replay", "recording"):
+            latest = self.latest_recording()
+            if not latest:
+                raise ValueError(f"OBS folder {self.obs_folder} mein koi recording nahi mili.")
+            return latest
+        if find_youtube_url(src):
+            return find_youtube_url(src)
+        if src and os.path.isfile(src):
+            return os.path.abspath(src)
+        if url_in_text:
+            return url_in_text
+        raise ValueError(
+            "Video kaunsi hai? YouTube link paste karo, 'clipboard wala link' bolo, "
+            "ya 'latest recording' bolo."
+        )
+
+    # ------------------------------------------------------------------ make shorts
+    def make_shorts(
+        self,
+        source: Optional[str] = None,
+        user_text: str = "",
+        num_clips: Optional[int] = None,
+        section_range: Optional[str] = None,
+        live_minutes: Optional[float] = None,
+        crop: Optional[str] = None,
+        language: Optional[str] = None,
+        wait: bool = False,
+    ) -> str:
+        """Start a shorts job. Returns the job id (raises ValueError if the source is unclear)."""
+        resolved = self.resolve_source(source, user_text)
+        num_clips = int(num_clips or self.defaults["num_clips"])
+        crop = crop if crop in ("auto", "stack", "blur", "center", "face") else self.defaults["crop"]
+        language = language or self.defaults["language"]
+        live_minutes = float(live_minutes or self.defaults["live_minutes"])
+        if section_range and not SECTION_RE.match(section_range.replace(" ", "")):
+            section_range = None
+
+        args = [
+            self.python, "main.py", resolved,
+            "--num-clips", str(num_clips),
+            "--crop", crop,
+            "--language", language,
+            "--live-minutes", str(live_minutes),
+        ]
+        if section_range:
+            args += ["--section", section_range.replace(" ", "")]
+
+        job = self.jobs.create_job(
+            name="Make Shorts",
+            description=f"Shorts from {resolved}",
+            params={
+                "source": resolved, "num_clips": num_clips, "crop": crop,
+                "language": language, "section": section_range,
+            },
+            priority=10,
+        )
+        self.jobs.update_status(job.id, JobStatus.IN_PROGRESS)
+        thread = threading.Thread(target=self._run_job, args=(job.id, args), daemon=True)
+        thread.start()
+        if wait:
+            thread.join()
+        return job.id
+
+    def _spawn(self, args: List[str]) -> subprocess.Popen:
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
+        # Don't leak Chappie's venv into the clipper's interpreter.
+        env.pop("PYTHONPATH", None)
+        env["SHORTS_DIR"] = self.shorts_folder
+        return subprocess.Popen(
+            args,
+            cwd=self.clipper_dir,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+
+    def _run_job(self, job_id: str, args: List[str]) -> None:
+        log_path = os.path.join(self.log_dir, f"{job_id}.log")
+        shorts: List[str] = []
+        folder = None
+        failure = None
+        started = time.time()
+        try:
+            proc = self._spawn(args)
+            self._procs[job_id] = proc
+            with open(log_path, "w", encoding="utf-8") as log:
+                for line in proc.stdout:
+                    log.write(line)
+                    log.flush()
+                    s = line.strip()
+                    if s.startswith("["):
+                        self._progress[job_id] = s
+                    if s.startswith("Shorts folder:"):
+                        folder = s.split(":", 1)[1].strip()
+                    elif s.startswith("clip:"):
+                        val = s.split(":", 1)[1].strip()
+                        if not val.startswith("FAILED"):
+                            shorts.append(val)
+                    elif s.startswith("FAILED:"):
+                        failure = s.split(":", 1)[1].strip()
+            code = proc.wait()
+        except Exception as e:
+            code, failure = -1, str(e)
+        finally:
+            self._procs.pop(job_id, None)
+            self._progress.pop(job_id, None)
+
+        job = self.jobs.get_job(job_id)
+        if job and job.status == JobStatus.CANCELLED:
+            return
+        minutes = (time.time() - started) / 60
+        if code == 0 and shorts:
+            self.jobs.complete_job(job_id, result={"folder": folder, "shorts": shorts, "log": log_path})
+            self.notify(f"{len(shorts)} shorts ready ho gaye, {minutes:.0f} minute lage.")
+            if self.open_folder and folder and os.path.isdir(folder):
+                os.startfile(folder)
+        else:
+            msg = failure or f"short-clipper exit code {code}"
+            self.jobs.update_status(job_id, JobStatus.FAILED, error_message=msg, result={"log": log_path})
+            logger.error(f"Shorts job {job_id} failed: {msg} (log: {log_path})")
+            self.notify(f"Shorts nahi ban paaye. Problem: {msg[:150]}")
+
+    def cancel(self, job_id: Optional[str] = None) -> int:
+        """Cancel one running job, or all of them. Returns how many were stopped."""
+        ids = [job_id] if job_id else list(self._procs)
+        stopped = 0
+        for jid in ids:
+            proc = self._procs.get(jid)
+            if proc and proc.poll() is None:
+                self.jobs.cancel_job(jid)
+                proc.terminate()
+                stopped += 1
+        return stopped
+
+    # ------------------------------------------------------------------ OBS watch
+    def start_watch(self, folder: Optional[str] = None) -> str:
+        if self._watch_proc and self._watch_proc.poll() is None:
+            return f"Main pehle se {self.obs_folder} folder dekh raha hoon."
+        folder = folder if folder and os.path.isdir(folder) else self.obs_folder
+        args = [
+            self.python, "main.py", "--watch", folder,
+            "--num-clips", str(self.defaults["num_clips"]),
+            "--crop", self.defaults["crop"],
+            "--language", self.defaults["language"],
+        ]
+        self._watch_proc = self._spawn(args)
+        threading.Thread(target=self._watch_reader, args=(self._watch_proc,), daemon=True).start()
+        return f"Theek hai, OBS folder {folder} dekh raha hoon. Har naye replay ya recording ke shorts bana dunga."
+
+    def _watch_reader(self, proc: subprocess.Popen) -> None:
+        log_path = os.path.join(self.log_dir, f"watch_{time.strftime('%Y%m%d_%H%M%S')}.log")
+        with open(log_path, "w", encoding="utf-8") as log:
+            for line in proc.stdout:
+                log.write(line)
+                log.flush()
+                s = line.strip()
+                if s.startswith("[watch] new video:"):
+                    name = os.path.basename(s.split(":", 1)[1].strip())
+                    self.notify(f"Naya video mila: {name}. Shorts bana raha hoon.")
+                elif s.startswith("Shorts folder:"):
+                    folder = s.split(":", 1)[1].strip()
+                    self.notify("Replay ka short ready hai.")
+                    if self.open_folder and os.path.isdir(folder):
+                        os.startfile(folder)
+                elif s.startswith("[watch] FAILED"):
+                    self.notify("Ek replay ka short fail ho gaya, log check karo.")
+
+    def stop_watch(self) -> str:
+        if self._watch_proc and self._watch_proc.poll() is None:
+            self._watch_proc.terminate()
+            self._watch_proc = None
+            return "OBS folder watch band kar diya."
+        return "Watch mode chal hi nahi raha tha."
+
+    @property
+    def watching(self) -> bool:
+        return bool(self._watch_proc and self._watch_proc.poll() is None)
+
+    # ------------------------------------------------------------------ status
+    def status(self) -> str:
+        parts = []
+        for jid in list(self._procs):
+            job = self.jobs.get_job(jid)
+            src = os.path.basename(job.params.get("source", "")) if job else ""
+            step = _friendly_step(self._progress.get(jid, ""))
+            parts.append(f"Shorts ban rahe hain ({src[:60]}). Abhi {step}.")
+        if self.watching:
+            parts.append(f"OBS folder watch on hai ({self.obs_folder}).")
+        if not parts:
+            last = next((j for j in self.jobs.recent_jobs(10) if j.name == "Make Shorts"), None)
+            if last:
+                parts.append(f"Abhi koi kaam nahi chal raha. Pichla shorts job: {last.status.value}.")
+            else:
+                parts.append("Abhi koi kaam nahi chal raha.")
+        return " ".join(parts)
+
+    def open_last_folder(self) -> str:
+        for job in self.jobs.recent_jobs(20):
+            folder = (job.result or {}).get("folder")
+            if job.name == "Make Shorts" and folder and os.path.isdir(folder):
+                os.startfile(folder)
+                return "Shorts folder khol diya."
+        shorts_root = self.shorts_folder
+        if os.path.isdir(shorts_root):
+            os.startfile(shorts_root)
+            return "Shorts folder khol diya."
+        return "Abhi tak koi shorts nahi bane."

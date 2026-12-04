@@ -1,0 +1,14 @@
+# Chappie assistant
+pydantic>=2
+pyyaml
+python-dotenv
+requests
+SpeechRecognition
+pyaudio
+pyttsx3
+numpy
+
+# Shorts engine (shorts_clipper/)
+yt-dlp>=2026.11.23
+opencv-python>=4.8
+pillow

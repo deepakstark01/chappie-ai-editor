@@ -1,0 +1,27 @@
+[
+    {
+        "name": "core",
+        "description": "Core engine, job queue, and task orchestration",
+        "modules": ["engine", "queue", "memory", "security"]
+    },
+    {
+        "name": "video",
+        "description": "Video analysis and editing logic",
+        "modules": ["analyzer", "editor", "subtitles", "audio"]
+    },
+    {
+        "name": "integrations",
+        "description": "Third-party software connections",
+        "modules": ["resolve", "obs", "windows_auto"]
+    },
+    {
+        "name": "assistant",
+        "description": "Personal assistant and voice features",
+        "modules": ["voice", "llm_interface", "context"]
+    },
+    {
+        "name": "ui",
+        "description": "Desktop user interface",
+        "modules": ["dashboard", "preview", "chat"]
+    }
+]

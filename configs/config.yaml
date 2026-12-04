@@ -1,0 +1,25 @@
+ollama:
+  base_url: http://localhost:11434
+  model: gemma4:12b
+paths:
+  data: data
+  logs: logs
+  workspace: C:\Users\Deepak\Desktop\chappie
+
+assistant:
+  # Speech recognition language for voice mode (Google). en-IN handles Hinglish well.
+  listen_language: en-IN
+
+shorts:
+  # Shorts engine (inside this project) and the Python that runs it. Relative = project root.
+  clipper_dir: shorts_clipper
+  python: .venv\Scripts\python.exe
+  # Finished shorts are saved here.
+  shorts_folder: C:\Users\Deepak\Videos\Shorts
+  # OBS recording / replay-buffer folder (from OBS Settings > Output).
+  obs_folder: C:\Users\Deepak\Videos
+  num_clips: 3
+  crop: auto          # auto (facecam top + gameplay) | blur | center | face
+  language: hi        # whisper language: hi, en, ...
+  live_minutes: 20    # minutes to record when a link is live right now
+  open_folder_when_done: true

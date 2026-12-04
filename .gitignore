@@ -1,0 +1,19 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Secrets / local settings
+.env
+
+# Personal runtime data (conversation memory, jobs) and logs
+data/
+logs/
+
+# Shorts engine cache and media
+shorts_clipper/output/
+*.mp4
+*.mkv
+*.mp3
+*.wav
+*.m4a

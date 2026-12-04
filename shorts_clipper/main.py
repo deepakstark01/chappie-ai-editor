@@ -1,0 +1,159 @@
+"""CLI entry point.
+
+Usage:
+    # YouTube video / ended live stream (VOD) / stream that is live right now
+    python main.py "https://www.youtube.com/watch?v=..." --num-clips 3
+
+    # Only part of a long stream
+    python main.py "https://www.youtube.com/watch?v=..." --section 2:00:00-3:00:00
+
+    # Local recording (OBS recording, any mp4/mkv)
+    python main.py "D:\\Videos\\stream.mkv"
+
+    # Watch the OBS replay-buffer / recording folder and auto-make shorts
+    python main.py --watch "C:\\Users\\me\\Videos"
+"""
+import argparse
+import json
+import os
+import sys
+import time
+
+# Windows uses 'charmap' by default, which can't encode Unicode characters
+# like →. Reconfigure stdout/stderr to UTF-8 so output works on all platforms.
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
+from shorts_generator import generate_shorts
+
+VIDEO_EXTS = {".mp4", ".mkv", ".mov", ".flv", ".ts", ".webm"}
+
+
+def _print_result(result: dict) -> None:
+    print("\n" + "=" * 72)
+    print(f"Mode:          {result.get('mode')}")
+    print(f"Source video:  {result['source_video_url']}")
+    if result.get("output_dir"):
+        print(f"Shorts folder: {result['output_dir']}")
+    print(f"Highlights:    {len(result['highlights'])} candidates → kept top {len(result['shorts'])}")
+    print("=" * 72)
+    for i, s in enumerate(result["shorts"], 1):
+        print(f"\n#{i}  score={s.get('score')}  {s.get('start_time'):.1f}s → {s.get('end_time'):.1f}s")
+        print(f"     title:  {s.get('title')}")
+        if s.get("hook_sentence"):
+            print(f"     hook:   {s.get('hook_sentence')}")
+        if s.get("clip_url"):
+            print(f"     clip:   {s['clip_url']}")
+        else:
+            print(f"     clip:   FAILED ({s.get('error')})")
+
+
+def _run_one(source: str, args) -> dict:
+    result = generate_shorts(
+        youtube_url=source,
+        num_clips=args.num_clips,
+        aspect_ratio=args.aspect_ratio,
+        download_format=args.format,
+        language=args.language,
+        mode=args.mode,
+        section=args.section,
+        live_minutes=args.live_minutes,
+        crop_mode=args.crop,
+        audio_first=not args.full_download,
+    )
+    _print_result(result)
+    return result
+
+
+def _watch(folder: str, args) -> int:
+    """Poll a folder (OBS replay buffer / recordings) and process each new video once it's finished writing."""
+    folder = os.path.abspath(os.path.expanduser(folder))
+    if not os.path.isdir(folder):
+        print(f"Watch folder does not exist: {folder}", file=sys.stderr)
+        return 1
+
+    def videos():
+        return {
+            os.path.join(folder, name)
+            for name in os.listdir(folder)
+            if os.path.splitext(name)[1].lower() in VIDEO_EXTS
+        }
+
+    seen = videos()  # ignore whatever is already there
+    sizes: dict = {}
+    print(f"[watch] watching {folder} for new recordings / replay saves (Ctrl+C to stop)", flush=True)
+    try:
+        while True:
+            for path in sorted(videos() - seen):
+                try:
+                    size = os.path.getsize(path)
+                except OSError:
+                    continue
+                # Finished = size unchanged across two polls and non-trivial.
+                if sizes.get(path) == size and size > 100_000:
+                    seen.add(path)
+                    sizes.pop(path, None)
+                    print(f"\n[watch] new video: {path}", flush=True)
+                    try:
+                        _run_one(path, args)
+                    except Exception as e:
+                        print(f"[watch] FAILED on {path}: {e}", file=sys.stderr, flush=True)
+                    print(f"\n[watch] waiting for the next video in {folder}", flush=True)
+                else:
+                    sizes[path] = size
+            time.sleep(args.watch_interval)
+    except KeyboardInterrupt:
+        print("\n[watch] stopped", flush=True)
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="AI YouTube Shorts Generator (local Ollama + whisper.cpp)")
+    parser.add_argument("url", nargs="?", help="YouTube URL (video, ended or live stream), file:// URL, or local file path")
+    parser.add_argument(
+        "--mode",
+        choices=["api", "local"],
+        default="local",
+        help="local (default: yt-dlp + whisper.cpp + Ollama + ffmpeg, free) or api (MuAPI, paid).",
+    )
+    parser.add_argument("--num-clips", type=int, default=3, help="How many shorts to render (default: 3)")
+    parser.add_argument("--aspect-ratio", default="9:16", help="Output aspect ratio (default: 9:16)")
+    parser.add_argument("--format", default="720", help="Source download resolution: 360 / 480 / 720 / 1080 (default: 720)")
+    parser.add_argument("--language", default=None, help="Force Whisper language code, e.g. 'hi' or 'en' (default: auto-detect)")
+    parser.add_argument("--section", default=None, help="Only use part of a YouTube video, e.g. 1:00:00-1:45:00")
+    parser.add_argument("--live-minutes", type=float, default=None, help="If the link is live right now, record this many minutes (default: LIVE_RECORD_MINUTES or 20)")
+    parser.add_argument("--full-download", action="store_true", help="YouTube: download the whole video first (default: audio first, then only the chosen clips)")
+    parser.add_argument("--no-edit", action="store_true", help="Plain cut + crop only (no captions, hook, zoom, music)")
+    parser.add_argument("--crop", choices=["auto", "stack", "blur", "center", "face"], default=None, help="Layout: auto (default) = facecam on top + gameplay below if a webcam overlay is found, else blur; blur = full frame on blurred background; center; face = follow speaker")
+    parser.add_argument("--watch", default=None, metavar="FOLDER", help="Watch a folder (OBS replay buffer / recordings) and make shorts from every new video")
+    parser.add_argument("--watch-interval", type=float, default=3.0, help="Seconds between folder checks in --watch mode")
+    parser.add_argument("--output-json", default=None, help="Write the full result JSON to this path")
+    args = parser.parse_args()
+
+    if args.no_edit:
+        import shorts_generator.config as cfg
+
+        cfg.EDIT_ENABLED = False
+    if args.watch:
+        return _watch(args.watch, args)
+    if not args.url:
+        parser.error("give a URL / file path, or --watch FOLDER")
+
+    try:
+        result = _run_one(args.url, args)
+    except Exception as e:
+        print(f"\nFAILED: {e}", file=sys.stderr)
+        return 1
+
+    if args.output_json:
+        with open(args.output_json, "w", encoding="utf-8") as f:
+            json.dump(result, f, indent=2, ensure_ascii=False)
+        print(f"\nFull JSON written to {args.output_json}")
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,63 @@
+"""Intent router: Gemma (via Ollama) turns what the user said into one action + a spoken reply."""
+from typing import Any, Dict, List
+
+from src.models.ollama_client import OllamaClient
+from src.skills.shorts_skill import find_youtube_url
+
+ACTIONS = {
+    "make_shorts", "watch_obs_start", "watch_obs_stop", "job_status",
+    "cancel_jobs", "open_shorts_folder", "chat", "exit",
+}
+
+SYSTEM_PROMPT = """You are CHAPPIE, a friendly AI assistant for a Hindi gaming YouTuber/streamer.
+The user talks in Hinglish (Hindi + English, Roman script) or English. Reply in short, casual Hinglish (Roman script), 1-2 sentences, because your reply is spoken aloud.
+
+You control these actions. Pick exactly ONE per message:
+- make_shorts: make YouTube Shorts / reels / clips from a video.
+    args: source = "url" if the message contains a YouTube link,
+                   "clipboard" if they mean a link they copied ("copy kiya hai", "clipboard wala"),
+                   "latest_recording" if they mean their last OBS recording / replay / stream recording on PC,
+                   or a full local file path if they gave one.
+          num_clips (int, optional), section (optional, like "1:00:00-1:30:00" when they name a time range),
+          live_minutes (optional number: how long to record if the stream is live now),
+          crop (optional: "auto" = facecam on top + gameplay below (default), "blur" = full gameplay with blurred background, "face" = follow face (podcast), "center")
+- watch_obs_start: watch the OBS replay-buffer/recording folder and auto-make shorts of every new replay/recording.
+- watch_obs_stop: stop watching the OBS folder.
+- job_status: they ask about progress ("kitna hua", "shorts bane kya", "status").
+- cancel_jobs: stop/cancel the running shorts job.
+- open_shorts_folder: open the folder with the finished shorts.
+- exit: they want to quit/close Chappie ("band ho jao", "bye", "exit").
+- chat: anything else — answer normally.
+
+Respond with JSON only:
+{"action": "<one action>", "args": {...}, "reply": "<what to say to the user>"}"""
+
+
+class Router:
+    def __init__(self, ollama: OllamaClient):
+        self.ollama = ollama
+
+    def route(self, text: str, history: List[Dict[str, str]], context: str = "") -> Dict[str, Any]:
+        url = find_youtube_url(text)
+        hint = f"\n[Detected YouTube link in message: {url}]" if url else ""
+        ctx = f"\n[System status: {context}]" if context else ""
+
+        messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+        for turn in history[-6:]:
+            role = "assistant" if turn.get("role") == "assistant" else "user"
+            messages.append({"role": role, "content": str(turn.get("content", ""))[:500]})
+        messages.append({"role": "user", "content": f"{text}{hint}{ctx}"})
+
+        result = self.ollama.chat_json(messages) or {}
+        action = str(result.get("action", "chat")).strip().lower()
+        if action not in ACTIONS:
+            action = "chat"
+        args = result.get("args") if isinstance(result.get("args"), dict) else {}
+        reply = str(result.get("reply") or "").strip()
+
+        # Safety net: a YouTube link + a shorts-ish word should always make shorts.
+        if url and action == "chat" and any(w in text.lower() for w in ("short", "clip", "reel")):
+            action, args = "make_shorts", {"source": "url"}
+        if not reply and action == "chat":
+            reply = "Sorry, samjha nahi. Phir se bolo?"
+        return {"action": action, "args": args, "reply": reply}

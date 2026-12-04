@@ -1,0 +1,219 @@
+"""End-to-end orchestrator.
+
+Two modes:
+  * mode="api"              — MuAPI does download / transcribe / LLM / autocrop.
+                              Fast, no local deps, pay-per-call.
+  * mode="local"  (default) — yt-dlp + whisper.cpp + Ollama + ffmpeg/opencv.
+                              Fully self-hosted and free; LLM_PROVIDER can also be
+                              openai or gemini.
+"""
+import os
+import time
+from pathlib import Path
+from typing import Dict, List, Optional
+
+from .clipper import crop_highlights
+from .config import (
+    LLM_PROVIDER,
+    LOCAL_OUTPUT_DIR,
+    SHORTS_DIR,
+    WHOLE_CLIP_MAX_SECONDS,
+    CLIP_PAD_SECONDS,
+    require_api_key,
+    require_gemini_key,
+    require_openai_key,
+)
+from .downloader import download_youtube
+from .highlights import call_muapi_llm, get_highlights
+from .transcriber import transcribe
+
+
+def _run_local(
+    youtube_url: str,
+    num_clips: int,
+    aspect_ratio: str,
+    download_format: str,
+    language: Optional[str],
+    section: Optional[str] = None,
+    live_minutes: Optional[float] = None,
+    crop_mode: Optional[str] = None,
+    audio_first: bool = True,
+) -> Dict:
+    from .local.clipper import crop_highlights_local
+    from .local.downloader import download_clip_ranges, prepare_source
+    from .local.llm import call_local_llm
+    from .local.transcriber import _media_duration, transcribe_local
+
+    src = prepare_source(
+        youtube_url, fmt=download_format, section=section,
+        live_minutes=live_minutes, audio_first=audio_first,
+    )
+    # What we transcribe: the audio file (YouTube, audio-first) or the video itself.
+    media_path = src.get("audio") or src["video"]
+    offset = float(src.get("offset", 0.0))  # where media_path starts in the original video
+    name = Path(media_path).stem.replace(".audio", "")
+    run_dir = os.path.join(SHORTS_DIR, f"{time.strftime('%Y%m%d_%H%M%S')}_{name[:60]}")
+
+    def fetch_video_for(highlights: List[Dict]) -> List[Dict]:
+        """Audio-first: download only the chosen ranges and point each highlight at its own clip file."""
+        if src["kind"] != "audio":
+            return highlights
+        ranges = [
+            (max(0.0, offset + h["start_time"] - CLIP_PAD_SECONDS), offset + h["end_time"] + CLIP_PAD_SECONDS)
+            for h in highlights
+        ]
+        paths = download_clip_ranges(src["url"], src["id"], ranges, fmt=download_format)
+        out = []
+        for h, (rs, _re), path in zip(highlights, ranges, paths):
+            abs_s, abs_e = offset + h["start_time"], offset + h["end_time"]
+            item = {**h, "start_time": abs_s, "end_time": abs_e}
+            if path:
+                item.update({"_cut_source": path, "_cut_start": abs_s - rs, "_cut_end": abs_e - rs})
+            else:
+                item["_cut_error"] = "video download for this clip failed"
+            out.append(item)
+        return out
+
+    # Short inputs (OBS replay-buffer saves, quick clips): the whole clip is the short.
+    duration = _media_duration(media_path)
+    if 0 < duration <= WHOLE_CLIP_MAX_SECONDS:
+        print(
+            f"[pipeline/local] input is {duration:.0f}s (≤ {WHOLE_CLIP_MAX_SECONDS:.0f}s) — "
+            "reframing the whole clip as one short",
+            flush=True,
+        )
+        whole = fetch_video_for([{
+            "title": src.get("title") or name,
+            "start_time": 0.0,
+            "end_time": duration,
+            "score": None,
+            "hook_sentence": "",
+            "virality_reason": "whole clip (short input)",
+        }])
+        shorts = crop_highlights_local(src.get("video"), whole, aspect_ratio=aspect_ratio, out_dir=run_dir, crop_mode=crop_mode, language=language)
+        return {
+            "mode": "local",
+            "source_video_url": src.get("url") or media_path,
+            "output_dir": run_dir,
+            "transcript": None,
+            "highlights": whole,
+            "shorts": shorts,
+        }
+
+    transcript = transcribe_local(media_path, language=language)
+    if not transcript["segments"]:
+        raise RuntimeError(
+            "Whisper produced no segments. The video may have no detectable speech."
+        )
+
+    highlights_result = get_highlights(transcript, num_clips=num_clips, llm_fn=call_local_llm)
+    all_highlights: List[Dict] = highlights_result.get("highlights", [])
+    if not all_highlights:
+        raise RuntimeError("Highlight generator returned zero clips.")
+
+    top = sorted(all_highlights, key=lambda h: int(h.get("score", 0)), reverse=True)[:num_clips]
+    print(f"[pipeline/local] cropping {len(top)} of {len(all_highlights)} candidates", flush=True)
+
+    top = fetch_video_for(top)
+    shorts = crop_highlights_local(src.get("video"), top, aspect_ratio=aspect_ratio, out_dir=run_dir, crop_mode=crop_mode, language=language)
+
+    return {
+        "mode": "local",
+        "source_video_url": src.get("url") or media_path,
+        "output_dir": run_dir,
+        "transcript": transcript,
+        "highlights": all_highlights,
+        "shorts": shorts,
+    }
+
+
+def _run_api(
+    youtube_url: str,
+    num_clips: int,
+    aspect_ratio: str,
+    download_format: str,
+    language: Optional[str],
+) -> Dict:
+    source_url = download_youtube(youtube_url, fmt=download_format)
+
+    transcript = transcribe(source_url, language=language)
+    if not transcript["segments"]:
+        raise RuntimeError(
+            "Whisper produced no segments. The video may have no detectable speech."
+        )
+
+    highlights_result = get_highlights(transcript, num_clips=num_clips, llm_fn=call_muapi_llm)
+    all_highlights: List[Dict] = highlights_result.get("highlights", [])
+    if not all_highlights:
+        raise RuntimeError("Highlight generator returned zero clips.")
+
+    top = sorted(all_highlights, key=lambda h: int(h.get("score", 0)), reverse=True)[:num_clips]
+    print(f"[pipeline] cropping {len(top)} of {len(all_highlights)} candidates", flush=True)
+
+    shorts = crop_highlights(source_url, top, aspect_ratio=aspect_ratio)
+
+    return {
+        "mode": "api",
+        "source_video_url": source_url,
+        "transcript": transcript,
+        "highlights": all_highlights,
+        "shorts": shorts,
+    }
+
+
+def generate_shorts(
+    youtube_url: str,
+    num_clips: int = 3,
+    aspect_ratio: str = "9:16",
+    download_format: str = "720",
+    language: Optional[str] = None,
+    mode: str = "local",
+    section: Optional[str] = None,
+    live_minutes: Optional[float] = None,
+    crop_mode: Optional[str] = None,
+    audio_first: bool = True,
+) -> Dict:
+    """Run the full pipeline and return a structured result.
+
+    Args:
+        youtube_url: source URL.
+        num_clips: how many shorts to render.
+        aspect_ratio: e.g. "9:16", "1:1".
+        download_format: source resolution ("360" / "480" / "720" / "1080").
+        language: ISO-639-1 to force Whisper language detection.
+        mode: "api" (default, MuAPI) or "local" (yt-dlp + faster-whisper +
+            OpenAI or Gemini + ffmpeg).
+
+    Returns:
+        {
+          "mode": "api" | "local",
+          "source_video_url": str,   # hosted URL (api) or local path (local)
+          "transcript": {...},
+          "highlights": [...],       # all candidates ranked
+          "shorts": [...],           # top `num_clips` with clip_url / local path
+        }
+    """
+    mode = (mode or "local").lower()
+    if mode == "local":
+        provider = (LLM_PROVIDER or "ollama").strip().lower()
+        if provider == "ollama":
+            from .local.llm import check_ollama
+
+            check_ollama()
+        elif provider == "openai":
+            require_openai_key()
+        elif provider == "gemini":
+            require_gemini_key()
+        else:
+            raise RuntimeError(
+                f"Unknown LLM_PROVIDER={provider!r}. Use 'ollama', 'openai' or 'gemini'."
+            )
+        return _run_local(
+            youtube_url, num_clips, aspect_ratio, download_format, language,
+            section=section, live_minutes=live_minutes, crop_mode=crop_mode,
+            audio_first=audio_first,
+        )
+    if mode == "api":
+        require_api_key()
+        return _run_api(youtube_url, num_clips, aspect_ratio, download_format, language)
+    raise ValueError(f"Unknown mode: {mode!r}. Use 'api' or 'local'.")
