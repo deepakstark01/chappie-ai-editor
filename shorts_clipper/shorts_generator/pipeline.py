@@ -8,6 +8,7 @@ Two modes:
                               openai or gemini.
 """
 import os
+import re
 import time
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -26,6 +27,29 @@ from .config import (
 from .downloader import download_youtube
 from .highlights import call_muapi_llm, get_highlights
 from .transcriber import transcribe
+
+
+def run_folder_name(title: str, section: Optional[str] = None) -> str:
+    """Readable output folder: "2026-12-05 05-19 — <video title> [1h00-1h30]"."""
+    title = re.sub(r'[\\/:*?"<>|\x00-\x1f]', " ", str(title or "shorts"))  # not allowed on Windows
+    title = re.sub(r"^source_", "YouTube ", title)
+    title = re.sub(r"\s+", " ", title).strip(" .") or "shorts"
+    if len(title) > 70:
+        title = title[:70].rsplit(" ", 1)[0].rstrip(" .,-|")
+    label = ""
+    if section:
+        try:
+            from .local.downloader import parse_section
+
+            def hm(sec: float) -> str:
+                h, m = int(sec // 3600), int(sec % 3600 // 60)
+                return f"{h}h{m:02d}" if h else f"{m}m{int(sec % 60):02d}"
+
+            a, b = parse_section(section)
+            label = f" [{hm(a)}-{hm(b)}]"
+        except Exception:
+            label = ""
+    return f"{time.strftime('%Y-%m-%d %H-%M')} — {title}{label}"
 
 
 def demote_game_dialogue(transcript: Dict, highlights: List[Dict]) -> List[Dict]:
@@ -66,7 +90,7 @@ def _run_local(
     media_path = src.get("audio") or src["video"]
     offset = float(src.get("offset", 0.0))  # where media_path starts in the original video
     name = Path(media_path).stem.replace(".audio", "")
-    run_dir = os.path.join(SHORTS_DIR, f"{time.strftime('%Y%m%d_%H%M%S')}_{name[:60]}")
+    run_dir = os.path.join(SHORTS_DIR, run_folder_name(src.get("title") or name, section))
 
     def fetch_video_for(highlights: List[Dict]) -> List[Dict]:
         """Audio-first: download only the chosen ranges and point each highlight at its own clip file."""
