@@ -335,7 +335,8 @@ def _zoomed(w: int, h: int, motion) -> str:
 # ---------------------------------------------------------------------------
 # Jump cuts: drop the pauses between phrases (uses the word timestamps)
 # ---------------------------------------------------------------------------
-JUMP_MIN_GAP, JUMP_PAD_BEFORE, JUMP_PAD_AFTER = 0.40, 0.08, 0.18
+# Only pauses longer than this are cut (gameplay keeps going while you are quiet).
+JUMP_MIN_GAP, JUMP_PAD_BEFORE, JUMP_PAD_AFTER = 0.80, 0.10, 0.25
 
 
 def vad_ranges(source: str, start: float, end: float) -> List[Tuple[float, float]]:
@@ -772,10 +773,12 @@ def write_captions(words: List[Dict], path: str, y: int, preset_name: str) -> bo
         f"{styles}\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     )
     events = []
-    for block in blocks:
+    for bi, block in enumerate(blocks):
+        # A block must be gone before the next one appears (same screen position).
+        next_start = blocks[bi + 1][0]["start"] if bi + 1 < len(blocks) else float("inf")
         for i, w in enumerate(block):
             s = block[0]["start"] if i == 0 else w["start"]
-            e = block[i + 1]["start"] if i < len(block) - 1 else block[-1]["end"] + 0.15
+            e = block[i + 1]["start"] if i < len(block) - 1 else min(block[-1]["end"] + 0.15, next_start)
             if e <= s:
                 continue
             parts = []

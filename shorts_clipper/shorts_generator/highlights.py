@@ -60,6 +60,7 @@ Rules:
 - For each highlight, identify the single best "hook_sentence" — the opening line that would make someone stop scrolling
 - Explain in one sentence why this clip is viral ("virality_reason")
 - Write "title" as a catchy Shorts title in the creator's language. If the transcript is Hindi/Hinglish (Devanagari or Roman), write the title in Hinglish using Roman script (e.g. "Bhai ne 1v4 clutch kar diya!"). Keep "hook_sentence" as the creator actually said it
+- Titles must be YouTube-safe: no slurs, swear words, insults or abuse in "title" (even if the creator said them) — describe the moment instead
 
 Respond ONLY with valid JSON (no markdown, no explanation):
 {{"highlights":[{{"title":"string","start_time":float,"end_time":float,"score":int,"hook_sentence":"string","virality_reason":"string"}}]}}"""

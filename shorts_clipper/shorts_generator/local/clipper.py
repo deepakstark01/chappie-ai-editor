@@ -299,7 +299,8 @@ def crop_highlights_local(
             if applied:
                 print(f"[edit] {i}: {applied.get('layout')}, captions={applied.get('captions')} "
                       f"({applied.get('caption_words')} words), hook={applied.get('hook')}, "
-                      f"zoom x{len(applied.get('punch_ins', []))}, music={applied.get('music')}", flush=True)
+                      f"zoom x{len(applied.get('punch_ins', []))}, jump cuts: {applied.get('jump_cuts', 'none')}, "
+                      f"sfx: {applied.get('sfx', 'none')}, music={applied.get('music')}", flush=True)
             results.append({**public, "clip_url": out_path, "edit": applied})
         except Exception as e:
             print(f"[clip/local] {i} failed: {e}", flush=True)
