@@ -106,8 +106,8 @@ BGM_DIR = os.path.abspath(os.path.expanduser(
     os.getenv("BGM_DIR", os.path.join(os.path.dirname(__file__), "..", "assets", "bgm"))
 ))
 BGM_VOLUME = float(os.getenv("BGM_VOLUME", "0.22"))
-# No tracks in BGM_DIR → use a simple built-in beat so the ducking is still there.
-BGM_SYNTH = os.getenv("BGM_SYNTH", "true").strip().lower() != "false"
+# BGM_SYNTH=true: use a simple built-in beat when BGM_DIR is empty (off by default: user wants SFX only).
+BGM_SYNTH = os.getenv("BGM_SYNTH", "false").strip().lower() != "false"
 # Drop the pauses between sentences (jump cuts).
 JUMP_CUTS = os.getenv("JUMP_CUTS", "true").strip().lower() != "false"
 # Whoosh / boom / pop. Put your own whoosh*.wav, boom*.wav, pop*.wav in assets/sfx to override.
