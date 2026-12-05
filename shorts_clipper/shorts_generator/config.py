@@ -104,8 +104,10 @@ MAX_FPS = int(os.getenv("MAX_FPS", "60"))
 # Source download height for YouTube clips (1440 = sharpest crop for the 9:16 gameplay band).
 SOURCE_HEIGHT = os.getenv("SOURCE_HEIGHT", "1440").strip()
 
-# Channel watermark: faint vertical text on the right edge. WATERMARK_TEXT="" turns it off.
-WATERMARK_TEXT = os.getenv("WATERMARK_TEXT", "@NomadDeepakLive").strip()
+# Channel watermark: faint vertical text on the right edge.
+#   auto (default) — the YouTube channel handle of the video being clipped (remembered for local files)
+#   off / ""       — no watermark;  anything else — that exact text
+WATERMARK_TEXT = os.getenv("WATERMARK_TEXT", "auto").strip()
 WATERMARK_OPACITY = float(os.getenv("WATERMARK_OPACITY", "0.38"))
 
 # Editing layer (captions, hook title, punch-in zoom, progress bar, music). EDIT=false = plain cut.

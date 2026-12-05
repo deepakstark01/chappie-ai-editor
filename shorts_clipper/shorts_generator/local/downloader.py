@@ -3,6 +3,7 @@
 Returns a local mp4 path so the rest of the local pipeline can read it
 directly off disk.
 """
+import json
 import os
 import re
 import subprocess
@@ -49,6 +50,36 @@ def _section_encode_args() -> Dict[str, List[str]]:
     """yt-dlp re-encodes a section to cut on exact frames; without this it uses ffmpeg's defaults (crf 23)."""
     return {"ffmpeg_o": ["-c:v", "libx264", "-preset", "fast", "-crf", "12", "-pix_fmt", "yuv420p",
                          "-c:a", "aac", "-b:a", AUDIO_BITRATE]}
+
+
+CHANNEL_FILE = "channel.json"
+
+
+def remember_channel(info: Dict, out_dir: Optional[str] = None) -> Optional[str]:
+    """Save the video's channel handle (e.g. "@Name") so the watermark can use it, local files too."""
+    handle = str(info.get("uploader_id") or info.get("channel_handle") or "").strip()
+    if handle and not handle.startswith("@"):
+        handle = ""  # old-style channel ids (UC...) are not readable as a watermark
+    handle = handle or ("@" + "".join(str(info.get("channel") or info.get("uploader") or "").split()))
+    if len(handle) < 2:
+        return None
+    try:
+        path = os.path.join(os.path.abspath(os.path.expanduser(out_dir or LOCAL_OUTPUT_DIR)), CHANNEL_FILE)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"handle": handle, "name": info.get("channel") or info.get("uploader") or ""}, f, ensure_ascii=False)
+    except OSError:
+        pass
+    return handle
+
+
+def remembered_channel(out_dir: Optional[str] = None) -> Optional[str]:
+    path = os.path.join(os.path.abspath(os.path.expanduser(out_dir or LOCAL_OUTPUT_DIR)), CHANNEL_FILE)
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f).get("handle") or None
+    except (OSError, ValueError):
+        return None
 
 
 def _extract_youtube_video_id(source: str) -> Optional[str]:
@@ -208,6 +239,7 @@ def download_youtube_local(
     # Ask YouTube what this link is before downloading: live now / ended stream / normal video.
     with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "noplaylist": True}) as ydl:
         info = ydl.extract_info(video_url, download=False)
+    remember_channel(info, out_dir)
     live_status = info.get("live_status") or ("is_live" if info.get("is_live") else "not_live")
     if live_status == "is_upcoming":
         raise RuntimeError("This live stream hasn't started yet.")
@@ -297,6 +329,7 @@ def prepare_source(
 
     with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "noplaylist": True}) as ydl:
         info = ydl.extract_info(video_url, download=False)
+    remember_channel(info, out_dir)
     live_status = info.get("live_status") or ("is_live" if info.get("is_live") else "not_live")
     if live_status == "is_upcoming":
         raise RuntimeError("This live stream hasn't started yet.")
