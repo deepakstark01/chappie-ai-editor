@@ -46,6 +46,8 @@ from ..config import (
     VIDEO_CRF,
     VIDEO_PRESET,
     SFX_ENABLED,
+    WATERMARK_OPACITY,
+    WATERMARK_TEXT,
 )
 
 OUT_W, OUT_H = 1080, 1920
@@ -814,6 +816,28 @@ def write_captions(words: List[Dict], path: str, y: int, preset_name: str) -> bo
 
 
 # ---------------------------------------------------------------------------
+# Channel watermark: small vertical handle, faint, hugging the right edge
+# ---------------------------------------------------------------------------
+def make_watermark_image(text: str, path: str, opacity: float = WATERMARK_OPACITY) -> Optional[Tuple[int, int]]:
+    from PIL import Image, ImageDraw, ImageFont
+
+    text = " ".join(str(text or "").split())
+    if not text:
+        return None
+    font = ImageFont.truetype(os.path.join(FONT_DIR, "Montserrat-ExtraBold.ttf"), 34)
+    l, t, r, b = font.getbbox(text, stroke_width=2)
+    pad = 6
+    im = Image.new("RGBA", (r - l + 2 * pad, b - t + 2 * pad), (0, 0, 0, 0))
+    ImageDraw.Draw(im).text((pad - l, pad - t), text, font=font, fill=(255, 255, 255, 255),
+                            stroke_width=2, stroke_fill=(0, 0, 0, 255))
+    a = max(0.0, min(1.0, opacity))
+    im.putalpha(im.getchannel("A").point(lambda v: int(v * a)))
+    im = im.rotate(90, expand=True)  # reads bottom-to-top along the edge
+    im.save(path)
+    return im.size
+
+
+# ---------------------------------------------------------------------------
 # Hook title image (OpenShorts hooks "pill" style: one white rounded box per line)
 # ---------------------------------------------------------------------------
 def make_hook_image(text: str, path: str) -> Optional[Tuple[int, int]]:
@@ -999,6 +1023,7 @@ def render_short(
         has_caps = write_captions(words, os.path.join(work, "subs.ass"), pos["caption_y"],
                                   caption_preset or CAPTION_PRESET)
         hook = make_hook_image(title, os.path.join(work, "hook.png")) if title else None
+        mark = make_watermark_image(WATERMARK_TEXT, os.path.join(work, "mark.png")) if WATERMARK_TEXT else None
 
         # 4b. motion graphics (Remotion): keyword pop-ups, emoji bursts, cut streaks, shockwave, end card
         motion_segs, moments = [], {"keywords": [], "emojis": []}
@@ -1036,18 +1061,21 @@ def render_short(
         if music and track is None and BGM_SYNTH:
             write_wav(os.path.join(work, "bed.wav"), synth_music_bed(duration))
             track = "bed.wav"
-        applied.update(captions=has_caps, hook=bool(hook),
+        applied.update(captions=has_caps, hook=bool(hook), watermark=WATERMARK_TEXT if mark else None,
                        music=("built-in beat" if track == "bed.wav" else os.path.basename(track)) if track else None)
 
         inputs = ["-ss", f"{clip_start:.3f}", "-t", f"{duration:.3f}", "-i", os.path.abspath(clip_src)]
         idx = 1
-        hook_idx = music_idx = sfx_idx = None
+        hook_idx = music_idx = sfx_idx = mark_idx = None
         motion_inputs = []  # (input index, start seconds)
         if hook:
             hs = min(HOOK_SECONDS, duration)
             n_frames = _hook_frames(os.path.join(work, "hook.png"), os.path.join(work, "hook_%03d.png"), hs, fps)
             inputs += ["-framerate", str(fps), "-i", "hook_%03d.png"]
             hook_idx, idx = idx, idx + 1
+        if mark:
+            inputs += ["-loop", "1", "-framerate", str(fps), "-i", "mark.png"]
+            mark_idx, idx = idx, idx + 1
         for seg in motion_segs:
             inputs += ["-i", seg["file"]]
             motion_inputs.append((idx, seg["start"]))
@@ -1072,6 +1100,10 @@ def render_short(
             chain += (f";[{hook_idx}:v]format=rgba[hk]"
                       f";[{last}][hk]overlay=x=(W-w)/2:y={pos['hook_y'] - pad_y}:eof_action=pass[hooked]")
             last = "hooked"
+        if mark:
+            # Right edge, upper third: clear of the Shorts like/comment buttons lower down.
+            chain += f";[{mark_idx}:v]format=rgba[wm];[{last}][wm]overlay=x=W-w-14:y=330:shortest=1[marked]"
+            last = "marked"
         for n, (mi, start_s) in enumerate(motion_inputs):
             # each stretch starts at 0 in its own file: shift it to where it belongs in the short
             chain += (f";[{mi}:v]setpts=PTS+{start_s:.4f}/TB[mgs{n}]"

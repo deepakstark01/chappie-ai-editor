@@ -110,6 +110,10 @@ MOTION_GFX = os.getenv("MOTION_GFX", "true").strip().lower() != "false"
 MOTION_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "motion"))
 END_CARD_TEXT = os.getenv("END_CARD_TEXT", "FOLLOW KARO").strip()
 
+# Channel watermark: faint vertical text on the right edge. WATERMARK_TEXT="" turns it off.
+WATERMARK_TEXT = os.getenv("WATERMARK_TEXT", "@NomadDeepakLive").strip()
+WATERMARK_OPACITY = float(os.getenv("WATERMARK_OPACITY", "0.38"))
+
 # Editing layer (captions, hook title, punch-in zoom, progress bar, music). EDIT=false = plain cut.
 EDIT_ENABLED = os.getenv("EDIT", "true").strip().lower() != "false"
 CAPTION_PRESET = os.getenv("CAPTION_PRESET", "default").strip().lower()  # default | hormozi | pill | oneword
