@@ -42,6 +42,7 @@ from ..config import (
     PUNCH_IN,
     AUDIO_BITRATE,
     MAX_FPS,
+    MOTION_GFX,
     VIDEO_CRF,
     VIDEO_PRESET,
     SFX_ENABLED,
@@ -666,7 +667,7 @@ def stack_layout(src_w: int, src_h: int, cam: Tuple[int, int, int, int], zexpr: 
         f"[g]crop={gw}:{src_h}:{gx}:0,{_zoomed(OUT_W, game_h, zexpr)},setsar=1[game];"
         f"[cam][game]vstack[base]"
     )
-    return graph, {"caption_y": cam_h + int(game_h * 0.62), "hook_y": cam_h + 50}
+    return graph, {"caption_y": cam_h + int(game_h * 0.62), "hook_y": cam_h + 50, "game": (cam_h, game_h)}
 
 
 def blur_layout(src_w: int, src_h: int, zexpr: str) -> Tuple[str, Dict]:
@@ -679,20 +680,20 @@ def blur_layout(src_w: int, src_h: int, zexpr: str) -> Tuple[str, Dict]:
         f"[fg]{_zoomed(OUT_W, fg_h, zexpr)}[fgs];"
         f"[bgb][fgs]overlay=0:{top},setsar=1[base]"
     )
-    return graph, {"caption_y": min(OUT_H - 380, top + fg_h + 170), "hook_y": max(80, top - 330)}
+    return graph, {"caption_y": min(OUT_H - 380, top + fg_h + 170), "hook_y": max(80, top - 330), "game": (top, fg_h)}
 
 
 def center_layout(src_w: int, src_h: int, zexpr: str) -> Tuple[str, Dict]:
     r = OUT_W / OUT_H
     graph = (f"[0:v]crop='min(iw,ih*{r:.6f})':'min(ih,iw/{r:.6f})',"
              f"{_zoomed(OUT_W, OUT_H, zexpr)},setsar=1[base]")
-    return graph, {"caption_y": int(OUT_H * 0.70), "hook_y": int(OUT_H * 0.12)}
+    return graph, {"caption_y": int(OUT_H * 0.70), "hook_y": int(OUT_H * 0.12), "game": (0, OUT_H)}
 
 
 def vertical_layout(zexpr: str) -> Tuple[str, Dict]:
     """Input is already 9:16 (e.g. face-tracked render)."""
     return (f"[0:v]{_zoomed(OUT_W, OUT_H, zexpr)},setsar=1[base]",
-            {"caption_y": int(OUT_H * 0.70), "hook_y": int(OUT_H * 0.12)})
+            {"caption_y": int(OUT_H * 0.70), "hook_y": int(OUT_H * 0.12), "game": (0, OUT_H)})
 
 
 # ---------------------------------------------------------------------------
@@ -999,12 +1000,33 @@ def render_short(
                                   caption_preset or CAPTION_PRESET)
         hook = make_hook_image(title, os.path.join(work, "hook.png")) if title else None
 
+        # 4b. motion graphics (Remotion): keyword pop-ups, emoji bursts, cut streaks, shockwave, end card
+        motion_segs, moments = [], {"keywords": [], "emojis": []}
+        memes = pick_sfx_moments(words, duration) if SFX_ENABLED and MEME_SFX else {"funny": [], "wait": []}
+        if MOTION_GFX:
+            from . import motion as mg
+
+            if mg.available():
+                hook_end = min(HOOK_SECONDS, duration) + 0.3 if hook else 0.5
+                moments = mg.pick_motion_moments(words, duration, not_before=hook_end, meme_sfx=memes)
+                props = mg.build_props(fps, duration, pos["game"], pos["caption_y"], moments,
+                                       [a for a, _ in segments[1:]], hits, (OUT_W, OUT_H))
+                motion_segs = mg.render_overlay(props, os.path.join(work, "motion"))
+                if motion_segs:
+                    applied["motion"] = (f"{len(moments['keywords'])} keywords "
+                                         f"{[k['text'] for k in moments['keywords']]}, "
+                                         f"{len(moments['emojis'])} emojis {[e['emoji'] for e in moments['emojis']]}, "
+                                         f"{max(0, len(segments) - 1)} cut streaks, end card")
+            else:
+                print("[motion] Remotion not installed (npm install in shorts_clipper/motion); skipping", flush=True)
+
         # 5. sound: whoosh into each punch-in, boom on the big hit, pop when the title lands
         sfx_path = None
         if SFX_ENABLED:
             whooshes = sorted(set(beats) | {a for a, _ in tight_segs[:6]})
-            pops = [0.05] if hook else []
-            memes = pick_sfx_moments(words, duration) if MEME_SFX else {"funny": [], "wait": []}
+            meme_times = {round(t, 2) for t in memes["funny"] + memes["wait"]}  # these already have their sound
+            pops = (([0.05] if hook else []) + [k["t"] for k in moments["keywords"]]
+                    + [e["t"] for e in moments["emojis"] if e["t"] not in meme_times])
             fx, used = build_sfx_track(duration, whooshes, hits, pops,
                                        funny=memes["funny"], wait=memes["wait"])
             write_wav(os.path.join(work, "sfx.wav"), fx)
@@ -1020,11 +1042,16 @@ def render_short(
         inputs = ["-ss", f"{clip_start:.3f}", "-t", f"{duration:.3f}", "-i", os.path.abspath(clip_src)]
         idx = 1
         hook_idx = music_idx = sfx_idx = None
+        motion_inputs = []  # (input index, start seconds)
         if hook:
             hs = min(HOOK_SECONDS, duration)
             n_frames = _hook_frames(os.path.join(work, "hook.png"), os.path.join(work, "hook_%03d.png"), hs, fps)
             inputs += ["-framerate", str(fps), "-i", "hook_%03d.png"]
             hook_idx, idx = idx, idx + 1
+        for seg in motion_segs:
+            inputs += ["-i", seg["file"]]
+            motion_inputs.append((idx, seg["start"]))
+            idx += 1
         inputs += ["-f", "lavfi", "-i", f"color=c=0xFFE500:s={OUT_W}x12:r={fps}:d={duration:.3f}"]
         bar_idx, idx = idx, idx + 1
         if track:
@@ -1045,6 +1072,11 @@ def render_short(
             chain += (f";[{hook_idx}:v]format=rgba[hk]"
                       f";[{last}][hk]overlay=x=(W-w)/2:y={pos['hook_y'] - pad_y}:eof_action=pass[hooked]")
             last = "hooked"
+        for n, (mi, start_s) in enumerate(motion_inputs):
+            # each stretch starts at 0 in its own file: shift it to where it belongs in the short
+            chain += (f";[{mi}:v]setpts=PTS+{start_s:.4f}/TB[mgs{n}]"
+                      f";[{last}][mgs{n}]overlay=0:0:format=auto:eof_action=pass[mg{n}]")
+            last = f"mg{n}"
         flash = "".join(f",eq=brightness=0.35:enable='between(t,{h:.2f},{h + 0.07:.2f})'" for h in hits)
         chain += (f";[{last}][{bar_idx}:v]overlay=x='-w+w*t/{duration:.3f}':y=H-12:shortest=1"
                   f"{flash},fade=in:st=0:d=0.25:color=white,format=yuv420p[v]")

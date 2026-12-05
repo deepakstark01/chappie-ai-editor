@@ -104,6 +104,12 @@ MAX_FPS = int(os.getenv("MAX_FPS", "60"))
 # Source download height for YouTube clips (1440 = sharpest crop for the 9:16 gameplay band).
 SOURCE_HEIGHT = os.getenv("SOURCE_HEIGHT", "1440").strip()
 
+# Motion graphics (Remotion, shorts_clipper/motion): keyword pop-ups, emoji bursts, cut streaks,
+# shockwave on the big hit, follow card at the end. MOTION_GFX=false turns it off.
+MOTION_GFX = os.getenv("MOTION_GFX", "true").strip().lower() != "false"
+MOTION_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "motion"))
+END_CARD_TEXT = os.getenv("END_CARD_TEXT", "FOLLOW KARO").strip()
+
 # Editing layer (captions, hook title, punch-in zoom, progress bar, music). EDIT=false = plain cut.
 EDIT_ENABLED = os.getenv("EDIT", "true").strip().lower() != "false"
 CAPTION_PRESET = os.getenv("CAPTION_PRESET", "default").strip().lower()  # default | hormozi | pill | oneword
