@@ -109,6 +109,8 @@ SOURCE_HEIGHT = os.getenv("SOURCE_HEIGHT", "1440").strip()
 MOTION_GFX = os.getenv("MOTION_GFX", "true").strip().lower() != "false"
 MOTION_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "motion"))
 END_CARD_TEXT = os.getenv("END_CARD_TEXT", "FOLLOW KARO").strip()
+# Who draws the overlay: pil (Pillow + numpy, no browser, open-edits style) or remotion (Node + Chrome).
+MOTION_ENGINE = os.getenv("MOTION_ENGINE", "pil").strip().lower()
 
 # Channel watermark: faint vertical text on the right edge.
 #   auto (default) — the YouTube channel handle of the video being clipped (remembered for local files)

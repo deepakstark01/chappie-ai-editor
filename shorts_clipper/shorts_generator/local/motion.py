@@ -1,4 +1,4 @@
-"""Motion-graphics layer (Remotion): keyword pop-ups, emoji bursts, cut streaks, shockwave, end card.
+"""Motion-graphics layer (Pillow or Remotion): keyword pop-ups, emoji bursts, cut streaks, shockwave, end card.
 
 Gemma reads the clip's words and picks where keywords/emojis land; Remotion (shorts_clipper/motion)
 renders them as a transparent ProRes 4444 layer that editor.render_short lays over the video.
@@ -9,7 +9,9 @@ import os
 import subprocess
 from typing import Dict, List, Optional, Tuple
 
-from ..config import END_CARD_TEXT, MOTION_DIR
+import sys
+
+from ..config import END_CARD_TEXT, MOTION_DIR, MOTION_ENGINE
 
 MOTION_PROMPT = """You add motion graphics to a short gaming clip (Hindi/Hinglish streamer).
 Below are the spoken lines with their start time in seconds (clip length {duration:.1f}s).
@@ -111,25 +113,32 @@ def pick_motion_moments(words: List[Dict], duration: float, not_before: float = 
     return {"keywords": keywords, "emojis": emojis}
 
 
-def available() -> bool:
-    return os.path.isdir(os.path.join(MOTION_DIR, "node_modules", "@remotion", "renderer"))
+def available(engine: str = "") -> bool:
+    if (engine or MOTION_ENGINE) == "remotion":
+        return os.path.isdir(os.path.join(MOTION_DIR, "node_modules", "@remotion", "renderer"))
+    return True
 
 
-def render_overlay(props: Dict, out_prefix: str) -> List[Dict]:
+def render_overlay(props: Dict, out_prefix: str, engine: str = "") -> List[Dict]:
     """Render the transparent overlay, only where effects are visible.
 
     Returns [{"file": path.mov, "start": seconds}, ...] (ProRes 4444 with alpha); [] if it can't."""
-    if not available():
+    engine = engine or MOTION_ENGINE
+    if not available(engine):
         print("[motion] Remotion not installed (run `npm install` in shorts_clipper/motion); skipping", flush=True)
         return []
     props_path = out_prefix + ".props.json"
     with open(props_path, "w", encoding="utf-8") as f:
         json.dump(props, f, ensure_ascii=False)
-    proc = subprocess.run(["node", "render.mjs", os.path.abspath(props_path), os.path.abspath(out_prefix)],
-                          cwd=MOTION_DIR, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if engine == "remotion":
+        cmd, cwd = ["node", "render.mjs"], MOTION_DIR
+    else:  # separate process: the frame pool must not fork the whole pipeline
+        cmd, cwd = [sys.executable, "-m", "shorts_generator.local.motion_pil"], os.path.dirname(MOTION_DIR)
+    proc = subprocess.run(cmd + [os.path.abspath(props_path), os.path.abspath(out_prefix)],
+                          cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     lines = [l for l in proc.stdout.strip().splitlines() if l.startswith("[")]
     if proc.returncode != 0 or not lines:
-        print(f"[motion] Remotion render failed: {(proc.stderr or proc.stdout).strip()[-600:]}", flush=True)
+        print(f"[motion] {engine} render failed: {(proc.stderr or proc.stdout).strip()[-600:]}", flush=True)
         return []
     segs = json.loads(lines[-1])
     return [s for s in segs if os.path.isfile(s["file"])]
