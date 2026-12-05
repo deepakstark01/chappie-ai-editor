@@ -39,6 +39,9 @@ from ..config import (
     JUMP_CUTS,
     MEME_SFX,
     SFX_VOLUME,
+    WHOOSH_GAP,
+    WHOOSH_MAX,
+    WHOOSH_VOLUME,
     PUNCH_IN,
     AUDIO_BITRATE,
     MAX_FPS,
@@ -591,7 +594,7 @@ def build_sfx_track(duration: float, whooshes: List[float], booms: List[float], 
     used: List[str] = []
     # kind: (user-file prefix, max seconds, synth fallback, gain, lead-in seconds, times)
     plan = [
-        ("whoosh", 1.0, _whoosh, 0.20, 0.30, whooshes),
+        ("whoosh", 1.0, _whoosh, WHOOSH_VOLUME, 0.30, whooshes),
         ("boom", 2.0, _boom, 0.32, 0.0, booms),
         ("pop", 0.6, _pop, 0.25, 0.0, pops),
         ("funny", 1.5, None, 0.40, 0.0, list(funny)),
@@ -1072,7 +1075,7 @@ def render_short(
         mark = make_watermark_image(mark_text, os.path.join(work, "mark.png")) if mark_text else None
 
         # 4b. motion graphics (Remotion): keyword pop-ups, emoji bursts, cut streaks, shockwave, end card
-        motion_segs, moments = [], {"keywords": [], "emojis": []}
+        motion_segs, moments = [], {"keywords": [], "emojis": [], "marks": []}
         memes = pick_sfx_moments(words, duration) if SFX_ENABLED and MEME_SFX else {"funny": [], "wait": []}
         if MOTION_GFX:
             from . import motion as mg
@@ -1087,6 +1090,7 @@ def render_short(
                     applied["motion"] = (f"{len(moments['keywords'])} keywords "
                                          f"{[k['text'] for k in moments['keywords']]}, "
                                          f"{len(moments['emojis'])} emojis {[e['emoji'] for e in moments['emojis']]}, "
+                                         f"{len(moments['marks'])} marks {[m['mark'] for m in moments['marks']]}, "
                                          f"{max(0, len(segments) - 1)} cut streaks, end card")
             else:
                 print("[motion] Remotion not installed (npm install in shorts_clipper/motion); skipping", flush=True)
@@ -1094,10 +1098,15 @@ def render_short(
         # 5. sound: whoosh into each punch-in, boom on the big hit, pop when the title lands
         sfx_path = None
         if SFX_ENABLED:
-            whooshes = sorted(set(beats) | {a for a, _ in tight_segs[:6]})
+            whooshes = []  # punch-ins first, then cuts; spaced out so it doesn't whoosh every second
+            for t in list(beats) + [a for a, _ in tight_segs]:
+                if len(whooshes) < WHOOSH_MAX and all(abs(t - w) >= WHOOSH_GAP for w in whooshes):
+                    whooshes.append(t)
+            whooshes.sort()
             meme_times = {round(t, 2) for t in memes["funny"] + memes["wait"]}  # these already have their sound
             pops = (([0.05] if hook else []) + [k["t"] for k in moments["keywords"]]
-                    + [e["t"] for e in moments["emojis"] if e["t"] not in meme_times])
+                    + [e["t"] for e in moments["emojis"] if e["t"] not in meme_times]
+                    + [m["t"] for m in moments["marks"]])
             fx, used = build_sfx_track(duration, whooshes, hits, pops,
                                        funny=memes["funny"], wait=memes["wait"])
             write_wav(os.path.join(work, "sfx.wav"), fx)

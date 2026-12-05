@@ -1,7 +1,7 @@
 """Motion-graphics overlay drawn with Pillow + numpy, no browser (the open-edits approach).
 
 Same effects, props and timing as the Remotion overlay (shorts_clipper/motion/src/Overlay.tsx):
-keyword pop, emoji burst, cut streak, shockwave, end card. Spring/easing math and the spark burst
+keyword pop, emoji burst, cut streak, shockwave, end card; plus a ?/! burst (Pillow only). Spring/easing math and the spark burst
 follow open-edits' hyper_edits.py / light_fx.py (MIT, Kevin Bahrabadi).
 
 Only the stretches where an effect is visible are drawn. Each stretch → transparent ProRes 4444 .mov.
@@ -222,6 +222,37 @@ def emoji_pop(c: Image.Image, f: int, e: Dict, y: float, seed: int) -> None:
     paste_center(c, bs, width / 2, y - 250 + 105, scale=big, angle=big_rot, alpha=fade)
 
 
+# "?" = confused / asking (yellow, white, cyan); "!" = surprise (red, yellow, white)
+MARK_COLORS = {"?": ("#FFE500", "#FFFFFF", "#3BD8FF"), "!": ("#FF3B3B", "#FFE500", "#FFFFFF")}
+# (x as share of width, y as share of the game band, font size, tilt°, delay s): beside the action,
+# not on it — one big mark on the left, two smaller ones on the right.
+MARK_SLOTS = ((0.17, 0.42, 250, -14, 0.0), (0.83, 0.30, 190, 12, 0.09), (0.74, 0.62, 140, 20, 0.17))
+
+
+def mark_burst(c: Image.Image, f: int, m: Dict, seed: int) -> None:
+    """Three big ?s (or !s) spring in at the sides of the gameplay, wobble, bob up and fade."""
+    fps, width = P["fps"], P["width"]
+    top, gh = P["gameTop"], P["gameHeight"]
+    total = round(TIMING["markBurst"] * fps)
+    if f < 0 or f > total:
+        return
+    mark = m.get("mark") or "?"
+    fade = interp(f, total - 0.3 * fps, total, 1, 0)
+    side = -1 if seed % 2 else 1  # alternate which side gets the big one
+    for i, (fx, fy, size, tilt, delay) in enumerate(MARK_SLOTS):
+        g = f - round(delay * fps)
+        if g < 0:
+            continue
+        t = g / fps
+        pop = spring(t, damping=8, stiffness=260, mass=0.6)
+        wob = math.sin(t * 11 + i) * 10 * interp(g, 0, 0.7 * fps, 1, 0.25)
+        x = width * (fx if side > 0 else 1 - fx)
+        y = top + gh * fy - 50 * clamp01(t / TIMING["markBurst"])
+        color = MARK_COLORS.get(mark, MARK_COLORS["?"])[i]
+        paste_center(c, keyword_sprite(mark, color, size), x, y,
+                     scale=pop, angle=(tilt * side) + wob, alpha=fade)
+
+
 def cut_streak(c: Image.Image, f: int, t: float) -> None:
     fps, width = P["fps"], P["width"]
     top, height = P["gameTop"], P["gameHeight"]
@@ -332,6 +363,8 @@ def draw_frame(frame: int) -> bytes:
         keyword_pop(c, frame - round(k["t"] * fps), k, key_y, i)
     for i, e in enumerate(P["emojis"]):
         emoji_pop(c, frame - round(e["t"] * fps), e, P["captionY"], i)
+    for i, m in enumerate(P.get("marks") or []):
+        mark_burst(c, frame - round(m["t"] * fps), m, i)
     end_card(c, frame, P["endCard"])
     return c.tobytes()
 
@@ -343,6 +376,7 @@ def frame_ranges(props: Dict) -> List[List[int]]:
     last = max(0, round(props["duration"] * fps) - 1)
     wins = ([(k["t"], k["t"] + TIMING["keywordHold"]) for k in props["keywords"]] +
             [(e["t"], e["t"] + TIMING["emojiBurst"]) for e in props["emojis"]] +
+            [(m["t"], m["t"] + TIMING["markBurst"]) for m in props.get("marks") or []] +
             [(c - TIMING["cutLead"], c - TIMING["cutLead"] + TIMING["cutLen"]) for c in props["cuts"]] +
             [(h, h + TIMING["shockLen"]) for h in props["hits"]] +
             ([(props["duration"] - TIMING["endCard"], props["duration"])] if props["endCard"] else []))

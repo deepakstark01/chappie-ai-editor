@@ -137,6 +137,11 @@ JUMP_CUTS = os.getenv("JUMP_CUTS", "true").strip().lower() != "false"
 SFX_ENABLED = os.getenv("SFX", "true").strip().lower() != "false"
 # Overall sound-effect level (1.0 = default mix). Lower it if effects feel loud.
 SFX_VOLUME = float(os.getenv("SFX_VOLUME", "1.0"))
+# Whoosh into punch-ins/cuts: its own level (0.20 was too loud) and at most WHOOSH_MAX per short,
+# at least WHOOSH_GAP seconds apart.
+WHOOSH_VOLUME = float(os.getenv("WHOOSH_VOLUME", "0.09"))
+WHOOSH_GAP = float(os.getenv("WHOOSH_GAP", "4.0"))
+WHOOSH_MAX = int(os.getenv("WHOOSH_MAX", "4"))
 # Meme sounds (assets/sfx/funny*, meme*) placed where Gemma thinks they fit.
 MEME_SFX = os.getenv("MEME_SFX", "true").strip().lower() != "false"
 FACE_MODEL_PATH = os.path.expanduser(

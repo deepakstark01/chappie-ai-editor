@@ -1,4 +1,5 @@
-"""Motion-graphics layer (Pillow or Remotion): keyword pop-ups, emoji bursts, cut streaks, shockwave, end card.
+"""Motion-graphics layer (Pillow or Remotion): keyword pop-ups, emoji bursts, ?/! bursts, cut streaks, shockwave,
+end card (the ?/! bursts are drawn by the Pillow engine only).
 
 Gemma reads the clip's words and picks where keywords/emojis land; Remotion (shorts_clipper/motion)
 renders them as a transparent ProRes 4444 layer that editor.render_short lays over the video.
@@ -17,23 +18,27 @@ from ..config import END_CARD_TEXT, MOTION_DIR, MOTION_ENGINE
 MOTION_PROMPT = """You add motion graphics to a short gaming clip (Hindi/Hinglish streamer).
 Below are the spoken lines with their start time in seconds (clip length {duration:.1f}s).
 
-Pick the moments that deserve a graphic: reactions, shocks, jokes, fails, wins, strong words.
-Aim for about one graphic every 6-8 seconds of speech; skip only if the line is really flat.
-- "keywords": 1-3 big pop-up texts. Each is 1-3 words in CAPS Hinglish (Roman script), punchy,
+Make it lively: aim for one graphic every 3-5 seconds of speech. Pick reactions, shocks, jokes,
+fails, wins, questions, confusion and strong words.
+- "keywords": 2-5 big pop-up texts. Each is 1-3 words in CAPS Hinglish (Roman script), punchy,
   taken from or summing up what is said right then, e.g. "BHAAG!", "YE KYA THA?!", "GAYA KAAM SE".
   Optional "color": "#FF3B3B" for danger/shock, "#3BFF6E" for wins, otherwise leave it out.
-- "emojis": 0-2 emoji bursts on strong emotions: laughing 😂, dead/fail 💀, shock 😱, fire/win 🔥,
-  anger 😡, confusion 🤔, love 😍. One emoji each.
+- "emojis": 1-4 emoji bursts on emotions: laughing 😂, dead/fail 💀, shock 😱, fire/win 🔥,
+  anger 😡, confusion 🤔, love 😍, cry 😭, cool 😎, mind blown 🤯, look 👀, awkward 😅, embarrassed 😳.
+  One emoji each.
+- "marks": 0-3 question/exclamation bursts. "?" when the streamer asks something, is confused or
+  lost ("ye kya hai?", "kahan jaun?", "kya hua?"); "!" on a sudden surprise or jump scare.
 Keyword text is letters only: no emoji inside it (emojis go in "emojis").
-Never use slurs or abusive words. Keep items at least 3 seconds apart.
+Never use slurs or abusive words. Keep items at least 2 seconds apart.
 Use the time of the line where it happens.
 
 Lines:
 {lines}
 
-Return JSON: {{"keywords": [{{"t": seconds, "text": "...", "color": "#RRGGBB"}}], "emojis": [{{"t": seconds, "emoji": "😂"}}]}}"""
+Return JSON: {{"keywords": [{{"t": seconds, "text": "...", "color": "#RRGGBB"}}], "emojis": [{{"t": seconds, "emoji": "😂"}}], "marks": [{{"t": seconds, "mark": "?"}}]}}"""
 
-ALLOWED_EMOJI = set("😂🤣💀😱🔥😡🤔😍😭😎🤯👀💯😤🥶🤡⏳")
+ALLOWED_EMOJI = set("😂🤣💀😱🔥😡🤔😍😭😎🤯👀💯😤🥶🤡⏳😅😳🙄🤦👍😏")
+MAX_KEYWORDS, MAX_EMOJIS, MAX_MARKS = 5, 5, 3
 EMOJI_CHARS = re.compile("[🀀-🫿☀-➿⬀-⯿][️‍]*")
 
 
@@ -65,7 +70,7 @@ def pick_motion_moments(words: List[Dict], duration: float, not_before: float = 
     """Ask Gemma for keyword pop-ups and emoji bursts. Empty lists when it fails or nothing fits.
 
     `meme_sfx` (pick_sfx_moments' funny/wait times) also get an emoji: 😂 with the quack, ⏳ with the wait."""
-    empty: Dict[str, List[Dict]] = {"keywords": [], "emojis": []}
+    empty: Dict[str, List[Dict]] = {"keywords": [], "emojis": [], "marks": []}
     if not words:
         return empty
     try:
@@ -113,18 +118,33 @@ def pick_motion_moments(words: List[Dict], duration: float, not_before: float = 
         if t is not None and emo in ALLOWED_EMOJI:
             emojis.append({"t": t, "emoji": emo})
 
+    marks = []
+    for m in data.get("marks") or []:
+        if not isinstance(m, dict):
+            continue
+        t, mk = times_ok(m.get("t"), 0.5), str(m.get("mark") or "").strip()[:1]
+        if t is not None and mk in ("?", "!"):
+            marks.append({"t": t, "mark": mk})
+    if not any(m["mark"] == "?" for m in marks):  # a spoken question Gemma missed
+        for w in words:
+            t = times_ok(w.get("end", w["start"]), 0.5)
+            if t is not None and str(w["word"]).rstrip().endswith("?"):
+                marks.append({"t": t, "mark": "?"})
+                break
+
     sfx_emojis = [{"t": round(float(t), 2), "emoji": emo}
                   for key, emo in (("funny", "😂"), ("wait", "⏳"))
                   for t in (meme_sfx or {}).get(key, []) if 0.5 <= float(t) <= duration - 2.6]
     taken: List[float] = []
-    keywords = _spaced(keywords, taken, 2.5)[:3]
+    keywords = _spaced(keywords, taken, 2.5)[:MAX_KEYWORDS]
     emojis = _spaced(sfx_emojis, taken, 1.6) + _spaced(emojis, taken, 1.6)  # sound-synced ones first
+    marks = sorted(_spaced(marks, taken, 1.6)[:MAX_MARKS], key=lambda m: m["t"])
     # an emoji that came inside a keyword lands with that keyword (top vs caption line: no clash)
     em_taken = [e["t"] for e in emojis]
     kw_times = {k["t"] for k in keywords}
-    emojis = (emojis + _spaced([e for e in emojis_from_text if e["t"] in kw_times], em_taken, 1.6))[:3]
+    emojis = (emojis + _spaced([e for e in emojis_from_text if e["t"] in kw_times], em_taken, 1.6))[:MAX_EMOJIS]
     emojis.sort(key=lambda e: e["t"])
-    return {"keywords": keywords, "emojis": emojis}
+    return {"keywords": keywords, "emojis": emojis, "marks": marks}
 
 
 def available(engine: str = "") -> bool:
@@ -173,6 +193,7 @@ def build_props(fps: int, duration: float, game: Tuple[int, int], caption_y: int
         "keywordY": int(game[0] + game[1] * 0.16) if game[1] < size[1] * 0.9 else int(size[1] * 0.40),
         "keywords": moments["keywords"],
         "emojis": moments["emojis"],
+        "marks": moments.get("marks", []),
         "cuts": [round(c, 3) for c in cuts],
         "hits": [round(h, 3) for h in hits],
         "endCard": END_CARD_TEXT if duration >= 8 else "",
