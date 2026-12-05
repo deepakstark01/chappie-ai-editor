@@ -110,8 +110,10 @@ MOTION_GFX = os.getenv("MOTION_GFX", "true").strip().lower() != "false"
 MOTION_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "motion"))
 END_CARD_TEXT = os.getenv("END_CARD_TEXT", "FOLLOW KARO").strip()
 
-# Channel watermark: faint vertical text on the right edge. WATERMARK_TEXT="" turns it off.
-WATERMARK_TEXT = os.getenv("WATERMARK_TEXT", "@NomadDeepakLive").strip()
+# Channel watermark: faint vertical text on the right edge.
+#   auto (default) — the YouTube channel handle of the video being clipped (remembered for local files)
+#   off / ""       — no watermark;  anything else — that exact text
+WATERMARK_TEXT = os.getenv("WATERMARK_TEXT", "auto").strip()
 WATERMARK_OPACITY = float(os.getenv("WATERMARK_OPACITY", "0.38"))
 
 # Editing layer (captions, hook title, punch-in zoom, progress bar, music). EDIT=false = plain cut.

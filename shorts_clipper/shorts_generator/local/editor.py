@@ -818,6 +818,21 @@ def write_captions(words: List[Dict], path: str, y: int, preset_name: str) -> bo
 # ---------------------------------------------------------------------------
 # Channel watermark: small vertical handle, faint, hugging the right edge
 # ---------------------------------------------------------------------------
+def watermark_text() -> Optional[str]:
+    """WATERMARK_TEXT, or with "auto" the channel handle of the last YouTube video clipped."""
+    if WATERMARK_TEXT.lower() in ("", "off", "none", "false"):
+        return None
+    if WATERMARK_TEXT.lower() != "auto":
+        return WATERMARK_TEXT
+    from .downloader import remembered_channel
+
+    handle = remembered_channel()
+    if not handle:
+        print("[edit] no channel known yet for the watermark (clip a YouTube link once, "
+              "or set WATERMARK_TEXT=@yourchannel)", flush=True)
+    return handle
+
+
 def make_watermark_image(text: str, path: str, opacity: float = WATERMARK_OPACITY) -> Optional[Tuple[int, int]]:
     from PIL import Image, ImageDraw, ImageFont
 
@@ -1023,7 +1038,8 @@ def render_short(
         has_caps = write_captions(words, os.path.join(work, "subs.ass"), pos["caption_y"],
                                   caption_preset or CAPTION_PRESET)
         hook = make_hook_image(title, os.path.join(work, "hook.png")) if title else None
-        mark = make_watermark_image(WATERMARK_TEXT, os.path.join(work, "mark.png")) if WATERMARK_TEXT else None
+        mark_text = watermark_text()
+        mark = make_watermark_image(mark_text, os.path.join(work, "mark.png")) if mark_text else None
 
         # 4b. motion graphics (Remotion): keyword pop-ups, emoji bursts, cut streaks, shockwave, end card
         motion_segs, moments = [], {"keywords": [], "emojis": []}
@@ -1061,7 +1077,7 @@ def render_short(
         if music and track is None and BGM_SYNTH:
             write_wav(os.path.join(work, "bed.wav"), synth_music_bed(duration))
             track = "bed.wav"
-        applied.update(captions=has_caps, hook=bool(hook), watermark=WATERMARK_TEXT if mark else None,
+        applied.update(captions=has_caps, hook=bool(hook), watermark=mark_text if mark else None,
                        music=("built-in beat" if track == "bed.wav" else os.path.basename(track)) if track else None)
 
         inputs = ["-ss", f"{clip_start:.3f}", "-t", f"{duration:.3f}", "-i", os.path.abspath(clip_src)]
