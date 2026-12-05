@@ -11,6 +11,8 @@ export type OverlayProps = {
   gameHeight: number;
   /** Caption baseline (emoji bursts rise from here). */
   captionY: number;
+  /** Top of the keyword pop-ups. */
+  keywordY?: number;
   keywords: Keyword[];
   emojis: EmojiBurst[];
   /** Jump-cut times: a light streak hides the cut. */

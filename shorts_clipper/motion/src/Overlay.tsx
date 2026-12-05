@@ -264,7 +264,7 @@ const EndCard: React.FC<{ text: string }> = ({ text }) => {
 
 export const Overlay: React.FC<OverlayProps> = (p) => {
   useFonts();
-  const keyY = p.gameTop + p.gameHeight * 0.16;
+  const keyY = p.keywordY ?? p.gameTop + p.gameHeight * 0.16;
   return (
     <AbsoluteFill style={{ backgroundColor: "transparent" }}>
       {p.cuts.map((t, i) => (
