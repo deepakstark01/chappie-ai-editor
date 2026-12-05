@@ -52,6 +52,7 @@ from ..config import (
     WATERMARK_OPACITY,
     WATERMARK_TEXT,
     FX_EFFECTS,
+    UI_CARDS,
 )
 
 OUT_W, OUT_H = 1080, 1920
@@ -1107,7 +1108,7 @@ def render_short(
         # 4b. motion graphics (Remotion): keyword pop-ups, emoji bursts, cut streaks, shockwave, end card
         # 4a. effects pass plan (talking head: one big face; gaming keeps the built-in layer)
         fx_plan: List[Dict] = []
-        if FX_EFFECTS == "on" or (FX_EFFECTS == "auto" and vertical and not cam):
+        if FX_EFFECTS in ("on", "auto"):  # talking head and the facecam of gaming shorts
             from . import fx_pass
 
             if fx_pass.available():
@@ -1116,6 +1117,7 @@ def render_short(
             else:
                 print("[fx] effects tool not set up (FX_DIR); skipping", flush=True)
 
+        props: Dict = {}
         motion_segs, moments = [], {"keywords": [], "emojis": [], "marks": []}
         memes = pick_sfx_moments(words, duration) if SFX_ENABLED and MEME_SFX else {"funny": [], "wait": []}
         if MOTION_GFX:
@@ -1124,8 +1126,11 @@ def render_short(
             if mg.available():
                 hook_end = min(HOOK_SECONDS, duration) + 0.3 if hook else 0.5
                 moments = mg.pick_motion_moments(words, duration, not_before=hook_end, meme_sfx=memes)
-                if fx_plan:  # talking head: the effects are the big words; pop-up keywords would land on the face
+                if fx_plan and vertical and not cam:  # talking head: effects are the big words, keywords would cover the face
                     moments["keywords"] = []
+                elif fx_plan:  # gaming: one big word at a time
+                    moments["keywords"] = [k for k in moments["keywords"]
+                                           if all(not (p["start"] - 1.5 < k["t"] < p["end"] + 1.0) for p in fx_plan)]
                 props = mg.build_props(fps, duration, pos["game"], pos["caption_y"], moments,
                                        [a for a, _ in segments[1:]], hits, (OUT_W, OUT_H))
                 motion_segs = mg.render_overlay(props, os.path.join(work, "motion"))
@@ -1236,6 +1241,19 @@ def render_short(
                 shutil.move(fx_out, os.path.abspath(out_path))
                 applied["fx"] = [f"{p['fx']}@{p['start']:.1f}s" + (f" {p['text']}" if p.get("text") else "")
                                  for p in fx_plan]
+
+        # 7. HTML/CSS UI cards (Remotion) on top, clear of the effects and keyword pop-ups
+        if UI_CARDS == "on" and props:
+            from . import cards_pass, motion as mg
+
+            if mg.available("remotion"):
+                busy = [p["start"] + 0.5 for p in fx_plan] + [k["t"] for k in moments["keywords"]]
+                cards = cards_pass.pick_cards(words, duration, not_before=(min(HOOK_SECONDS, duration) + 0.3)
+                                              if title else 0.5, busy=busy, gaming=bool(cam))
+                cards_out = os.path.join(work, "cards.mp4")
+                if cards and cards_pass.render_cards(os.path.abspath(out_path), props, cards, cards_out, work):
+                    shutil.move(cards_out, os.path.abspath(out_path))
+                    applied["cards"] = [f"{c['kind']}@{c['t']:.1f}s" for c in cards]
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return applied

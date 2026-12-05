@@ -27,7 +27,7 @@ const useLife = (t: number, d: number) => {
 
 export type Layout = { width: number; height: number; gameTop: number; gameHeight: number; captionY: number };
 const full = (L: Layout) => L.gameHeight > L.height * 0.9; // talking head / vertical source: one frame
-const cardTop = (L: Layout) => (full(L) ? L.captionY - 430 : L.gameTop + 40);
+const cardTop = (L: Layout) => (full(L) ? L.captionY - 430 : L.gameTop + 120); // below the game's health bar
 
 const Badge: React.FC<{ n: number; size?: number }> = ({ n, size = 62 }) => (
   <div style={{ width: size, height: size, borderRadius: size, background: GREEN, color: "#06130A",
@@ -119,7 +119,7 @@ const Sticker: React.FC<{ c: Card; L: Layout }> = ({ c, L }) => {
     <div style={{ position: "absolute", right: 50, top, opacity: out,
       transform: `rotate(-9deg) scale(${interpolate(slam, [0, 1], [2.2, 1])})`, transformOrigin: "center" }}>
       <div style={{ padding: "16px 30px", borderRadius: 16, background: LIME, color: "#0B0D10", fontFamily: BOLD,
-        fontWeight: 800, fontSize: 52, letterSpacing: 1, border: "5px solid #0B0D10",
+        fontWeight: 800, fontSize: 66, letterSpacing: 1, border: "6px solid #0B0D10",
         boxShadow: `${8 * inn}px ${10 * inn}px 0 #0B0D10` }}>{c.text}</div>
     </div>
   );

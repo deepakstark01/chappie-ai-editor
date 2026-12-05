@@ -115,6 +115,8 @@ MOTION_ENGINE = os.getenv("MOTION_ENGINE", "pil").strip().lower()
 # Effects pass (external claude-video-effects tool, its own Python 3.12 env): giant word behind the
 # head, fire word, stamps, punch-ins. auto = talking-head shorts only (one big face); on / off.
 FX_EFFECTS = os.getenv("FX_EFFECTS", "auto").strip().lower()
+# HTML/CSS UI cards (info / list / sticker / tag / comment bar) via Remotion: on / off
+UI_CARDS = os.getenv("UI_CARDS", "on").strip().lower()
 FX_DIR = os.path.abspath(os.path.expanduser(
     os.getenv("FX_DIR", os.path.join("~", "tools", "claude-video-effects")).strip()))
 FX_PYTHON = os.getenv("FX_PYTHON", "").strip() or next(
