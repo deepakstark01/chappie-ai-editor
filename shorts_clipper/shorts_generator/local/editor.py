@@ -253,7 +253,7 @@ def detect_facecam(source: str, start: float, end: float, samples: int = 12) -> 
 # Punch-in zoom (OpenShorts punch_in.py: loud beats → short eased push)
 # ---------------------------------------------------------------------------
 # Snappy punch: fast push in, short hold, quick release (shorts-style, not documentary).
-PUNCH_ZOOM, RISE, HOLD, FALL = 1.16, 0.12, 0.90, 0.30
+PUNCH_ZOOM, RISE, HOLD, FALL = 1.25, 0.12, 0.90, 0.30
 CUT_ZOOM = 1.08      # every other jump-cut segment is framed tighter (hides the cut)
 SHAKE_PX, SHAKE_LEN = 16, 0.40
 
