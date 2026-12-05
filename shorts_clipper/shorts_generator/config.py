@@ -112,6 +112,17 @@ END_CARD_TEXT = os.getenv("END_CARD_TEXT", "FOLLOW KARO").strip()
 # Who draws the overlay: pil (Pillow + numpy, no browser, open-edits style) or remotion (Node + Chrome).
 MOTION_ENGINE = os.getenv("MOTION_ENGINE", "pil").strip().lower()
 
+# Effects pass (external claude-video-effects tool, its own Python 3.12 env): giant word behind the
+# head, fire word, stamps, punch-ins. auto = talking-head shorts only (one big face); on / off.
+FX_EFFECTS = os.getenv("FX_EFFECTS", "auto").strip().lower()
+FX_DIR = os.path.abspath(os.path.expanduser(
+    os.getenv("FX_DIR", os.path.join("~", "tools", "claude-video-effects")).strip()))
+FX_PYTHON = os.getenv("FX_PYTHON", "").strip() or next(
+    (p for p in (os.path.join(FX_DIR, "pyenv", "python.exe"), os.path.join(FX_DIR, ".venv", "Scripts", "python.exe"),
+                 os.path.join(FX_DIR, ".venv", "bin", "python")) if os.path.isfile(p)),
+    os.path.join(FX_DIR, "pyenv", "python.exe"))
+FX_MAX = int(os.getenv("FX_MAX", "4"))  # effects per short at most (about one per 9 s)
+
 # Channel watermark: faint vertical text on the right edge.
 #   auto (default) — the YouTube channel handle of the video being clipped (remembered for local files)
 #   off / ""       — no watermark;  anything else — that exact text

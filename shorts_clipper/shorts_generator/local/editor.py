@@ -51,6 +51,7 @@ from ..config import (
     SFX_ENABLED,
     WATERMARK_OPACITY,
     WATERMARK_TEXT,
+    FX_EFFECTS,
 )
 
 OUT_W, OUT_H = 1080, 1920
@@ -998,6 +999,31 @@ def audio_filter(voice: str, music: Optional[str], sfx: Optional[str], music_vol
 # ---------------------------------------------------------------------------
 # The render
 # ---------------------------------------------------------------------------
+HOOK_TITLE_PROMPT = """Write the on-screen hook title for this short video (Hindi/Hinglish creator).
+It shows for the first 3 seconds and must make people stay: curiosity, a bold claim or a question.
+3-6 words, Roman script Hinglish (never Devanagari), no emoji, no hashtags, no slurs.
+What is said in the video:
+{text}
+
+Return JSON: {{"title": "..."}}"""
+
+
+def auto_hook_title(words: List[Dict]) -> str:
+    """A hook title from the spoken words, for inputs that come without one (whole clips, OBS saves)."""
+    text = " ".join(str(w["word"]).strip() for w in words)[:1500]
+    if len(text.split()) < 6:
+        return ""
+    try:
+        from .llm import call_local_llm
+
+        title = str(json.loads(call_local_llm(HOOK_TITLE_PROMPT.format(text=text))).get("title") or "")
+    except Exception as e:
+        print(f"[edit] hook title failed: {e}", flush=True)
+        return ""
+    title = " ".join("".join(ch for ch in title if ch.isascii() and ch.isprintable()).split())
+    return title if 2 <= len(title.split()) <= 8 else ""
+
+
 def render_short(
     source: str,
     start: float,
@@ -1024,6 +1050,10 @@ def render_short(
         script = (caption_script or CAPTION_SCRIPT or "roman").lower()
         if words and script == "roman":
             words = romanize_words(words)
+        if not title and words:
+            title = auto_hook_title(words)
+            if title:
+                applied["auto_title"] = title
 
         # 2. layout geometry from the original footage (facecam needs the full context)
         vertical = src_h > src_w
@@ -1075,6 +1105,17 @@ def render_short(
         mark = make_watermark_image(mark_text, os.path.join(work, "mark.png")) if mark_text else None
 
         # 4b. motion graphics (Remotion): keyword pop-ups, emoji bursts, cut streaks, shockwave, end card
+        # 4a. effects pass plan (talking head: one big face; gaming keeps the built-in layer)
+        fx_plan: List[Dict] = []
+        if FX_EFFECTS == "on" or (FX_EFFECTS == "auto" and vertical and not cam):
+            from . import fx_pass
+
+            if fx_pass.available():
+                fx_plan = fx_pass.pick_fx(words, duration,
+                                          not_before=(min(HOOK_SECONDS, duration) + 0.3) if title else 0.5)
+            else:
+                print("[fx] effects tool not set up (FX_DIR); skipping", flush=True)
+
         motion_segs, moments = [], {"keywords": [], "emojis": [], "marks": []}
         memes = pick_sfx_moments(words, duration) if SFX_ENABLED and MEME_SFX else {"funny": [], "wait": []}
         if MOTION_GFX:
@@ -1083,6 +1124,9 @@ def render_short(
             if mg.available():
                 hook_end = min(HOOK_SECONDS, duration) + 0.3 if hook else 0.5
                 moments = mg.pick_motion_moments(words, duration, not_before=hook_end, meme_sfx=memes)
+                if fx_plan:  # one big graphic at a time: the effect wins over a pop-up keyword
+                    moments["keywords"] = [k for k in moments["keywords"]
+                                           if all(not (p["start"] - 1.5 < k["t"] < p["end"] + 1.0) for p in fx_plan)]
                 props = mg.build_props(fps, duration, pos["game"], pos["caption_y"], moments,
                                        [a for a, _ in segments[1:]], hits, (OUT_W, OUT_H))
                 motion_segs = mg.render_overlay(props, os.path.join(work, "motion"))
@@ -1183,6 +1227,16 @@ def render_short(
         proc = subprocess.run(cmd, cwd=work, capture_output=True, text=True, encoding="utf-8", errors="replace")
         if proc.returncode != 0:
             raise RuntimeError("ffmpeg edit failed: " + proc.stderr.strip()[-800:])
+
+        # 6. effects pass on the finished short
+        if fx_plan:
+            from . import fx_pass
+
+            fx_out = os.path.join(work, "fx.mp4")
+            if fx_pass.render_fx(os.path.abspath(out_path), fx_plan, fx_out, width=OUT_W):
+                shutil.move(fx_out, os.path.abspath(out_path))
+                applied["fx"] = [f"{p['fx']}@{p['start']:.1f}s" + (f" {p['text']}" if p.get("text") else "")
+                                 for p in fx_plan]
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return applied
