@@ -12,6 +12,7 @@ import {
 } from "remotion";
 import timing from "./timing.json";
 import { EmojiBurst, Keyword, OverlayProps } from "./types";
+import { CardsLayer, SubscribeEnd } from "./Cards";
 
 const EMOJI_FONT = '"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
 const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
@@ -23,6 +24,7 @@ const useFonts = () => {
     const faces = [
       new FontFace("Anton", `url(${staticFile("fonts/Anton-Regular.ttf")})`),
       new FontFace("Montserrat", `url(${staticFile("fonts/Montserrat-ExtraBold.ttf")})`, { weight: "800" }),
+      new FontFace("Inter", `url(${staticFile("fonts/Inter.ttf")})`, { weight: "100 900" }),
     ];
     Promise.all(faces.map((f) => f.load()))
       .then((loaded) => loaded.forEach((f) => document.fonts.add(f)))
@@ -279,7 +281,12 @@ export const Overlay: React.FC<OverlayProps> = (p) => {
       {p.emojis.map((e, i) => (
         <EmojiPop key={`e${i}`} e={e} y={p.captionY} seed={i} />
       ))}
-      <EndCard text={p.endCard} />
+      <CardsLayer cards={p.cards || []} marks={p.marks || []} L={p} />
+      {p.look === "venom" ? (
+        p.endCard ? <SubscribeEnd L={p} seconds={timing.endCard} duration={p.duration} /> : null
+      ) : (
+        <EndCard text={p.endCard} />
+      )}
     </AbsoluteFill>
   );
 };

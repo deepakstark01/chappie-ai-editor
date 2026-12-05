@@ -26,6 +26,8 @@ const windows = [
   ...props.emojis.map((e) => [e.t, e.t + timing.emojiBurst]),
   ...props.cuts.map((c) => [c - timing.cutLead, c - timing.cutLead + timing.cutLen]),
   ...props.hits.map((h) => [h, h + timing.shockLen]),
+  ...(props.marks || []).map((m) => [m.t, m.t + 1.3]),
+  ...(props.cards || []).map((c) => [c.t, c.t + c.d]),
   ...(props.endCard ? [[props.duration - timing.endCard, props.duration]] : []),
 ]
   .map(([a, b]) => [Math.max(0, Math.floor(a * fps) - 2), Math.min(last, Math.ceil(b * fps) + 2)])
@@ -43,7 +45,12 @@ if (!ranges.length) {
 }
 
 const serveUrl = await bundle({ entryPoint: path.join(here, "src", "index.ts"), publicDir: path.join(here, "..", "assets") });
-const browser = await openBrowser("chrome", process.env.REMOTION_BROWSER ? { browserExecutable: process.env.REMOTION_BROWSER } : {});
+// gl "angle": Chrome draws with the GPU (D3D11 on Windows) instead of the software rasteriser.
+const chromiumOptions = { gl: process.env.REMOTION_GL || "angle" };
+const browser = await openBrowser("chrome", {
+  ...(process.env.REMOTION_BROWSER ? { browserExecutable: process.env.REMOTION_BROWSER } : {}),
+  chromiumOptions,
+});
 try {
   const composition = await selectComposition({ serveUrl, id: "Overlay", inputProps: props, puppeteerInstance: browser });
   const out = [];
@@ -60,6 +67,7 @@ try {
       frameRange: [a, b],
       outputLocation: file,
       puppeteerInstance: browser,
+      chromiumOptions,
       concurrency: "100%",
       logLevel: "error",
     });

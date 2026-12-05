@@ -1124,9 +1124,8 @@ def render_short(
             if mg.available():
                 hook_end = min(HOOK_SECONDS, duration) + 0.3 if hook else 0.5
                 moments = mg.pick_motion_moments(words, duration, not_before=hook_end, meme_sfx=memes)
-                if fx_plan:  # one big graphic at a time: the effect wins over a pop-up keyword
-                    moments["keywords"] = [k for k in moments["keywords"]
-                                           if all(not (p["start"] - 1.5 < k["t"] < p["end"] + 1.0) for p in fx_plan)]
+                if fx_plan:  # talking head: the effects are the big words; pop-up keywords would land on the face
+                    moments["keywords"] = []
                 props = mg.build_props(fps, duration, pos["game"], pos["caption_y"], moments,
                                        [a for a, _ in segments[1:]], hits, (OUT_W, OUT_H))
                 motion_segs = mg.render_overlay(props, os.path.join(work, "motion"))
