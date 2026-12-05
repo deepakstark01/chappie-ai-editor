@@ -128,6 +128,8 @@ def clip_words(source: str, start: float, end: float, language: Optional[str]) -
         s, e = off.get("from", 0) / 1000.0, off.get("to", 0) / 1000.0
         if e <= s:
             e = s + 0.12
+        # whisper stretches a word over the pause after it: keep a caption word ~as long as it's said
+        e = min(e, s + 0.3 + 0.08 * len(text), s + 1.2)
         words.append({"word": text, "start": s, "end": e})
     return drop_word_loops(words)
 
