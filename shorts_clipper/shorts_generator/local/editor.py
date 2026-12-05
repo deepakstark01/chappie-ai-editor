@@ -99,7 +99,8 @@ def _probe_size(path: str) -> Tuple[int, int, float]:
 # ---------------------------------------------------------------------------
 def clip_words(source: str, start: float, end: float, language: Optional[str]) -> List[Dict]:
     """Word-level timestamps (relative to `start`) via whisper.cpp -ml 1 on just this clip."""
-    from ..config import WHISPER_CPP_BIN, WHISPER_CPP_MODEL, WHISPER_CPP_THREADS, WHISPER_LANGUAGE
+    from ..config import (WHISPER_CPP_BIN, WHISPER_CPP_MODEL, WHISPER_CPP_THREADS, WHISPER_CPP_VAD_MODEL,
+                          WHISPER_LANGUAGE)
 
     if not (os.path.isfile(WHISPER_CPP_BIN) and os.path.isfile(WHISPER_CPP_MODEL)):
         return []
@@ -108,10 +109,13 @@ def clip_words(source: str, start: float, end: float, language: Optional[str]) -
         _run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{start:.3f}", "-i", source,
               "-t", f"{end - start:.3f}", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav])
         base = os.path.join(tmp, "w")
-        _run([WHISPER_CPP_BIN, "-m", WHISPER_CPP_MODEL, "-f", wav,
-              "-l", language or WHISPER_LANGUAGE or "auto", "-t", str(WHISPER_CPP_THREADS),
-              "-mc", "0", "-ml", "1", "-sow", "-oj", "-of", base, "-np"],
-             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        cmd = [WHISPER_CPP_BIN, "-m", WHISPER_CPP_MODEL, "-f", wav,
+               "-l", language or WHISPER_LANGUAGE or "auto", "-t", str(WHISPER_CPP_THREADS),
+               "-mc", "0", "-ml", "1", "-sow", "-oj", "-of", base, "-np"]
+        if os.path.isfile(WHISPER_CPP_VAD_MODEL):
+            # Speech only: without it whisper "hears" a phrase over and over in game audio / music.
+            cmd += ["--vad", "-vm", WHISPER_CPP_VAD_MODEL, "-vsd", "300", "-vp", "200", "-vmsd", "15"]
+        _run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         with open(base + ".json", encoding="utf-8", errors="replace") as f:
             data = json.load(f)
     words = []
@@ -124,7 +128,31 @@ def clip_words(source: str, start: float, end: float, language: Optional[str]) -
         if e <= s:
             e = s + 0.12
         words.append({"word": text, "start": s, "end": e})
-    return words
+    return drop_word_loops(words)
+
+
+def drop_word_loops(words: List[Dict], max_repeats: int = 2) -> List[Dict]:
+    """Cut whisper loops: a 1-4 word phrase said more than `max_repeats` times back to back
+    ("complete karne ki complete karne ki complete ...") keeps only its first `max_repeats`."""
+    norm = [re.sub(r"\W+", "", w["word"].lower()) for w in words]
+    keep = [True] * len(words)
+    i = 0
+    while i < len(words):
+        best = None
+        for n in range(1, 5):
+            reps = 1
+            while i + (reps + 1) * n <= len(words) and norm[i + reps * n:i + (reps + 1) * n] == norm[i:i + n]:
+                reps += 1
+            if reps > max_repeats and (best is None or reps * n > best[0] * best[1]):
+                best = (reps, n)
+        if best:
+            reps, n = best
+            for j in range(i + max_repeats * n, i + reps * n):
+                keep[j] = False
+            i += reps * n
+        else:
+            i += 1
+    return [w for w, k in zip(words, keep) if k]
 
 
 def romanize_words(words: List[Dict]) -> List[Dict]:
