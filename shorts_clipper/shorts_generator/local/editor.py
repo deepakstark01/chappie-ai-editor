@@ -39,8 +39,20 @@ from ..config import (
     JUMP_CUTS,
     MEME_SFX,
     SFX_VOLUME,
+    WHOOSH_GAP,
+    WHOOSH_MAX,
+    WHOOSH_VOLUME,
     PUNCH_IN,
+    AUDIO_BITRATE,
+    MAX_FPS,
+    MOTION_GFX,
+    VIDEO_CRF,
+    VIDEO_PRESET,
     SFX_ENABLED,
+    WATERMARK_OPACITY,
+    WATERMARK_TEXT,
+    FX_EFFECTS,
+    UI_CARDS,
 )
 
 OUT_W, OUT_H = 1080, 1920
@@ -93,7 +105,8 @@ def _probe_size(path: str) -> Tuple[int, int, float]:
 # ---------------------------------------------------------------------------
 def clip_words(source: str, start: float, end: float, language: Optional[str]) -> List[Dict]:
     """Word-level timestamps (relative to `start`) via whisper.cpp -ml 1 on just this clip."""
-    from ..config import WHISPER_CPP_BIN, WHISPER_CPP_MODEL, WHISPER_CPP_THREADS, WHISPER_LANGUAGE
+    from ..config import (WHISPER_CPP_BIN, WHISPER_CPP_MODEL, WHISPER_CPP_THREADS, WHISPER_CPP_VAD_MODEL,
+                          WHISPER_LANGUAGE)
 
     if not (os.path.isfile(WHISPER_CPP_BIN) and os.path.isfile(WHISPER_CPP_MODEL)):
         return []
@@ -102,10 +115,13 @@ def clip_words(source: str, start: float, end: float, language: Optional[str]) -
         _run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{start:.3f}", "-i", source,
               "-t", f"{end - start:.3f}", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav])
         base = os.path.join(tmp, "w")
-        _run([WHISPER_CPP_BIN, "-m", WHISPER_CPP_MODEL, "-f", wav,
-              "-l", language or WHISPER_LANGUAGE or "auto", "-t", str(WHISPER_CPP_THREADS),
-              "-mc", "0", "-ml", "1", "-sow", "-oj", "-of", base, "-np"],
-             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        cmd = [WHISPER_CPP_BIN, "-m", WHISPER_CPP_MODEL, "-f", wav,
+               "-l", language or WHISPER_LANGUAGE or "auto", "-t", str(WHISPER_CPP_THREADS),
+               "-mc", "0", "-ml", "1", "-sow", "-oj", "-of", base, "-np"]
+        if os.path.isfile(WHISPER_CPP_VAD_MODEL):
+            # Speech only: without it whisper "hears" a phrase over and over in game audio / music.
+            cmd += ["--vad", "-vm", WHISPER_CPP_VAD_MODEL, "-vsd", "300", "-vp", "200", "-vmsd", "15"]
+        _run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         with open(base + ".json", encoding="utf-8", errors="replace") as f:
             data = json.load(f)
     words = []
@@ -117,8 +133,34 @@ def clip_words(source: str, start: float, end: float, language: Optional[str]) -
         s, e = off.get("from", 0) / 1000.0, off.get("to", 0) / 1000.0
         if e <= s:
             e = s + 0.12
+        # whisper stretches a word over the pause after it: keep a caption word ~as long as it's said
+        e = min(e, s + 0.3 + 0.08 * len(text), s + 1.2)
         words.append({"word": text, "start": s, "end": e})
-    return words
+    return drop_word_loops(words)
+
+
+def drop_word_loops(words: List[Dict], max_repeats: int = 2) -> List[Dict]:
+    """Cut whisper loops: a 1-4 word phrase said more than `max_repeats` times back to back
+    ("complete karne ki complete karne ki complete ...") keeps only its first `max_repeats`."""
+    norm = [re.sub(r"\W+", "", w["word"].lower()) for w in words]
+    keep = [True] * len(words)
+    i = 0
+    while i < len(words):
+        best = None
+        for n in range(1, 5):
+            reps = 1
+            while i + (reps + 1) * n <= len(words) and norm[i + reps * n:i + (reps + 1) * n] == norm[i:i + n]:
+                reps += 1
+            if reps > max_repeats and (best is None or reps * n > best[0] * best[1]):
+                best = (reps, n)
+        if best:
+            reps, n = best
+            for j in range(i + max_repeats * n, i + reps * n):
+                keep[j] = False
+            i += reps * n
+        else:
+            i += 1
+    return [w for w, k in zip(words, keep) if k]
 
 
 def romanize_words(words: List[Dict]) -> List[Dict]:
@@ -253,7 +295,7 @@ def detect_facecam(source: str, start: float, end: float, samples: int = 12) -> 
 # Punch-in zoom (OpenShorts punch_in.py: loud beats → short eased push)
 # ---------------------------------------------------------------------------
 # Snappy punch: fast push in, short hold, quick release (shorts-style, not documentary).
-PUNCH_ZOOM, RISE, HOLD, FALL = 1.16, 0.12, 0.90, 0.30
+PUNCH_ZOOM, RISE, HOLD, FALL = 1.25, 0.12, 0.90, 0.30
 CUT_ZOOM = 1.08      # every other jump-cut segment is framed tighter (hides the cut)
 SHAKE_PX, SHAKE_LEN = 16, 0.40
 
@@ -324,13 +366,13 @@ def _zoomed(w: int, h: int, motion) -> str:
     `motion` is a zoom expression string or a (zoom, shake_x, shake_y) tuple."""
     zexpr, sx, sy = (motion, "0", "0") if isinstance(motion, str) else motion
     if zexpr == "1" and sx == "0":
-        return f"scale={w}:{h}"
+        return f"scale={w}:{h}:flags=lanczos"
     if zexpr == "1":
         zexpr = "1.04"  # leave room for the shake
     crop = f"crop={w}:{h}"
     if sx != "0":
         crop += f":x='(iw-ow)/2+{sx}':y='(ih-oh)/2+{sy}'"
-    return (f"scale=w='trunc({w}*{zexpr}/2)*2':h='trunc({h}*{zexpr}/2)*2':eval=frame,{crop}")
+    return (f"scale=w='trunc({w}*{zexpr}/2)*2':h='trunc({h}*{zexpr}/2)*2':eval=frame:flags=lanczos,{crop}")
 
 
 # ---------------------------------------------------------------------------
@@ -391,7 +433,8 @@ def speech_segments(words: List[Dict], duration: float,
     return [(round(a, 3), round(b, 3)) for a, b in segs if b - a > 0.15]
 
 
-def apply_jump_cuts(source: str, start: float, end: float, words: List[Dict], out: str) -> Tuple[List[Dict], List[Tuple[float, float]], float]:
+def apply_jump_cuts(source: str, start: float, end: float, words: List[Dict], out: str,
+                    fps: int = 30) -> Tuple[List[Dict], List[Tuple[float, float]], float]:
     """Write `out` containing only the kept speech ranges of source[start:end].
 
     Returns (words retimed to the new clip, kept segments in new-clip time, new duration).
@@ -402,11 +445,11 @@ def apply_jump_cuts(source: str, start: float, end: float, words: List[Dict], ou
     if duration - kept_total < 1.0 or len(keep) < 2:
         return [], [], 0.0
     sel = "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in keep)
-    vf = f"fps=30,select='{sel}',setpts=N/30/TB"
+    vf = f"fps={fps},select='{sel}',setpts=N/{fps}/TB"
     af = f"aselect='{sel}',asetpts=N/SR/TB,aresample=async=1"
     _run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{start:.3f}", "-t", f"{duration:.3f}",
           "-i", source, "-vf", vf, "-af", af,
-          "-c:v", "libx264", "-preset", "veryfast", "-crf", "14", "-c:a", "pcm_s16le", out])
+          "-c:v", "libx264", "-preset", "veryfast", "-crf", "10", "-c:a", "pcm_s16le", out])
 
     # Map old clip time → new clip time.
     new_segs, offsets, acc = [], [], 0.0
@@ -553,7 +596,7 @@ def build_sfx_track(duration: float, whooshes: List[float], booms: List[float], 
     used: List[str] = []
     # kind: (user-file prefix, max seconds, synth fallback, gain, lead-in seconds, times)
     plan = [
-        ("whoosh", 1.0, _whoosh, 0.20, 0.30, whooshes),
+        ("whoosh", 1.0, _whoosh, WHOOSH_VOLUME, 0.30, whooshes),
         ("boom", 2.0, _boom, 0.32, 0.0, booms),
         ("pop", 0.6, _pop, 0.25, 0.0, pops),
         ("funny", 1.5, None, 0.40, 0.0, list(funny)),
@@ -657,11 +700,11 @@ def stack_layout(src_w: int, src_h: int, cam: Tuple[int, int, int, int], zexpr: 
         gx = min(src_w - gw, cam[0] + cam[2]) if cam_mid < src_w / 2 else max(0, cam[0] - gw)
     graph = (
         f"[0:v]split=2[g][c];"
-        f"[c]crop={cw}:{ch}:{cx}:{cy},scale={OUT_W}:{cam_h},setsar=1[cam];"
+        f"[c]crop={cw}:{ch}:{cx}:{cy},scale={OUT_W}:{cam_h}:flags=lanczos,setsar=1[cam];"
         f"[g]crop={gw}:{src_h}:{gx}:0,{_zoomed(OUT_W, game_h, zexpr)},setsar=1[game];"
         f"[cam][game]vstack[base]"
     )
-    return graph, {"caption_y": cam_h + int(game_h * 0.62), "hook_y": cam_h + 50}
+    return graph, {"caption_y": cam_h + int(game_h * 0.62), "hook_y": cam_h + 50, "game": (cam_h, game_h)}
 
 
 def blur_layout(src_w: int, src_h: int, zexpr: str) -> Tuple[str, Dict]:
@@ -674,20 +717,20 @@ def blur_layout(src_w: int, src_h: int, zexpr: str) -> Tuple[str, Dict]:
         f"[fg]{_zoomed(OUT_W, fg_h, zexpr)}[fgs];"
         f"[bgb][fgs]overlay=0:{top},setsar=1[base]"
     )
-    return graph, {"caption_y": min(OUT_H - 380, top + fg_h + 170), "hook_y": max(80, top - 330)}
+    return graph, {"caption_y": min(OUT_H - 380, top + fg_h + 170), "hook_y": max(80, top - 330), "game": (top, fg_h)}
 
 
 def center_layout(src_w: int, src_h: int, zexpr: str) -> Tuple[str, Dict]:
     r = OUT_W / OUT_H
     graph = (f"[0:v]crop='min(iw,ih*{r:.6f})':'min(ih,iw/{r:.6f})',"
              f"{_zoomed(OUT_W, OUT_H, zexpr)},setsar=1[base]")
-    return graph, {"caption_y": int(OUT_H * 0.70), "hook_y": int(OUT_H * 0.12)}
+    return graph, {"caption_y": int(OUT_H * 0.70), "hook_y": int(OUT_H * 0.12), "game": (0, OUT_H)}
 
 
 def vertical_layout(zexpr: str) -> Tuple[str, Dict]:
     """Input is already 9:16 (e.g. face-tracked render)."""
     return (f"[0:v]{_zoomed(OUT_W, OUT_H, zexpr)},setsar=1[base]",
-            {"caption_y": int(OUT_H * 0.70), "hook_y": int(OUT_H * 0.12)})
+            {"caption_y": int(OUT_H * 0.70), "hook_y": int(OUT_H * 0.12), "game": (0, OUT_H)})
 
 
 # ---------------------------------------------------------------------------
@@ -808,6 +851,43 @@ def write_captions(words: List[Dict], path: str, y: int, preset_name: str) -> bo
 
 
 # ---------------------------------------------------------------------------
+# Channel watermark: small vertical handle, faint, hugging the right edge
+# ---------------------------------------------------------------------------
+def watermark_text() -> Optional[str]:
+    """WATERMARK_TEXT, or with "auto" the channel handle of the last YouTube video clipped."""
+    if WATERMARK_TEXT.lower() in ("", "off", "none", "false"):
+        return None
+    if WATERMARK_TEXT.lower() != "auto":
+        return WATERMARK_TEXT
+    from .downloader import remembered_channel
+
+    handle = remembered_channel()
+    if not handle:
+        print("[edit] no channel known yet for the watermark (clip a YouTube link once, "
+              "or set WATERMARK_TEXT=@yourchannel)", flush=True)
+    return handle
+
+
+def make_watermark_image(text: str, path: str, opacity: float = WATERMARK_OPACITY) -> Optional[Tuple[int, int]]:
+    from PIL import Image, ImageDraw, ImageFont
+
+    text = " ".join(str(text or "").split())
+    if not text:
+        return None
+    font = ImageFont.truetype(os.path.join(FONT_DIR, "Montserrat-ExtraBold.ttf"), 34)
+    l, t, r, b = font.getbbox(text, stroke_width=2)
+    pad = 6
+    im = Image.new("RGBA", (r - l + 2 * pad, b - t + 2 * pad), (0, 0, 0, 0))
+    ImageDraw.Draw(im).text((pad - l, pad - t), text, font=font, fill=(255, 255, 255, 255),
+                            stroke_width=2, stroke_fill=(0, 0, 0, 255))
+    a = max(0.0, min(1.0, opacity))
+    im.putalpha(im.getchannel("A").point(lambda v: int(v * a)))
+    im = im.rotate(90, expand=True)  # reads bottom-to-top along the edge
+    im.save(path)
+    return im.size
+
+
+# ---------------------------------------------------------------------------
 # Hook title image (OpenShorts hooks "pill" style: one white rounded box per line)
 # ---------------------------------------------------------------------------
 def make_hook_image(text: str, path: str) -> Optional[Tuple[int, int]]:
@@ -920,6 +1000,31 @@ def audio_filter(voice: str, music: Optional[str], sfx: Optional[str], music_vol
 # ---------------------------------------------------------------------------
 # The render
 # ---------------------------------------------------------------------------
+HOOK_TITLE_PROMPT = """Write the on-screen hook title for this short video (Hindi/Hinglish creator).
+It shows for the first 3 seconds and must make people stay: curiosity, a bold claim or a question.
+3-6 words, Roman script Hinglish (never Devanagari), no emoji, no hashtags, no slurs.
+What is said in the video:
+{text}
+
+Return JSON: {{"title": "..."}}"""
+
+
+def auto_hook_title(words: List[Dict]) -> str:
+    """A hook title from the spoken words, for inputs that come without one (whole clips, OBS saves)."""
+    text = " ".join(str(w["word"]).strip() for w in words)[:1500]
+    if len(text.split()) < 6:
+        return ""
+    try:
+        from .llm import call_local_llm
+
+        title = str(json.loads(call_local_llm(HOOK_TITLE_PROMPT.format(text=text))).get("title") or "")
+    except Exception as e:
+        print(f"[edit] hook title failed: {e}", flush=True)
+        return ""
+    title = " ".join("".join(ch for ch in title if ch.isascii() and ch.isprintable()).split())
+    return title if 2 <= len(title.split()) <= 8 else ""
+
+
 def render_short(
     source: str,
     start: float,
@@ -935,8 +1040,9 @@ def render_short(
     music: bool = True,
 ) -> Dict:
     """Edit one short. Returns what was applied."""
-    src_w, src_h, _fps = _probe_size(source)
-    applied: Dict = {}
+    src_w, src_h, src_fps = _probe_size(source)
+    fps = MAX_FPS if src_fps >= 50 and MAX_FPS >= 50 else 30
+    applied: Dict = {"fps": fps}
     work = tempfile.mkdtemp(prefix="edit_")
     try:
         # 1. words → captions
@@ -945,6 +1051,10 @@ def render_short(
         script = (caption_script or CAPTION_SCRIPT or "roman").lower()
         if words and script == "roman":
             words = romanize_words(words)
+        if not title and words:
+            title = auto_hook_title(words)
+            if title:
+                applied["auto_title"] = title
 
         # 2. layout geometry from the original footage (facecam needs the full context)
         vertical = src_h > src_w
@@ -957,7 +1067,7 @@ def render_short(
         segments: List[Tuple[float, float]] = []
         if JUMP_CUTS and words:
             tight = os.path.join(work, "tight.mkv")
-            retimed, segments, new_dur = apply_jump_cuts(source, start, end, words, tight)
+            retimed, segments, new_dur = apply_jump_cuts(source, start, end, words, tight, fps)
             if segments:
                 applied["jump_cuts"] = f"{len(segments) - 1} cuts, {duration:.1f}s → {new_dur:.1f}s"
                 words, clip_src, clip_start, duration = retimed, tight, 0.0, new_dur
@@ -992,13 +1102,59 @@ def render_short(
         has_caps = write_captions(words, os.path.join(work, "subs.ass"), pos["caption_y"],
                                   caption_preset or CAPTION_PRESET)
         hook = make_hook_image(title, os.path.join(work, "hook.png")) if title else None
+        mark_text = watermark_text()
+        mark = make_watermark_image(mark_text, os.path.join(work, "mark.png")) if mark_text else None
+
+        # 4b. motion graphics (Remotion): keyword pop-ups, emoji bursts, cut streaks, shockwave, end card
+        # 4a. effects pass plan (talking head: one big face; gaming keeps the built-in layer)
+        fx_plan: List[Dict] = []
+        if FX_EFFECTS in ("on", "auto"):  # talking head and the facecam of gaming shorts
+            from . import fx_pass
+
+            if fx_pass.available():
+                fx_plan = fx_pass.pick_fx(words, duration,
+                                          not_before=(min(HOOK_SECONDS, duration) + 0.3) if title else 0.5)
+            else:
+                print("[fx] effects tool not set up (FX_DIR); skipping", flush=True)
+
+        props: Dict = {}
+        motion_segs, moments = [], {"keywords": [], "emojis": [], "marks": []}
+        memes = pick_sfx_moments(words, duration) if SFX_ENABLED and MEME_SFX else {"funny": [], "wait": []}
+        if MOTION_GFX:
+            from . import motion as mg
+
+            if mg.available():
+                hook_end = min(HOOK_SECONDS, duration) + 0.3 if hook else 0.5
+                moments = mg.pick_motion_moments(words, duration, not_before=hook_end, meme_sfx=memes)
+                if fx_plan and vertical and not cam:  # talking head: effects are the big words, keywords would cover the face
+                    moments["keywords"] = []
+                elif fx_plan:  # gaming: one big word at a time
+                    moments["keywords"] = [k for k in moments["keywords"]
+                                           if all(not (p["start"] - 1.5 < k["t"] < p["end"] + 1.0) for p in fx_plan)]
+                props = mg.build_props(fps, duration, pos["game"], pos["caption_y"], moments,
+                                       [a for a, _ in segments[1:]], hits, (OUT_W, OUT_H))
+                motion_segs = mg.render_overlay(props, os.path.join(work, "motion"))
+                if motion_segs:
+                    applied["motion"] = (f"{len(moments['keywords'])} keywords "
+                                         f"{[k['text'] for k in moments['keywords']]}, "
+                                         f"{len(moments['emojis'])} emojis {[e['emoji'] for e in moments['emojis']]}, "
+                                         f"{len(moments['marks'])} marks {[m['mark'] for m in moments['marks']]}, "
+                                         f"{max(0, len(segments) - 1)} cut streaks, end card")
+            else:
+                print("[motion] Remotion not installed (npm install in shorts_clipper/motion); skipping", flush=True)
 
         # 5. sound: whoosh into each punch-in, boom on the big hit, pop when the title lands
         sfx_path = None
         if SFX_ENABLED:
-            whooshes = sorted(set(beats) | {a for a, _ in tight_segs[:6]})
-            pops = [0.05] if hook else []
-            memes = pick_sfx_moments(words, duration) if MEME_SFX else {"funny": [], "wait": []}
+            whooshes = []  # punch-ins first, then cuts; spaced out so it doesn't whoosh every second
+            for t in list(beats) + [a for a, _ in tight_segs]:
+                if len(whooshes) < WHOOSH_MAX and all(abs(t - w) >= WHOOSH_GAP for w in whooshes):
+                    whooshes.append(t)
+            whooshes.sort()
+            meme_times = {round(t, 2) for t in memes["funny"] + memes["wait"]}  # these already have their sound
+            pops = (([0.05] if hook else []) + [k["t"] for k in moments["keywords"]]
+                    + [e["t"] for e in moments["emojis"] if e["t"] not in meme_times]
+                    + [m["t"] for m in moments["marks"]])
             fx, used = build_sfx_track(duration, whooshes, hits, pops,
                                        funny=memes["funny"], wait=memes["wait"])
             write_wav(os.path.join(work, "sfx.wav"), fx)
@@ -1008,18 +1164,26 @@ def render_short(
         if music and track is None and BGM_SYNTH:
             write_wav(os.path.join(work, "bed.wav"), synth_music_bed(duration))
             track = "bed.wav"
-        applied.update(captions=has_caps, hook=bool(hook),
+        applied.update(captions=has_caps, hook=bool(hook), watermark=mark_text if mark else None,
                        music=("built-in beat" if track == "bed.wav" else os.path.basename(track)) if track else None)
 
         inputs = ["-ss", f"{clip_start:.3f}", "-t", f"{duration:.3f}", "-i", os.path.abspath(clip_src)]
         idx = 1
-        hook_idx = music_idx = sfx_idx = None
+        hook_idx = music_idx = sfx_idx = mark_idx = None
+        motion_inputs = []  # (input index, start seconds)
         if hook:
             hs = min(HOOK_SECONDS, duration)
-            n_frames = _hook_frames(os.path.join(work, "hook.png"), os.path.join(work, "hook_%03d.png"), hs)
-            inputs += ["-framerate", "30", "-i", "hook_%03d.png"]
+            n_frames = _hook_frames(os.path.join(work, "hook.png"), os.path.join(work, "hook_%03d.png"), hs, fps)
+            inputs += ["-framerate", str(fps), "-i", "hook_%03d.png"]
             hook_idx, idx = idx, idx + 1
-        inputs += ["-f", "lavfi", "-i", f"color=c=0xFFE500:s={OUT_W}x12:r=30:d={duration:.3f}"]
+        if mark:
+            inputs += ["-loop", "1", "-framerate", str(fps), "-i", "mark.png"]
+            mark_idx, idx = idx, idx + 1
+        for seg in motion_segs:
+            inputs += ["-i", seg["file"]]
+            motion_inputs.append((idx, seg["start"]))
+            idx += 1
+        inputs += ["-f", "lavfi", "-i", f"color=c=0xFFE500:s={OUT_W}x12:r={fps}:d={duration:.3f}"]
         bar_idx, idx = idx, idx + 1
         if track:
             inputs += ["-stream_loop", "-1", "-i", track]
@@ -1039,6 +1203,15 @@ def render_short(
             chain += (f";[{hook_idx}:v]format=rgba[hk]"
                       f";[{last}][hk]overlay=x=(W-w)/2:y={pos['hook_y'] - pad_y}:eof_action=pass[hooked]")
             last = "hooked"
+        if mark:
+            # Right edge, upper third: clear of the Shorts like/comment buttons lower down.
+            chain += f";[{mark_idx}:v]format=rgba[wm];[{last}][wm]overlay=x=W-w-14:y=330:shortest=1[marked]"
+            last = "marked"
+        for n, (mi, start_s) in enumerate(motion_inputs):
+            # each stretch starts at 0 in its own file: shift it to where it belongs in the short
+            chain += (f";[{mi}:v]setpts=PTS+{start_s:.4f}/TB[mgs{n}]"
+                      f";[{last}][mgs{n}]overlay=0:0:format=auto:eof_action=pass[mg{n}]")
+            last = f"mg{n}"
         flash = "".join(f",eq=brightness=0.35:enable='between(t,{h:.2f},{h + 0.07:.2f})'" for h in hits)
         chain += (f";[{last}][{bar_idx}:v]overlay=x='-w+w*t/{duration:.3f}':y=H-12:shortest=1"
                   f"{flash},fade=in:st=0:d=0.25:color=white,format=yuv420p[v]")
@@ -1052,11 +1225,35 @@ def render_short(
 
         cmd = (["ffmpeg", "-y", "-loglevel", "error"] + inputs +
                ["-filter_complex", chain] + maps +
-               ["-t", f"{duration:.3f}", "-c:v", "libx264", "-preset", "fast", "-crf", "20",
-                "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", os.path.abspath(out_path)])
+               ["-t", f"{duration:.3f}", "-r", str(fps), "-c:v", "libx264", "-preset", VIDEO_PRESET, "-crf", VIDEO_CRF,
+                "-profile:v", "high", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", AUDIO_BITRATE,
+                "-ar", "48000", "-movflags", "+faststart", os.path.abspath(out_path)])
         proc = subprocess.run(cmd, cwd=work, capture_output=True, text=True, encoding="utf-8", errors="replace")
         if proc.returncode != 0:
             raise RuntimeError("ffmpeg edit failed: " + proc.stderr.strip()[-800:])
+
+        # 6. effects pass on the finished short
+        if fx_plan:
+            from . import fx_pass
+
+            fx_out = os.path.join(work, "fx.mp4")
+            if fx_pass.render_fx(os.path.abspath(out_path), fx_plan, fx_out, width=OUT_W):
+                shutil.move(fx_out, os.path.abspath(out_path))
+                applied["fx"] = [f"{p['fx']}@{p['start']:.1f}s" + (f" {p['text']}" if p.get("text") else "")
+                                 for p in fx_plan]
+
+        # 7. HTML/CSS UI cards (Remotion) on top, clear of the effects and keyword pop-ups
+        if UI_CARDS == "on" and props:
+            from . import cards_pass, motion as mg
+
+            if mg.available("remotion"):
+                busy = [p["start"] + 0.5 for p in fx_plan] + [k["t"] for k in moments["keywords"]]
+                cards = cards_pass.pick_cards(words, duration, not_before=(min(HOOK_SECONDS, duration) + 0.3)
+                                              if title else 0.5, busy=busy, gaming=bool(cam))
+                cards_out = os.path.join(work, "cards.mp4")
+                if cards and cards_pass.render_cards(os.path.abspath(out_path), props, cards, cards_out, work):
+                    shutil.move(cards_out, os.path.abspath(out_path))
+                    applied["cards"] = [f"{c['kind']}@{c['t']:.1f}s" for c in cards]
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return applied

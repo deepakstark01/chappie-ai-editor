@@ -95,6 +95,42 @@ CLIP_PAD_SECONDS = float(os.getenv("CLIP_PAD_SECONDS", "2"))
 #   face   — follow the speaker's face (talking-head / podcast)
 CROP_MODE = os.getenv("CROP_MODE", "auto").strip().lower()
 
+# Output quality. Lower CRF = better (16 is visually lossless for 1080p); slower preset = sharper per bit.
+VIDEO_CRF = os.getenv("VIDEO_CRF", "16").strip()
+VIDEO_PRESET = os.getenv("VIDEO_PRESET", "slow").strip()
+AUDIO_BITRATE = os.getenv("AUDIO_BITRATE", "320k").strip()
+# Keep the source frame rate up to this (60 fps gameplay stays 60 fps).
+MAX_FPS = int(os.getenv("MAX_FPS", "60"))
+# Source download height for YouTube clips (1440 = sharpest crop for the 9:16 gameplay band).
+SOURCE_HEIGHT = os.getenv("SOURCE_HEIGHT", "1440").strip()
+
+# Motion graphics (Remotion, shorts_clipper/motion): keyword pop-ups, emoji bursts, cut streaks,
+# shockwave on the big hit, follow card at the end. MOTION_GFX=false turns it off.
+MOTION_GFX = os.getenv("MOTION_GFX", "true").strip().lower() != "false"
+MOTION_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "motion"))
+END_CARD_TEXT = os.getenv("END_CARD_TEXT", "FOLLOW KARO").strip()
+# Who draws the overlay: pil (Pillow + numpy, no browser, open-edits style) or remotion (Node + Chrome).
+MOTION_ENGINE = os.getenv("MOTION_ENGINE", "pil").strip().lower()
+
+# Effects pass (external claude-video-effects tool, its own Python 3.12 env): giant word behind the
+# head, fire word, stamps, punch-ins. auto = talking-head shorts only (one big face); on / off.
+FX_EFFECTS = os.getenv("FX_EFFECTS", "auto").strip().lower()
+# HTML/CSS UI cards (info / list / sticker / tag / comment bar) via Remotion: on / off
+UI_CARDS = os.getenv("UI_CARDS", "on").strip().lower()
+FX_DIR = os.path.abspath(os.path.expanduser(
+    os.getenv("FX_DIR", os.path.join("~", "tools", "claude-video-effects")).strip()))
+FX_PYTHON = os.getenv("FX_PYTHON", "").strip() or next(
+    (p for p in (os.path.join(FX_DIR, "pyenv", "python.exe"), os.path.join(FX_DIR, ".venv", "Scripts", "python.exe"),
+                 os.path.join(FX_DIR, ".venv", "bin", "python")) if os.path.isfile(p)),
+    os.path.join(FX_DIR, "pyenv", "python.exe"))
+FX_MAX = int(os.getenv("FX_MAX", "4"))  # effects per short at most (about one per 9 s)
+
+# Channel watermark: faint vertical text on the right edge.
+#   auto (default) — the YouTube channel handle of the video being clipped (remembered for local files)
+#   off / ""       — no watermark;  anything else — that exact text
+WATERMARK_TEXT = os.getenv("WATERMARK_TEXT", "auto").strip()
+WATERMARK_OPACITY = float(os.getenv("WATERMARK_OPACITY", "0.38"))
+
 # Editing layer (captions, hook title, punch-in zoom, progress bar, music). EDIT=false = plain cut.
 EDIT_ENABLED = os.getenv("EDIT", "true").strip().lower() != "false"
 CAPTION_PRESET = os.getenv("CAPTION_PRESET", "default").strip().lower()  # default | hormozi | pill | oneword
@@ -114,6 +150,11 @@ JUMP_CUTS = os.getenv("JUMP_CUTS", "true").strip().lower() != "false"
 SFX_ENABLED = os.getenv("SFX", "true").strip().lower() != "false"
 # Overall sound-effect level (1.0 = default mix). Lower it if effects feel loud.
 SFX_VOLUME = float(os.getenv("SFX_VOLUME", "1.0"))
+# Whoosh into punch-ins/cuts: its own level (0.20 was too loud) and at most WHOOSH_MAX per short,
+# at least WHOOSH_GAP seconds apart.
+WHOOSH_VOLUME = float(os.getenv("WHOOSH_VOLUME", "0.09"))
+WHOOSH_GAP = float(os.getenv("WHOOSH_GAP", "4.0"))
+WHOOSH_MAX = int(os.getenv("WHOOSH_MAX", "4"))
 # Meme sounds (assets/sfx/funny*, meme*) placed where Gemma thinks they fit.
 MEME_SFX = os.getenv("MEME_SFX", "true").strip().lower() != "false"
 FACE_MODEL_PATH = os.path.expanduser(

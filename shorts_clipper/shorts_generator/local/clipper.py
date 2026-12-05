@@ -16,7 +16,7 @@ import re
 import subprocess
 from typing import Callable, Dict, List, Optional, Tuple
 
-from ..config import CROP_MODE, EDIT_ENABLED, FACE_MODEL_PATH, LOCAL_OUTPUT_DIR
+from ..config import AUDIO_BITRATE, CROP_MODE, EDIT_ENABLED, FACE_MODEL_PATH, LOCAL_OUTPUT_DIR, VIDEO_CRF, VIDEO_PRESET
 
 CROP_MODES = ("auto", "stack", "blur", "center", "face")
 OUT_WIDTH = 1080  # Shorts / Reels / TikTok render width
@@ -39,8 +39,8 @@ def _out_size(aspect_ratio: str) -> Tuple[int, int]:
 
 def _encode_args() -> List[str]:
     return [
-        "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
+        "-c:v", "libx264", "-preset", VIDEO_PRESET, "-crf", VIDEO_CRF, "-profile:v", "high", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", AUDIO_BITRATE, "-movflags", "+faststart",
     ]
 
 

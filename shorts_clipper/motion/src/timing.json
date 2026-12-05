@@ -1,0 +1,9 @@
+{
+  "keywordHold": 1.1,
+  "emojiBurst": 1.4,
+  "markBurst": 1.3,
+  "cutLead": 0.06,
+  "cutLen": 0.24,
+  "shockLen": 0.5,
+  "endCard": 2.2
+}

@@ -1,4 +1,5 @@
 """Local LLM backend — Ollama (default), OpenAI or Gemini, selected by LLM_PROVIDER."""
+import json
 import requests
 
 from ..config import (
@@ -39,21 +40,35 @@ def call_ollama_llm(prompt: str) -> str:
     reasoning and returns an empty answer) and JSON output is enforced, since
     every prompt in highlights.py expects JSON back.
     """
-    payload = {
-        "model": OLLAMA_MODEL,
-        "messages": [{"role": "user", "content": prompt}],
-        "stream": False,
-        "think": False,
-        "format": "json",
-        "options": {
-            "temperature": 0.3,
-            "num_ctx": OLLAMA_NUM_CTX,
-        },
-    }
-    resp = requests.post(f"{OLLAMA_BASE_URL}/api/chat", json=payload, timeout=OLLAMA_TIMEOUT)
-    if resp.status_code >= 400:
-        raise RuntimeError(f"Ollama error {resp.status_code}: {resp.text[:500]}")
-    return (resp.json().get("message") or {}).get("content") or ""
+    # Gemma sometimes loops on JSON lists ("token repeat limit reached") or returns broken JSON:
+    # retry warmer with a repeat penalty before giving up.
+    last_err = ""
+    for temperature, repeat_penalty in ((0.3, 1.0), (0.6, 1.15), (0.8, 1.25)):
+        payload = {
+            "model": OLLAMA_MODEL,
+            "messages": [{"role": "user", "content": prompt}],
+            "stream": False,
+            "think": False,
+            "format": "json",
+            "options": {
+                "temperature": temperature,
+                "repeat_penalty": repeat_penalty,
+                "num_ctx": OLLAMA_NUM_CTX,
+            },
+        }
+        resp = requests.post(f"{OLLAMA_BASE_URL}/api/chat", json=payload, timeout=OLLAMA_TIMEOUT)
+        if resp.status_code >= 400:
+            last_err = f"Ollama error {resp.status_code}: {resp.text[:500]}"
+            if "repeat" in resp.text or resp.status_code == 500:
+                continue
+            raise RuntimeError(last_err)
+        content = (resp.json().get("message") or {}).get("content") or ""
+        try:
+            json.loads(content)
+            return content
+        except ValueError:
+            last_err = f"Ollama returned invalid JSON: {content[:200]!r}"
+    raise RuntimeError(last_err)
 
 
 def call_openai_llm(prompt: str) -> str:
