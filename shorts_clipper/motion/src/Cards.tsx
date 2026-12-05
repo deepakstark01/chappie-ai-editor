@@ -91,7 +91,7 @@ const CommentBar: React.FC<{ c: Card; L: Layout }> = ({ c, L }) => {
   const posted = f / fps > 0.3 + word.length / 14 + 0.25;
   const pulse = posted ? 1 + 0.06 * Math.sin(f / fps * 14) * Math.exp(-(f / fps - 0.9)) : 1;
   return (
-    <div style={{ position: "absolute", left: 60, right: 60, top: Math.min(L.captionY + 150, L.height - 470),
+    <div style={{ position: "absolute", left: 60, right: 60, top: full(L) ? Math.min(L.captionY + 150, L.height - 470) : L.captionY + 110,
       opacity: k, transform: `translateY(${(1 - inn) * 80}px)`, display: "flex", justifyContent: "center" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 20, padding: "18px 20px 18px 30px", borderRadius: 999,
         background: "#fff", boxShadow: "0 20px 50px rgba(0,0,0,0.45)", minWidth: 640 }}>
@@ -129,7 +129,7 @@ const Tag: React.FC<{ c: Card; L: Layout }> = ({ c, L }) => {
   const life = useLife(c.t, c.d);
   if (!life) return null;
   const { k, inn } = life;
-  const top = full(L) ? L.captionY - 190 : L.gameTop + L.gameHeight * 0.58;
+  const top = full(L) ? L.captionY - 190 : L.captionY + 110; // below the captions, above the game HUD
   return (
     <div style={{ position: "absolute", left: 0, right: 0, top, display: "flex", justifyContent: "center", opacity: k }}>
       <div style={{ display: "flex", alignItems: "center", gap: 16, padding: "14px 34px", borderRadius: 999,
