@@ -30,7 +30,7 @@ FX_ALLOWED: Dict[str, tuple] = {
     "countdown-flip": (2.4, False),
 }
 
-FX_PROMPT = """You are the editor of a vertical talking-head short (Hindi/Hinglish creator).
+FX_PROMPT = """You are the editor of a vertical short (Hindi/Hinglish creator: a talking head, or a gaming stream with a facecam).
 Below are the spoken lines with their start time in seconds (clip length {duration:.1f}s).
 
 Pick {count} moments for a big face-tracked effect. Spread them out, at least 3 seconds apart,
