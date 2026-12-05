@@ -38,6 +38,7 @@ from ..config import (
     HOOK_SECONDS,
     JUMP_CUTS,
     MEME_SFX,
+    SFX_VOLUME,
     PUNCH_IN,
     SFX_ENABLED,
 )
@@ -552,11 +553,11 @@ def build_sfx_track(duration: float, whooshes: List[float], booms: List[float], 
     used: List[str] = []
     # kind: (user-file prefix, max seconds, synth fallback, gain, lead-in seconds, times)
     plan = [
-        ("whoosh", 1.0, _whoosh, 0.35, 0.30, whooshes),
-        ("boom", 2.5, _boom, 0.55, 0.0, booms),
-        ("pop", 0.6, _pop, 0.45, 0.0, pops),
-        ("funny", 1.5, None, 0.70, 0.0, list(funny)),
-        ("meme", 4.0, None, 0.80, 0.0, list(wait)),
+        ("whoosh", 1.0, _whoosh, 0.20, 0.30, whooshes),
+        ("boom", 2.0, _boom, 0.32, 0.0, booms),
+        ("pop", 0.6, _pop, 0.25, 0.0, pops),
+        ("funny", 1.5, None, 0.40, 0.0, list(funny)),
+        ("meme", 4.0, None, 0.45, 0.0, list(wait)),
     ]
     for kind, max_len, synth, gain, lead, times in plan:
         if not times:
@@ -575,7 +576,7 @@ def build_sfx_track(duration: float, whooshes: List[float], booms: List[float], 
         clip = _user_sfx("outro", 2.0)
         if clip is not None and duration > len(clip) / SR + 2:
             i = int(duration * SR) - len(clip)
-            track[i:i + len(clip)] += 0.6 * clip
+            track[i:i + len(clip)] += 0.35 * clip
             used.append("outro")
     return track[: int(SR * duration)], used
 
@@ -888,25 +889,30 @@ def pick_bgm() -> Optional[str]:
 
 
 def audio_filter(voice: str, music: Optional[str], sfx: Optional[str], music_volume: float) -> str:
-    """Voice + (music ducked under the voice, opensource-clipping style) + sound effects, loudness-normalised."""
+    """Voice first: music and sound effects both duck under the voice (sidechain), then loudness-normalise.
+
+    Ducking idea from opensource-clipping's audio_bgm; here the SFX duck too, so a gong or a quack
+    never covers what the creator is saying."""
     fmt = "aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo"
-    g = f"{voice}{fmt},volume=1.1[voc]"
-    mix = ["[voc_mix]"]
+    # Gentle compression lifts quiet words so speech stays in front of the effects.
+    g = (f"{voice}{fmt},highpass=f=70,"
+         f"acompressor=threshold=0.08:ratio=3:attack=5:release=120:makeup=1.6[voc]")
+    others = []
     if music:
-        g += (f";{music}{fmt},volume={music_volume}[bgm]"
-              f";[voc]asplit=2[voc_sc][voc_mix]"
-              # Strong, quick ducking: music drops while you talk and swells back in the pauses.
-              f";[bgm][voc_sc]sidechaincompress=threshold=0.03:ratio=10:attack=15:release=350:makeup=1[bgm_d]")
-        mix.append("[bgm_d]")
-    else:
-        g += ";[voc]anull[voc_mix]"
+        g += f";{music}{fmt},volume={music_volume}[bgm]"
+        others.append(("bgm", "threshold=0.03:ratio=10:attack=15:release=350"))
     if sfx:
-        g += f";{sfx}{fmt}[fx]"
-        mix.append("[fx]")
-    if len(mix) > 1:
-        g += f";{''.join(mix)}amix=inputs={len(mix)}:duration=first:normalize=0[premix]"
-    else:
-        g += ";[voc_mix]anull[premix]"
+        g += f";{sfx}{fmt},volume={SFX_VOLUME}[fx]"
+        # Softer than the music duck: effects dip ~6-9 dB under speech, stay punchy in the gaps.
+        others.append(("fx", "threshold=0.04:ratio=4:attack=5:release=250"))
+    if not others:
+        return g + ";[voc]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[aout]"
+    g += f";[voc]asplit={len(others) + 1}[voc_mix]" + "".join(f"[sc{i}]" for i in range(len(others)))
+    mix = ["[voc_mix]"]
+    for i, (name, params) in enumerate(others):
+        g += f";[{name}][sc{i}]sidechaincompress={params}:makeup=1[{name}_d]"
+        mix.append(f"[{name}_d]")
+    g += f";{''.join(mix)}amix=inputs={len(mix)}:duration=first:normalize=0[premix]"
     g += ";[premix]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[aout]"
     return g
 
