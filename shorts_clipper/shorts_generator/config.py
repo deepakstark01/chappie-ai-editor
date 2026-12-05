@@ -104,6 +104,10 @@ MAX_FPS = int(os.getenv("MAX_FPS", "60"))
 # Source download height for YouTube clips (1440 = sharpest crop for the 9:16 gameplay band).
 SOURCE_HEIGHT = os.getenv("SOURCE_HEIGHT", "1440").strip()
 
+# Channel watermark: faint vertical text on the right edge. WATERMARK_TEXT="" turns it off.
+WATERMARK_TEXT = os.getenv("WATERMARK_TEXT", "@NomadDeepakLive").strip()
+WATERMARK_OPACITY = float(os.getenv("WATERMARK_OPACITY", "0.38"))
+
 # Editing layer (captions, hook title, punch-in zoom, progress bar, music). EDIT=false = plain cut.
 EDIT_ENABLED = os.getenv("EDIT", "true").strip().lower() != "false"
 CAPTION_PRESET = os.getenv("CAPTION_PRESET", "default").strip().lower()  # default | hormozi | pill | oneword
