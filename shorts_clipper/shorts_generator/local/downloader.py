@@ -42,6 +42,11 @@ def _format_for(fmt: str) -> str:
     )
 
 
+def _js_opts() -> Dict:
+    """Let yt-dlp solve YouTube's JS challenges (deno if installed, else Node.js); without it formats go missing."""
+    return {"js_runtimes": {"deno": {}, "node": {}}}
+
+
 # Highest resolution, then frame rate, then bitrate (YouTube's HLS renditions often carry 3x the bits).
 FORMAT_SORT = ["res", "fps", "tbr"]
 
@@ -237,7 +242,7 @@ def download_youtube_local(
     os.makedirs(out_dir, exist_ok=True)
 
     # Ask YouTube what this link is before downloading: live now / ended stream / normal video.
-    with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "noplaylist": True}) as ydl:
+    with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "noplaylist": True, **_js_opts()}) as ydl:
         info = ydl.extract_info(video_url, download=False)
     remember_channel(info, out_dir)
     live_status = info.get("live_status") or ("is_live" if info.get("is_live") else "not_live")
@@ -275,7 +280,7 @@ def download_youtube_local(
         ydl_opts["force_keyframes_at_cuts"] = True
         ydl_opts["external_downloader_args"] = _section_encode_args()
 
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+    with yt_dlp.YoutubeDL({**ydl_opts, **_js_opts()}) as ydl:
         info = ydl.extract_info(video_url, download=True)
         path = ydl.prepare_filename(info)
         # merge_output_format may rename the extension after merge
@@ -327,7 +332,7 @@ def prepare_source(
     out_dir = os.path.abspath(os.path.expanduser(out_dir or LOCAL_OUTPUT_DIR))
     os.makedirs(out_dir, exist_ok=True)
 
-    with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "noplaylist": True}) as ydl:
+    with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "noplaylist": True, **_js_opts()}) as ydl:
         info = ydl.extract_info(video_url, download=False)
     remember_channel(info, out_dir)
     live_status = info.get("live_status") or ("is_live" if info.get("is_live") else "not_live")
@@ -362,7 +367,7 @@ def prepare_source(
         from yt_dlp.utils import download_range_func  # type: ignore
 
         ydl_opts["download_ranges"] = download_range_func(None, [span])
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+    with yt_dlp.YoutubeDL({**ydl_opts, **_js_opts()}) as ydl:
         ydl.download([video_url])
 
     for ext in (".m4a", ".webm", ".opus", ".mp3", ".mp4"):
@@ -371,6 +376,98 @@ def prepare_source(
             print(f"[download/audio] ready: {base + ext} ({size_mb:.0f} MB)", flush=True)
             return {**result, "audio": base + ext}
     raise RuntimeError("Audio download finished but no file was found.")
+
+
+MIN_CLIP_BYTES = 50_000  # a failed section download leaves a ~260-byte mp4 shell
+
+
+def _usable(path: Optional[str]) -> bool:
+    return bool(path) and os.path.isfile(path) and os.path.getsize(path) >= MIN_CLIP_BYTES
+
+
+def _probe_start(path: str) -> float:
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=start_time", "-of", "csv=p=0", path],
+                         capture_output=True, text=True).stdout.strip()
+    try:
+        return float(out)
+    except ValueError:
+        return 0.0
+
+
+def _pick_fragmented(info: Dict, height: int) -> Tuple[Optional[Dict], Optional[Dict]]:
+    """Best video (≤ height, no AV1) and audio among formats served as numbered 1-s fragments (sq=N)."""
+    frag = [f for f in info.get("formats") or [] if f.get("fragments") and "sq=" in str(f["fragments"][0].get("url", ""))]
+    vids = [f for f in frag if f.get("vcodec") not in (None, "none") and (f.get("height") or 0) <= height
+            and not str(f.get("vcodec")).startswith("av01")]
+    auds = [f for f in frag if f.get("vcodec") in (None, "none") and f.get("acodec") not in (None, "none")]
+    best_v = max(vids, key=lambda f: (f.get("height") or 0, f.get("fps") or 0, f.get("tbr") or 0), default=None)
+    best_a = max(auds, key=lambda f: f.get("tbr") or 0, default=None)
+    return best_v, best_a
+
+
+def _fetch_fragments(ydl, fmt: Dict, first: int, last: int, path: str) -> None:
+    """Download fragments first..last (inclusive) in parallel and concatenate them in order.
+
+    YouTube live-archive fragments each carry their own headers, so plain concatenation plays."""
+    from concurrent.futures import ThreadPoolExecutor
+    from yt_dlp.networking import Request  # type: ignore
+
+    frags = fmt["fragments"]
+    headers = fmt.get("http_headers") or {}
+
+    def get(sq: int) -> bytes:
+        for attempt in range(4):
+            try:
+                return ydl.urlopen(Request(frags[sq]["url"], headers=headers)).read()
+            except Exception:
+                if attempt == 3:
+                    raise
+                time.sleep(1.5 * (attempt + 1))
+        return b""
+
+    with ThreadPoolExecutor(8) as pool, open(path, "wb") as fh:
+        for chunk in pool.map(get, range(first, last + 1)):
+            fh.write(chunk)
+
+
+def _download_fragment_ranges(ydl, info: Dict, ranges: List[Tuple[float, float]], paths: List[str],
+                              height: int) -> None:
+    """Live-stream archives (live_status post_live): YouTube serves only 1-s DASH fragments, which
+    ffmpeg can't seek in, so yt-dlp's section download writes empty files. Fetch just the fragments
+    each range needs, then cut + merge frame-exactly with ffmpeg."""
+    v, a = _pick_fragmented(info, height)
+    if not v or not a:
+        raise RuntimeError("no fragmented video+audio formats")
+    n = len(v["fragments"])
+    frag_len = float(info.get("duration") or n) / n
+    print(f"[download/clips] live archive: fetching 1-s fragments ({v.get('height')}p{v.get('fps') or ''} "
+          f"{v.get('vcodec', '').split('.')[0]} + audio)", flush=True)
+    for (s, e), out in zip(ranges, paths):
+        if _usable(out):
+            continue
+        first = max(0, int(s / frag_len) - 1)
+        last = min(n - 1, int(e / frag_len) + 1)
+        vtmp, atmp = out + ".v.part", out + ".a.part"
+        try:
+            _fetch_fragments(ydl, v, first, min(last, len(v["fragments"]) - 1), vtmp)
+            _fetch_fragments(ydl, a, first, min(last, len(a["fragments"]) - 1), atmp)
+            cmd = ["ffmpeg", "-y", "-v", "error",
+                   "-ss", f"{max(0.0, s - _probe_start(vtmp)):.3f}", "-i", vtmp,
+                   "-ss", f"{max(0.0, s - _probe_start(atmp)):.3f}", "-i", atmp,
+                   "-t", f"{e - s:.3f}", "-map", "0:v:0", "-map", "1:a:0",
+                   *_section_encode_args()["ffmpeg_o"], "-movflags", "+faststart", out]
+            proc = subprocess.run(cmd, capture_output=True, text=True)
+            if proc.returncode != 0 or not _usable(out):
+                raise RuntimeError((proc.stderr or "empty output").strip()[-300:])
+            print(f"[download/clips] {int(s)}-{int(e)}s ok ({os.path.getsize(out) / 1e6:.0f} MB)", flush=True)
+        except Exception as ex:
+            print(f"[download/clips] {int(s)}-{int(e)}s failed: {ex}", flush=True)
+            if os.path.exists(out):
+                os.remove(out)
+        finally:
+            for t in (vtmp, atmp):
+                if os.path.exists(t):
+                    os.remove(t)
 
 
 def download_clip_ranges(
@@ -394,10 +491,28 @@ def download_clip_ranges(
     def path_for(s: float, e: float) -> str:
         return os.path.join(clip_dir, f"clip_{video_id}_{int(s)}-{int(e)}_{fmt}p.mp4")
 
+    for s, e in ranges:  # an empty shell from an earlier failed run must not count as cached
+        p = path_for(s, e)
+        if os.path.exists(p) and not _usable(p):
+            os.remove(p)
+
     todo = [(s, e) for s, e in ranges if not os.path.exists(path_for(s, e))]
     if todo:
         total = sum(e - s for s, e in todo)
         print(f"[download/clips] downloading video for {len(todo)} clip(s), {total / 60:.1f} min total", flush=True)
+        try:
+            height = int(fmt)
+        except ValueError:
+            height = int(SOURCE_HEIGHT)
+        with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "noplaylist": True, **_js_opts()}) as ydl:
+            info = ydl.extract_info(video_url, download=False)
+            if info.get("live_status") == "post_live" and _pick_fragmented(info, height)[0]:
+                try:
+                    _download_fragment_ranges(ydl, info, todo, [path_for(s, e) for s, e in todo], height)
+                except Exception as ex:
+                    print(f"[download/clips] fragment download failed ({ex}); trying yt-dlp sections", flush=True)
+        todo = [(s, e) for s, e in todo if not _usable(path_for(s, e))]
+    if todo:
         ydl_opts = {
             "format": _format_for(fmt),
             "outtmpl": os.path.join(clip_dir, f"clip_%(id)s_%(section_start)d-%(section_end)d_{fmt}p.%(ext)s"),
@@ -406,7 +521,7 @@ def download_clip_ranges(
             "format_sort": FORMAT_SORT,
             "force_keyframes_at_cuts": True,  # frame-accurate starts
             "external_downloader_args": _section_encode_args(),
-            "quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True,
+            "quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True, **_js_opts(),
         }
         try:
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
@@ -427,5 +542,9 @@ def download_clip_ranges(
                 and os.path.splitext(n)[1] in (".mp4", ".mkv", ".webm")
             ]
             p = match[0] if match else None
+        if p and not _usable(p):
+            print(f"[download/clips] {int(s)}-{int(e)}s: download came back empty", flush=True)
+            os.remove(p)
+            p = None
         paths.append(p)
     return paths
