@@ -27,6 +27,7 @@ if hasattr(sys.stderr, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 from shorts_generator import generate_shorts
+from shorts_generator.config import SOURCE_HEIGHT
 
 VIDEO_EXTS = {".mp4", ".mkv", ".mov", ".flv", ".ts", ".webm"}
 
@@ -55,7 +56,7 @@ def _run_one(source: str, args) -> dict:
         youtube_url=source,
         num_clips=args.num_clips,
         aspect_ratio=args.aspect_ratio,
-        download_format=args.format,
+        download_format=args.format or SOURCE_HEIGHT,
         language=args.language,
         mode=args.mode,
         section=args.section,
@@ -120,7 +121,7 @@ def main() -> int:
     )
     parser.add_argument("--num-clips", type=int, default=3, help="How many shorts to render (default: 3)")
     parser.add_argument("--aspect-ratio", default="9:16", help="Output aspect ratio (default: 9:16)")
-    parser.add_argument("--format", default="720", help="Source download resolution: 360 / 480 / 720 / 1080 (default: 720)")
+    parser.add_argument("--format", default=None, help="Source download height: 720 / 1080 / 1440 / 2160 (default: SOURCE_HEIGHT or 1440)")
     parser.add_argument("--language", default=None, help="Force Whisper language code, e.g. 'hi' or 'en' (default: auto-detect)")
     parser.add_argument("--section", default=None, help="Only use part of a YouTube video, e.g. 1:00:00-1:45:00")
     parser.add_argument("--live-minutes", type=float, default=None, help="If the link is live right now, record this many minutes (default: LIVE_RECORD_MINUTES or 20)")

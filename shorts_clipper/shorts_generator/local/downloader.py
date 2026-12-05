@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 from typing import Dict, List, Optional, Tuple
 
-from ..config import LIVE_RECORD_MINUTES, LOCAL_OUTPUT_DIR
+from ..config import AUDIO_BITRATE, LIVE_RECORD_MINUTES, LOCAL_OUTPUT_DIR, SOURCE_HEIGHT
 from ..url_validation import validate_youtube_url
 
 
@@ -27,15 +27,28 @@ def _import_ytdlp():
 
 
 def _format_for(fmt: str) -> str:
-    """Map our '720' / '1080' shorthand to a yt-dlp format selector."""
+    """Map '720' / '1080' / '1440' to a yt-dlp format selector (best video at or below that height).
+
+    AV1 is skipped: OpenCV (facecam detection) can't always decode it; VP9/H.264 give the same quality."""
     try:
         height = int(fmt)
     except ValueError:
-        height = 720
+        height = int(SOURCE_HEIGHT)
     return (
-        f"bestvideo[height<={height}][ext=mp4]+bestaudio[ext=m4a]/"
-        f"best[height<={height}][ext=mp4]/best"
+        f"bestvideo[height<={height}][vcodec!^=av01]+bestaudio/"
+        f"bestvideo[height<={height}]+bestaudio/"
+        f"best[height<={height}]/best"
     )
+
+
+# Highest resolution, then frame rate, then bitrate (YouTube's HLS renditions often carry 3x the bits).
+FORMAT_SORT = ["res", "fps", "tbr"]
+
+
+def _section_encode_args() -> Dict[str, List[str]]:
+    """yt-dlp re-encodes a section to cut on exact frames; without this it uses ffmpeg's defaults (crf 23)."""
+    return {"ffmpeg_o": ["-c:v", "libx264", "-preset", "fast", "-crf", "12", "-pix_fmt", "yuv420p",
+                         "-c:a", "aac", "-b:a", AUDIO_BITRATE]}
 
 
 def _extract_youtube_video_id(source: str) -> Optional[str]:
@@ -124,7 +137,7 @@ def _pick_live_hls_url(info: Dict, fmt: str) -> Tuple[str, Dict[str, str]]:
     try:
         max_h = int(fmt)
     except ValueError:
-        max_h = 720
+        max_h = int(SOURCE_HEIGHT)
     candidates = [
         f for f in info.get("formats") or []
         if str(f.get("protocol", "")).startswith("m3u8")
@@ -170,7 +183,7 @@ def _record_live(info: Dict, fmt: str, out_dir: str, minutes: float) -> str:
 
 def download_youtube_local(
     video_url: str,
-    fmt: str = "720",
+    fmt: str = SOURCE_HEIGHT,
     out_dir: Optional[str] = None,
     section: Optional[str] = None,
     live_minutes: Optional[float] = None,
@@ -214,6 +227,7 @@ def download_youtube_local(
     print(f"[download/local] {video_url} @ {fmt}p → {out_dir}/", flush=True)
     ydl_opts = {
         "format": _format_for(fmt),
+        "format_sort": FORMAT_SORT,
         "outtmpl": os.path.join(out_dir, f"source_%(id)s{suffix}.%(ext)s"),
         "merge_output_format": "mp4",
         "quiet": True,
@@ -227,6 +241,7 @@ def download_youtube_local(
         print(f"[download/local] only downloading {section}", flush=True)
         ydl_opts["download_ranges"] = download_range_func(None, [span])
         ydl_opts["force_keyframes_at_cuts"] = True
+        ydl_opts["external_downloader_args"] = _section_encode_args()
 
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
         info = ydl.extract_info(video_url, download=True)
@@ -252,7 +267,7 @@ def download_youtube_local(
 
 def prepare_source(
     video_url: str,
-    fmt: str = "720",
+    fmt: str = SOURCE_HEIGHT,
     out_dir: Optional[str] = None,
     section: Optional[str] = None,
     live_minutes: Optional[float] = None,
@@ -329,7 +344,7 @@ def download_clip_ranges(
     video_url: str,
     video_id: str,
     ranges: List[Tuple[float, float]],
-    fmt: str = "720",
+    fmt: str = SOURCE_HEIGHT,
     out_dir: Optional[str] = None,
 ) -> List[Optional[str]]:
     """Download video for each (start, end) range of a YouTube video, in one yt-dlp session.
@@ -344,7 +359,7 @@ def download_clip_ranges(
     os.makedirs(clip_dir, exist_ok=True)
 
     def path_for(s: float, e: float) -> str:
-        return os.path.join(clip_dir, f"clip_{video_id}_{int(s)}-{int(e)}.mp4")
+        return os.path.join(clip_dir, f"clip_{video_id}_{int(s)}-{int(e)}_{fmt}p.mp4")
 
     todo = [(s, e) for s, e in ranges if not os.path.exists(path_for(s, e))]
     if todo:
@@ -352,10 +367,12 @@ def download_clip_ranges(
         print(f"[download/clips] downloading video for {len(todo)} clip(s), {total / 60:.1f} min total", flush=True)
         ydl_opts = {
             "format": _format_for(fmt),
-            "outtmpl": os.path.join(clip_dir, f"clip_%(id)s_%(section_start)d-%(section_end)d.%(ext)s"),
+            "outtmpl": os.path.join(clip_dir, f"clip_%(id)s_%(section_start)d-%(section_end)d_{fmt}p.%(ext)s"),
             "merge_output_format": "mp4",
             "download_ranges": download_range_func(None, todo),
+            "format_sort": FORMAT_SORT,
             "force_keyframes_at_cuts": True,  # frame-accurate starts
+            "external_downloader_args": _section_encode_args(),
             "quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True,
         }
         try:
@@ -373,6 +390,7 @@ def download_clip_ranges(
             match = [
                 os.path.join(clip_dir, n) for n in os.listdir(clip_dir)
                 if os.path.join(clip_dir, n).startswith(stem)
+                and os.path.splitext(n)[0].endswith(f"_{fmt}p")
                 and os.path.splitext(n)[1] in (".mp4", ".mkv", ".webm")
             ]
             p = match[0] if match else None

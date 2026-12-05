@@ -18,6 +18,7 @@ from .config import (
     LLM_PROVIDER,
     LOCAL_OUTPUT_DIR,
     SHORTS_DIR,
+    SOURCE_HEIGHT,
     WHOLE_CLIP_MAX_SECONDS,
     CLIP_PAD_SECONDS,
     require_api_key,
@@ -204,7 +205,7 @@ def generate_shorts(
     youtube_url: str,
     num_clips: int = 3,
     aspect_ratio: str = "9:16",
-    download_format: str = "720",
+    download_format: str = SOURCE_HEIGHT,
     language: Optional[str] = None,
     mode: str = "local",
     section: Optional[str] = None,
@@ -218,7 +219,7 @@ def generate_shorts(
         youtube_url: source URL.
         num_clips: how many shorts to render.
         aspect_ratio: e.g. "9:16", "1:1".
-        download_format: source resolution ("360" / "480" / "720" / "1080").
+        download_format: source height ("720" / "1080" / "1440"); default SOURCE_HEIGHT.
         language: ISO-639-1 to force Whisper language detection.
         mode: "api" (default, MuAPI) or "local" (yt-dlp + faster-whisper +
             OpenAI or Gemini + ffmpeg).

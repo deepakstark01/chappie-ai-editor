@@ -40,6 +40,10 @@ from ..config import (
     MEME_SFX,
     SFX_VOLUME,
     PUNCH_IN,
+    AUDIO_BITRATE,
+    MAX_FPS,
+    VIDEO_CRF,
+    VIDEO_PRESET,
     SFX_ENABLED,
 )
 
@@ -324,13 +328,13 @@ def _zoomed(w: int, h: int, motion) -> str:
     `motion` is a zoom expression string or a (zoom, shake_x, shake_y) tuple."""
     zexpr, sx, sy = (motion, "0", "0") if isinstance(motion, str) else motion
     if zexpr == "1" and sx == "0":
-        return f"scale={w}:{h}"
+        return f"scale={w}:{h}:flags=lanczos"
     if zexpr == "1":
         zexpr = "1.04"  # leave room for the shake
     crop = f"crop={w}:{h}"
     if sx != "0":
         crop += f":x='(iw-ow)/2+{sx}':y='(ih-oh)/2+{sy}'"
-    return (f"scale=w='trunc({w}*{zexpr}/2)*2':h='trunc({h}*{zexpr}/2)*2':eval=frame,{crop}")
+    return (f"scale=w='trunc({w}*{zexpr}/2)*2':h='trunc({h}*{zexpr}/2)*2':eval=frame:flags=lanczos,{crop}")
 
 
 # ---------------------------------------------------------------------------
@@ -391,7 +395,8 @@ def speech_segments(words: List[Dict], duration: float,
     return [(round(a, 3), round(b, 3)) for a, b in segs if b - a > 0.15]
 
 
-def apply_jump_cuts(source: str, start: float, end: float, words: List[Dict], out: str) -> Tuple[List[Dict], List[Tuple[float, float]], float]:
+def apply_jump_cuts(source: str, start: float, end: float, words: List[Dict], out: str,
+                    fps: int = 30) -> Tuple[List[Dict], List[Tuple[float, float]], float]:
     """Write `out` containing only the kept speech ranges of source[start:end].
 
     Returns (words retimed to the new clip, kept segments in new-clip time, new duration).
@@ -402,11 +407,11 @@ def apply_jump_cuts(source: str, start: float, end: float, words: List[Dict], ou
     if duration - kept_total < 1.0 or len(keep) < 2:
         return [], [], 0.0
     sel = "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in keep)
-    vf = f"fps=30,select='{sel}',setpts=N/30/TB"
+    vf = f"fps={fps},select='{sel}',setpts=N/{fps}/TB"
     af = f"aselect='{sel}',asetpts=N/SR/TB,aresample=async=1"
     _run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{start:.3f}", "-t", f"{duration:.3f}",
           "-i", source, "-vf", vf, "-af", af,
-          "-c:v", "libx264", "-preset", "veryfast", "-crf", "14", "-c:a", "pcm_s16le", out])
+          "-c:v", "libx264", "-preset", "veryfast", "-crf", "10", "-c:a", "pcm_s16le", out])
 
     # Map old clip time → new clip time.
     new_segs, offsets, acc = [], [], 0.0
@@ -657,7 +662,7 @@ def stack_layout(src_w: int, src_h: int, cam: Tuple[int, int, int, int], zexpr: 
         gx = min(src_w - gw, cam[0] + cam[2]) if cam_mid < src_w / 2 else max(0, cam[0] - gw)
     graph = (
         f"[0:v]split=2[g][c];"
-        f"[c]crop={cw}:{ch}:{cx}:{cy},scale={OUT_W}:{cam_h},setsar=1[cam];"
+        f"[c]crop={cw}:{ch}:{cx}:{cy},scale={OUT_W}:{cam_h}:flags=lanczos,setsar=1[cam];"
         f"[g]crop={gw}:{src_h}:{gx}:0,{_zoomed(OUT_W, game_h, zexpr)},setsar=1[game];"
         f"[cam][game]vstack[base]"
     )
@@ -935,8 +940,9 @@ def render_short(
     music: bool = True,
 ) -> Dict:
     """Edit one short. Returns what was applied."""
-    src_w, src_h, _fps = _probe_size(source)
-    applied: Dict = {}
+    src_w, src_h, src_fps = _probe_size(source)
+    fps = MAX_FPS if src_fps >= 50 and MAX_FPS >= 50 else 30
+    applied: Dict = {"fps": fps}
     work = tempfile.mkdtemp(prefix="edit_")
     try:
         # 1. words → captions
@@ -957,7 +963,7 @@ def render_short(
         segments: List[Tuple[float, float]] = []
         if JUMP_CUTS and words:
             tight = os.path.join(work, "tight.mkv")
-            retimed, segments, new_dur = apply_jump_cuts(source, start, end, words, tight)
+            retimed, segments, new_dur = apply_jump_cuts(source, start, end, words, tight, fps)
             if segments:
                 applied["jump_cuts"] = f"{len(segments) - 1} cuts, {duration:.1f}s → {new_dur:.1f}s"
                 words, clip_src, clip_start, duration = retimed, tight, 0.0, new_dur
@@ -1016,10 +1022,10 @@ def render_short(
         hook_idx = music_idx = sfx_idx = None
         if hook:
             hs = min(HOOK_SECONDS, duration)
-            n_frames = _hook_frames(os.path.join(work, "hook.png"), os.path.join(work, "hook_%03d.png"), hs)
-            inputs += ["-framerate", "30", "-i", "hook_%03d.png"]
+            n_frames = _hook_frames(os.path.join(work, "hook.png"), os.path.join(work, "hook_%03d.png"), hs, fps)
+            inputs += ["-framerate", str(fps), "-i", "hook_%03d.png"]
             hook_idx, idx = idx, idx + 1
-        inputs += ["-f", "lavfi", "-i", f"color=c=0xFFE500:s={OUT_W}x12:r=30:d={duration:.3f}"]
+        inputs += ["-f", "lavfi", "-i", f"color=c=0xFFE500:s={OUT_W}x12:r={fps}:d={duration:.3f}"]
         bar_idx, idx = idx, idx + 1
         if track:
             inputs += ["-stream_loop", "-1", "-i", track]
@@ -1052,8 +1058,9 @@ def render_short(
 
         cmd = (["ffmpeg", "-y", "-loglevel", "error"] + inputs +
                ["-filter_complex", chain] + maps +
-               ["-t", f"{duration:.3f}", "-c:v", "libx264", "-preset", "fast", "-crf", "20",
-                "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", os.path.abspath(out_path)])
+               ["-t", f"{duration:.3f}", "-r", str(fps), "-c:v", "libx264", "-preset", VIDEO_PRESET, "-crf", VIDEO_CRF,
+                "-profile:v", "high", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", AUDIO_BITRATE,
+                "-ar", "48000", "-movflags", "+faststart", os.path.abspath(out_path)])
         proc = subprocess.run(cmd, cwd=work, capture_output=True, text=True, encoding="utf-8", errors="replace")
         if proc.returncode != 0:
             raise RuntimeError("ffmpeg edit failed: " + proc.stderr.strip()[-800:])

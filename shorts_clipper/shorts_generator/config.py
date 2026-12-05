@@ -95,6 +95,15 @@ CLIP_PAD_SECONDS = float(os.getenv("CLIP_PAD_SECONDS", "2"))
 #   face   — follow the speaker's face (talking-head / podcast)
 CROP_MODE = os.getenv("CROP_MODE", "auto").strip().lower()
 
+# Output quality. Lower CRF = better (16 is visually lossless for 1080p); slower preset = sharper per bit.
+VIDEO_CRF = os.getenv("VIDEO_CRF", "16").strip()
+VIDEO_PRESET = os.getenv("VIDEO_PRESET", "slow").strip()
+AUDIO_BITRATE = os.getenv("AUDIO_BITRATE", "320k").strip()
+# Keep the source frame rate up to this (60 fps gameplay stays 60 fps).
+MAX_FPS = int(os.getenv("MAX_FPS", "60"))
+# Source download height for YouTube clips (1440 = sharpest crop for the 9:16 gameplay band).
+SOURCE_HEIGHT = os.getenv("SOURCE_HEIGHT", "1440").strip()
+
 # Editing layer (captions, hook title, punch-in zoom, progress bar, music). EDIT=false = plain cut.
 EDIT_ENABLED = os.getenv("EDIT", "true").strip().lower() != "false"
 CAPTION_PRESET = os.getenv("CAPTION_PRESET", "default").strip().lower()  # default | hormozi | pill | oneword
