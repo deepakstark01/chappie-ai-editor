@@ -10,5 +10,6 @@ numpy
 
 # Shorts engine (shorts_clipper/)
 yt-dlp>=2026.11.23
+yt-dlp-ejs>=0.8.0  # solves YouTube JS challenges (uses Node.js or deno)
 opencv-python>=4.8
 pillow
