@@ -6,6 +6,7 @@ Needs Node.js and `npm install` in shorts_clipper/motion; without them the short
 """
 import json
 import os
+import re
 import subprocess
 from typing import Dict, List, Optional, Tuple
 
@@ -23,6 +24,7 @@ Aim for about one graphic every 6-8 seconds of speech; skip only if the line is 
   Optional "color": "#FF3B3B" for danger/shock, "#3BFF6E" for wins, otherwise leave it out.
 - "emojis": 0-2 emoji bursts on strong emotions: laughing 😂, dead/fail 💀, shock 😱, fire/win 🔥,
   anger 😡, confusion 🤔, love 😍. One emoji each.
+Keyword text is letters only: no emoji inside it (emojis go in "emojis").
 Never use slurs or abusive words. Keep items at least 3 seconds apart.
 Use the time of the line where it happens.
 
@@ -32,6 +34,7 @@ Lines:
 Return JSON: {{"keywords": [{{"t": seconds, "text": "...", "color": "#RRGGBB"}}], "emojis": [{{"t": seconds, "emoji": "😂"}}]}}"""
 
 ALLOWED_EMOJI = set("😂🤣💀😱🔥😡🤔😍😭😎🤯👀💯😤🥶🤡⏳")
+EMOJI_CHARS = re.compile("[🀀-🫿☀-➿⬀-⯿][️‍]*")
 
 
 def _lines(words: List[Dict]) -> str:
@@ -83,13 +86,20 @@ def pick_motion_moments(words: List[Dict], duration: float, not_before: float = 
             return None
         return round(t, 2) if earliest <= t <= duration - 2.6 else None
 
-    keywords = []
+    keywords, emojis_from_text = [], []
     for k in data.get("keywords") or []:
         if not isinstance(k, dict):
             continue
-        t, text = times_ok(k.get("t")), str(k.get("text") or "").strip().upper()
+        raw = str(k.get("text") or "")
+        text = " ".join(EMOJI_CHARS.sub(" ", raw).split()).upper()  # the keyword font has no emoji glyphs
+        t = times_ok(k.get("t"))
         if t is None or not text or len(text) > 22:
             continue
+        for emo in EMOJI_CHARS.findall(raw):  # an emoji Gemma tucked into the text becomes a burst
+            emo = emo.replace("️", "")
+            if emo in ALLOWED_EMOJI:
+                emojis_from_text.append({"t": t, "emoji": emo})
+                break
         item = {"t": t, "text": text}
         color = str(k.get("color") or "")
         if len(color) == 7 and color.startswith("#"):
@@ -108,7 +118,11 @@ def pick_motion_moments(words: List[Dict], duration: float, not_before: float = 
                   for t in (meme_sfx or {}).get(key, []) if 0.5 <= float(t) <= duration - 2.6]
     taken: List[float] = []
     keywords = _spaced(keywords, taken, 2.5)[:3]
-    emojis = (_spaced(sfx_emojis, taken, 1.6) + _spaced(emojis, taken, 1.6))[:3]  # sound-synced ones first
+    emojis = _spaced(sfx_emojis, taken, 1.6) + _spaced(emojis, taken, 1.6)  # sound-synced ones first
+    # an emoji that came inside a keyword lands with that keyword (top vs caption line: no clash)
+    em_taken = [e["t"] for e in emojis]
+    kw_times = {k["t"] for k in keywords}
+    emojis = (emojis + _spaced([e for e in emojis_from_text if e["t"] in kw_times], em_taken, 1.6))[:3]
     emojis.sort(key=lambda e: e["t"])
     return {"keywords": keywords, "emojis": emojis}
 
@@ -154,6 +168,9 @@ def build_props(fps: int, duration: float, game: Tuple[int, int], caption_y: int
         "gameTop": game[0],
         "gameHeight": game[1],
         "captionY": caption_y,
+        # Keywords sit high in the gameplay band; a full-frame layout (already vertical source,
+        # facecam inside it) puts them mid-screen instead so they don't cover the face.
+        "keywordY": int(game[0] + game[1] * 0.16) if game[1] < size[1] * 0.9 else int(size[1] * 0.40),
         "keywords": moments["keywords"],
         "emojis": moments["emojis"],
         "cuts": [round(c, 3) for c in cuts],
