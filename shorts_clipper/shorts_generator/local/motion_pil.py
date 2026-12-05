@@ -327,7 +327,7 @@ def draw_frame(frame: int) -> bytes:
         cut_streak(c, frame, t)
     for t in P["hits"]:
         shockwave(c, frame, t)
-    key_y = P["gameTop"] + P["gameHeight"] * 0.16
+    key_y = P.get("keywordY") or P["gameTop"] + P["gameHeight"] * 0.16
     for i, k in enumerate(P["keywords"]):
         keyword_pop(c, frame - round(k["t"] * fps), k, key_y, i)
     for i, e in enumerate(P["emojis"]):
