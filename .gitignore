@@ -17,3 +17,6 @@ shorts_clipper/output/
 *.mp3
 *.wav
 *.m4a
+
+# Overnight run logs
+night_logs/

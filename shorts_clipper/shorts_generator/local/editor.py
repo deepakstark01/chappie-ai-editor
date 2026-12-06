@@ -52,6 +52,7 @@ from ..config import (
     WATERMARK_OPACITY,
     WATERMARK_TEXT,
     FX_EFFECTS,
+    SHORTS_STYLE,
     UI_CARDS,
 )
 
@@ -1051,6 +1052,8 @@ def render_short(
         script = (caption_script or CAPTION_SCRIPT or "roman").lower()
         if words and script == "roman":
             words = romanize_words(words)
+        if os.getenv("HOOK_TEXT", "").strip():  # --hook: the user's own hook wins
+            title = os.environ["HOOK_TEXT"].strip()
         if not title and words:
             title = auto_hook_title(words)
             if title:
@@ -1117,6 +1120,21 @@ def render_short(
             else:
                 print("[fx] effects tool not set up (FX_DIR); skipping", flush=True)
 
+        # 4a'. editing style (Opus Motion Library): hook slam, comic bursts, reaction caption, kinetic
+        # statement, electric arcs, subscribe card — planned now so the cards keep clear of them
+        style, opus_items = "clean", []
+        style_pick = (os.getenv("SHORTS_STYLE") or SHORTS_STYLE).strip().lower()
+        if style_pick != "clean" and words:
+            from . import opus_pass
+
+            if opus_pass.available():
+                style, opus_items = opus_pass.plan(
+                    words, duration, style=style_pick, gaming=bool(cam), title=title or "", hits=hits,
+                    busy=[p["start"] + 0.5 for p in fx_plan],
+                    not_before=(min(HOOK_SECONDS, duration) + 0.3) if title else 0.5, size=(OUT_W, OUT_H),
+                    game=pos["game"], caption_y=pos["caption_y"], channel=mark_text)
+        applied["style"] = style
+
         props: Dict = {}
         motion_segs, moments = [], {"keywords": [], "emojis": [], "marks": []}
         memes = pick_sfx_moments(words, duration) if SFX_ENABLED and MEME_SFX else {"funny": [], "wait": []}
@@ -1133,6 +1151,8 @@ def render_short(
                                            if all(not (p["start"] - 1.5 < k["t"] < p["end"] + 1.0) for p in fx_plan)]
                 props = mg.build_props(fps, duration, pos["game"], pos["caption_y"], moments,
                                        [a for a, _ in segments[1:]], hits, (OUT_W, OUT_H))
+                if any(i["id"] == "subscribe-like-bell" for i in opus_items):
+                    props["endCard"] = ""
                 motion_segs = mg.render_overlay(props, os.path.join(work, "motion"))
                 if motion_segs:
                     applied["motion"] = (f"{len(moments['keywords'])} keywords "
@@ -1247,13 +1267,26 @@ def render_short(
             from . import cards_pass, motion as mg
 
             if mg.available("remotion"):
-                busy = [p["start"] + 0.5 for p in fx_plan] + [k["t"] for k in moments["keywords"]]
+                from . import opus_pass
+
+                busy = ([p["start"] + 0.5 for p in fx_plan] + [k["t"] for k in moments["keywords"]]
+                        + opus_pass.busy_times(opus_items))
                 cards = cards_pass.pick_cards(words, duration, not_before=(min(HOOK_SECONDS, duration) + 0.3)
                                               if title else 0.5, busy=busy, gaming=bool(cam))
                 cards_out = os.path.join(work, "cards.mp4")
                 if cards and cards_pass.render_cards(os.path.abspath(out_path), props, cards, cards_out, work):
                     shutil.move(cards_out, os.path.abspath(out_path))
                     applied["cards"] = [f"{c['kind']}@{c['t']:.1f}s" for c in cards]
+
+        # 8. style tadka (Opus Motion Library) on top of everything
+        if opus_items:
+            from . import opus_pass
+
+            opus_out = os.path.join(work, "opus.mp4")
+            if opus_pass.render(os.path.abspath(out_path), opus_items, opus_out, os.path.join(work, "opus"),
+                                (OUT_W, OUT_H)):
+                shutil.move(opus_out, os.path.abspath(out_path))
+                applied["opus"] = [f"{i['label']}@{i['start']:.1f}s" for i in opus_items]
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return applied

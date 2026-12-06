@@ -61,3 +61,10 @@ Anton, Montserrat ExtraBold (copied from OpenShorts), Mukta ExtraBold (Google Fo
 
 ## Face detection model
 YuNet (face_detection_yunet_2023mar.onnx) from OpenCV Zoo, MIT license, downloaded separately to ~/tools/models.
+
+## Opus Motion Library (motion/src/opus) — MIT
+Six motions (comic-burst, hanazi-caption, kinetic-type-slam, word-slam-hook, electric-arcs,
+subscribe-like-bell) and the core helpers they import, copied with the library's own `mgl add` from
+https://github.com/GovinduSasanka/opus-motion-library (v1.2.0). Copyright (c) 2026 Govindu Sasanka.
+License text: motion/src/opus/LICENSE. hanazi-caption has a small change (transparent background, `y`).
+Its fonts load from Google Fonts at render time (@remotion/google-fonts, SIL OFL fonts).
