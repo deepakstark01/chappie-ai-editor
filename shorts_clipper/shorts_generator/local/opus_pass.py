@@ -169,9 +169,10 @@ def plan(words: List[Dict], duration: float, *, style: str, gaming: bool, title:
         items.append({"id": "subscribe-like-bell", "start": round(max(0.0, duration - end_card - 0.3), 2),
                       "frames": int((end_card + 0.3) * FPS), "label": "subscribe card",
                       "props": {"channelName": name, "channelTagline": "Naye shorts roz", "subscribeLabel": "Subscribe",
-                                "subscribedLabel": "Subscribed", "likeLabel": "Like karo",
+                                "subscribedLabel": "Subscribed", "likeLabel": "Like karo", "likeCount": 0,
                                 "background": "transparent", "speed": 2.6},
-                      "shiftY": int(H * 0.30)})
+                      # smaller, and centred in the space under the captions
+                      "scale": 0.8, "shiftY": int((caption_y + 75 + H) / 2 - H / 2)})
     return picked, sorted(items, key=lambda i: i["start"])
 
 

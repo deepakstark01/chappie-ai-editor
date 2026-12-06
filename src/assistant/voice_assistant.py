@@ -116,6 +116,9 @@ class Chappie:
                     section_range=args.get("section"),
                     live_minutes=_to_float(args.get("live_minutes")),
                     crop=args.get("crop"),
+                    style=args.get("style"),
+                    hook=args.get("hook"),
+                    watermark=args.get("watermark"),
                 )
                 src = self.job_manager.get_job(job_id).params.get("source", "")
                 reply = (reply or "Theek hai, shorts bana raha hoon.") + \

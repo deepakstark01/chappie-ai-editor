@@ -855,7 +855,8 @@ def write_captions(words: List[Dict], path: str, y: int, preset_name: str) -> bo
 # Channel watermark: small vertical handle, faint, hugging the right edge
 # ---------------------------------------------------------------------------
 def watermark_text() -> Optional[str]:
-    """WATERMARK_TEXT, or with "auto" the channel handle of the last YouTube video clipped."""
+    """WATERMARK_TEXT (--watermark), or with "auto" the channel handle of the last YouTube video clipped."""
+    WATERMARK_TEXT = os.getenv("WATERMARK_TEXT", "auto").strip()  # read now: --watermark sets it after import
     if WATERMARK_TEXT.lower() in ("", "off", "none", "false"):
         return None
     if WATERMARK_TEXT.lower() != "auto":
@@ -1149,6 +1150,9 @@ def render_short(
                 elif fx_plan:  # gaming: one big word at a time
                     moments["keywords"] = [k for k in moments["keywords"]
                                            if all(not (p["start"] - 1.5 < k["t"] < p["end"] + 1.0) for p in fx_plan)]
+                if opus_items:  # one big thing at a time: no keyword pop-up while a style motion plays
+                    moments["keywords"] = [k for k in moments["keywords"] if all(
+                        not (i["start"] - 1.2 < k["t"] < i["start"] + i["frames"] / 30 + 0.6) for i in opus_items)]
                 props = mg.build_props(fps, duration, pos["game"], pos["caption_y"], moments,
                                        [a for a, _ in segments[1:]], hits, (OUT_W, OUT_H))
                 if any(i["id"] == "subscribe-like-bell" for i in opus_items):

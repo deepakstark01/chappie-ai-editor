@@ -30,7 +30,7 @@ const browser = await openBrowser("chrome", {
 try {
   const out = [];
   for (const [i, it] of plan.items.entries()) {
-    const inputProps = { id: it.id, props: it.props || {}, frames: it.frames, width: plan.width, height: plan.height, shiftY: it.shiftY || 0 };
+    const inputProps = { id: it.id, props: it.props || {}, frames: it.frames, width: plan.width, height: plan.height, shiftY: it.shiftY || 0, scale: it.scale || 1 };
     const composition = await selectComposition({ serveUrl, id: "Opus", inputProps, puppeteerInstance: browser });
     const file = `${outPrefix}_${i}.mov`;
     await renderMedia({

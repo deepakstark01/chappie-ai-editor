@@ -13,6 +13,8 @@ export type OpusClipProps = {
   height: number;
   /** px to move the whole motion down (e.g. the subscribe card into the lower third) */
   shiftY?: number;
+  /** scale of the whole motion around the frame centre (before the shift) */
+  scale?: number;
 };
 
 export const opusDefault: OpusClipProps = {
@@ -23,12 +25,12 @@ export const opusDefault: OpusClipProps = {
   height: 1920,
 };
 
-export const OpusClip: React.FC<OpusClipProps> = ({ id, props, shiftY = 0 }) => {
+export const OpusClip: React.FC<OpusClipProps> = ({ id, props, shiftY = 0, scale = 1 }) => {
   const def = registry[id];
   if (!def) return null;
   const C = def.component as React.FC<Record<string, unknown>>;
   return (
-    <AbsoluteFill style={{ backgroundColor: "transparent", transform: shiftY ? `translateY(${shiftY}px)` : undefined }}>
+    <AbsoluteFill style={{ backgroundColor: "transparent", transform: shiftY || scale !== 1 ? `translateY(${shiftY}px) scale(${scale})` : undefined }}>
       <C {...def.defaultProps} {...props} />
     </AbsoluteFill>
   );
