@@ -131,12 +131,23 @@ def main() -> int:
     parser.add_argument("--watch", default=None, metavar="FOLDER", help="Watch a folder (OBS replay buffer / recordings) and make shorts from every new video")
     parser.add_argument("--watch-interval", type=float, default=3.0, help="Seconds between folder checks in --watch mode")
     parser.add_argument("--style", choices=["auto", "hype", "meme", "clean"], default=None, help="Editing style tadka: clean (default) | auto (Gemma picks per short) | hype | meme")
+    parser.add_argument("--broll", nargs="*", default=None, metavar="WHAT", help='Talking head: cut in footage of what the speaker names, found on YouTube. Give searches or YouTube links (a link may carry &t=45 = start there) to use only those, e.g. --broll "https://youtu.be/ID?t=40" "Wolverine PS5 gameplay trailer"')
+    parser.add_argument("--summary-words", action="store_true", help="Big-word effects may sum up the point in 1-2 words instead of using only spoken words")
+    parser.add_argument("--fix", default=None, metavar="PAIRS", help='Correct misheard words in the captions: "heard=meant; heard two=meant two" (same number of words on both sides)')
     parser.add_argument("--watermark", default=None, help="Channel handle for the watermark, e.g. @bishakhaplays (default: the last YouTube channel clipped)")
     parser.add_argument("--hook", default=None, help='Hook title for every short, e.g. "Today Livestream Analysis" (default: the highlight title, or one Gemma writes from the words)')
     parser.add_argument("--output-json", default=None, help="Write the full result JSON to this path")
     args = parser.parse_args()
     if args.style:
         os.environ["SHORTS_STYLE"] = args.style
+    if args.broll is not None:
+        os.environ["SHORTS_BROLL"] = "on"
+        if args.broll:
+            os.environ["BROLL_QUERY"] = "||".join(b.strip() for b in args.broll)
+    if args.summary_words:
+        os.environ["FX_TEXT"] = "summary"
+    if args.fix:
+        os.environ["CAPTION_FIX"] = args.fix
     if args.watermark:
         os.environ["WATERMARK_TEXT"] = args.watermark.strip()
     if args.hook:
