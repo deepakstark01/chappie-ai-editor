@@ -35,6 +35,39 @@ def find_youtube_url(text: str) -> Optional[str]:
     return m.group(0).rstrip(".,)>\"'") if m else None
 
 
+LOCAL_VIDEO_RE = re.compile(r'[A-Za-z]:[\\/][^"<>|?*\n]+?\.(?:mp4|mkv|mov|webm|m4v)', re.IGNORECASE)
+
+
+def find_local_video(text: str) -> Optional[str]:
+    """A video file path written in the message (quoted or not) that exists on disk."""
+    for m in LOCAL_VIDEO_RE.finditer(text or ""):
+        if os.path.isfile(m.group(0)):
+            return os.path.abspath(m.group(0))
+    return None
+
+
+def broll_sources(broll, user_text: str, video: str) -> Optional[List[str]]:
+    """What `--broll` gets: None = no b-roll, [] = Gemma searches by itself, else searches / links.
+    YouTube links in the message that are not the video itself are footage links."""
+    if isinstance(broll, str):
+        low = broll.strip().lower()
+        broll = (False if low in ("", "false", "no", "none", "off")
+                 else True if low in ("true", "yes", "auto", "on") else [broll])
+    items = [" ".join(str(x).split()) for x in broll] if isinstance(broll, (list, tuple)) else []
+    asked = bool(broll) or any(w in (user_text or "").lower() for w in ("b-roll", "broll", "b roll"))
+    if not asked:
+        return None
+    for m in YOUTUBE_URL_RE.finditer(user_text or ""):
+        link = m.group(0).rstrip(".,)>\"'")
+        if link != video and not any(link in x for x in items):
+            items.append(link)
+    out: List[str] = []
+    for x in items:  # never the video itself, nothing twice, nothing that could be read as a flag
+        if x and x != video and x not in out and not x.startswith("-"):
+            out.append(x[:300])
+    return out[:8]
+
+
 def read_clipboard() -> str:
     try:
         out = subprocess.run(
@@ -111,6 +144,10 @@ class ShortsSkill:
         """Turn what the user said into a URL or a file path. Raises ValueError with a speakable message."""
         src = (source or "").strip().strip('"')
         url_in_text = find_youtube_url(user_text)
+        # "<my file> pe b-roll lagao, footage <youtube link>": the file is the video, the link is footage
+        file_in_text = find_local_video(user_text)
+        if file_in_text and not os.path.isfile(src) and src.lower() in ("", "url", "link"):
+            return file_in_text
 
         if src.lower() in ("", "url", "link") and url_in_text:
             return url_in_text
@@ -152,6 +189,7 @@ class ShortsSkill:
         style: Optional[str] = None,
         hook: Optional[str] = None,
         watermark: Optional[str] = None,
+        broll=None,
     ) -> str:
         """Start a shorts job. Returns the job id (raises ValueError if the source is unclear)."""
         resolved = self.resolve_source(source, user_text)
@@ -181,13 +219,17 @@ class ShortsSkill:
         if watermark:
             args += ["--watermark", watermark if watermark.startswith("@") else "@" + watermark]
 
+        footage = broll_sources(broll, user_text, resolved)
+        if footage is not None:  # last: --broll takes every value after it
+            args += ["--broll"] + footage
+
         job = self.jobs.create_job(
             name="Make Shorts",
             description=f"Shorts from {resolved}",
             params={
                 "source": resolved, "num_clips": num_clips, "crop": crop,
                 "language": language, "section": section_range,
-                "style": style, "hook": hook, "watermark": watermark,
+                "style": style, "hook": hook, "watermark": watermark, "broll": footage,
             },
             priority=10,
         )
