@@ -85,6 +85,7 @@ class ShortsSkill:
             "crop": cfg.get("crop", "auto"),
             "language": cfg.get("language", "hi"),
             "live_minutes": float(cfg.get("live_minutes", 20)),
+            "style": str(cfg.get("style", "clean")).lower(),
         }
         self.open_folder = bool(cfg.get("open_folder_when_done", True))
         self.jobs = job_manager or JobManager()
@@ -148,6 +149,9 @@ class ShortsSkill:
         crop: Optional[str] = None,
         language: Optional[str] = None,
         wait: bool = False,
+        style: Optional[str] = None,
+        hook: Optional[str] = None,
+        watermark: Optional[str] = None,
     ) -> str:
         """Start a shorts job. Returns the job id (raises ValueError if the source is unclear)."""
         resolved = self.resolve_source(source, user_text)
@@ -167,6 +171,15 @@ class ShortsSkill:
         ]
         if section_range:
             args += ["--section", section_range.replace(" ", "")]
+        style = str(style or self.defaults["style"]).strip().lower()
+        if style in ("auto", "hype", "meme", "clean"):
+            args += ["--style", style]
+        hook = " ".join(str(hook or "").split())[:60]
+        if hook:
+            args += ["--hook", hook]
+        watermark = str(watermark or "").strip().split(" ")[0]
+        if watermark:
+            args += ["--watermark", watermark if watermark.startswith("@") else "@" + watermark]
 
         job = self.jobs.create_job(
             name="Make Shorts",
@@ -174,6 +187,7 @@ class ShortsSkill:
             params={
                 "source": resolved, "num_clips": num_clips, "crop": crop,
                 "language": language, "section": section_range,
+                "style": style, "hook": hook, "watermark": watermark,
             },
             priority=10,
         )

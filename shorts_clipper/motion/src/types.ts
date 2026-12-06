@@ -11,6 +11,10 @@ export type Card = {
   n?: number;
   items?: string[];
   text?: string;
+  /** One emoji for the card's icon chip. */
+  icon?: string;
+  /** Talking head: the head's box [x, y, w, h] while the card is up; the card goes where this isn't. */
+  face?: [number, number, number, number];
 };
 
 export type OverlayProps = {

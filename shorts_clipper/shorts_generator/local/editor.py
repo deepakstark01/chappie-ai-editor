@@ -52,6 +52,8 @@ from ..config import (
     WATERMARK_OPACITY,
     WATERMARK_TEXT,
     FX_EFFECTS,
+    SHORTS_BROLL,
+    SHORTS_STYLE,
     UI_CARDS,
 )
 
@@ -103,40 +105,85 @@ def _probe_size(path: str) -> Tuple[int, int, float]:
 # ---------------------------------------------------------------------------
 # Words: whisper.cpp word timestamps for the clip, optional Hinglish romanisation
 # ---------------------------------------------------------------------------
-def clip_words(source: str, start: float, end: float, language: Optional[str]) -> List[Dict]:
-    """Word-level timestamps (relative to `start`) via whisper.cpp -ml 1 on just this clip."""
+def clip_words(source: str, start: float, end: float, language: Optional[str], dense: bool = True) -> List[Dict]:
+    """Word-level timestamps (relative to `start`) via whisper.cpp -ml 1 on just this clip.
+    `dense` (talking head): transcribe in short pieces; False = the whole clip in one go (gameplay)."""
     from ..config import (WHISPER_CPP_BIN, WHISPER_CPP_MODEL, WHISPER_CPP_THREADS, WHISPER_CPP_VAD_MODEL,
                           WHISPER_LANGUAGE)
 
     if not (os.path.isfile(WHISPER_CPP_BIN) and os.path.isfile(WHISPER_CPP_MODEL)):
         return []
+    words = []
     with tempfile.TemporaryDirectory(prefix="words_") as tmp:
         wav = os.path.join(tmp, "a.wav")
         _run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{start:.3f}", "-i", source,
               "-t", f"{end - start:.3f}", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav])
-        base = os.path.join(tmp, "w")
-        cmd = [WHISPER_CPP_BIN, "-m", WHISPER_CPP_MODEL, "-f", wav,
-               "-l", language or WHISPER_LANGUAGE or "auto", "-t", str(WHISPER_CPP_THREADS),
-               "-mc", "0", "-ml", "1", "-sow", "-oj", "-of", base, "-np"]
-        if os.path.isfile(WHISPER_CPP_VAD_MODEL):
-            # Speech only: without it whisper "hears" a phrase over and over in game audio / music.
-            cmd += ["--vad", "-vm", WHISPER_CPP_VAD_MODEL, "-vsd", "300", "-vp", "200", "-vmsd", "15"]
-        _run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        with open(base + ".json", encoding="utf-8", errors="replace") as f:
-            data = json.load(f)
-    words = []
-    for item in data.get("transcription", []):
-        text = (item.get("text") or "").strip()
-        if not text or text.startswith(("[", "(")) or "\ufffd" in text:
-            continue
-        off = item.get("offsets") or {}
-        s, e = off.get("from", 0) / 1000.0, off.get("to", 0) / 1000.0
-        if e <= s:
-            e = s + 0.12
-        # whisper stretches a word over the pause after it: keep a caption word ~as long as it's said
-        e = min(e, s + 0.3 + 0.08 * len(text), s + 1.2)
-        words.append({"word": text, "start": s, "end": e})
+        # Whisper works in 30 s windows with a cap on the text per window: fast, dense speech (a scripted
+        # talking head) overflows it and seconds of words go missing. Short pieces cut at pauses never do.
+        for k, (a, b) in enumerate(_speech_chunks(wav, end - start) if dense else [(0.0, end - start)]):
+            part = wav
+            if (a, b) != (0.0, end - start):
+                part = os.path.join(tmp, f"p{k}.wav")
+                _run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{a:.3f}", "-t", f"{b - a:.3f}", "-i", wav,
+                      "-c:a", "pcm_s16le", part])
+            base = os.path.join(tmp, f"w{k}")
+            cmd = [WHISPER_CPP_BIN, "-m", WHISPER_CPP_MODEL, "-f", part,
+                   "-l", language or WHISPER_LANGUAGE or "auto", "-t", str(WHISPER_CPP_THREADS),
+                   "-mc", "0", "-ml", "1", "-sow", "-oj", "-of", base, "-np"]
+            if os.path.isfile(WHISPER_CPP_VAD_MODEL):
+                # Speech only: without it whisper "hears" a phrase over and over in game audio / music.
+                cmd += ["--vad", "-vm", WHISPER_CPP_VAD_MODEL, "-vsd", "300", "-vp", "200", "-vmsd", "15"]
+            if words:  # the words just before: keeps names and the Hindi/English mix consistent across pieces
+                cmd += ["--prompt", " ".join(w["word"] for w in words[-14:])]
+            _run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                with open(base + ".json", encoding="utf-8", errors="replace") as f:
+                    data = json.load(f)
+            except (OSError, ValueError):
+                continue
+            for item in data.get("transcription", []):
+                text = (item.get("text") or "").strip()
+                if not text or text.startswith(("[", "(")) or "\ufffd" in text:
+                    continue
+                off = item.get("offsets") or {}
+                s, e = off.get("from", 0) / 1000.0 + a, off.get("to", 0) / 1000.0 + a
+                if e <= s:
+                    e = s + 0.12
+                # whisper stretches a word over the pause after it: keep a caption word ~as long as it's said
+                e = min(e, s + 0.3 + 0.08 * len(text), s + 1.2)
+                words.append({"word": text, "start": s, "end": e})
     return drop_word_loops(words)
+
+
+def _speech_chunks(wav: str, duration: float, target: float = 13.0, search: float = 3.0) -> List[Tuple[float, float]]:
+    """Cut points for transcription: about every `target` seconds, at the quietest moment within
+    +-`search` seconds (a pause between phrases). One chunk when the clip is short."""
+    if duration <= target + search + 4.0:
+        return [(0.0, duration)]
+    try:
+        import wave
+
+        with wave.open(wav, "rb") as f:
+            rate = f.getframerate()
+            pcm = np.frombuffer(f.readframes(f.getnframes()), dtype=np.int16).astype(np.float32)
+    except Exception:
+        return [(0.0, duration)]
+    win = int(rate * 0.1)
+    n = len(pcm) // win
+    if n < 10:
+        return [(0.0, duration)]
+    rms = np.sqrt((pcm[: n * win].reshape(n, win) ** 2).mean(axis=1))
+    rms = np.convolve(rms, np.ones(3) / 3, mode="same")  # a pause, not one quiet sample
+    cuts, t = [0.0], target
+    while t < duration - 5.0:
+        lo, hi = int(max(cuts[-1] + 4.0, t - search) * 10), int(min(duration - 3.0, t + search) * 10)
+        if hi <= lo:
+            break
+        cut = (lo + int(np.argmin(rms[lo:hi]))) / 10.0 + 0.05
+        cuts.append(cut)
+        t = cut + target
+    cuts.append(duration)
+    return list(zip(cuts[:-1], cuts[1:]))
 
 
 def drop_word_loops(words: List[Dict], max_repeats: int = 2) -> List[Dict]:
@@ -163,13 +210,19 @@ def drop_word_loops(words: List[Dict], max_repeats: int = 2) -> List[Dict]:
     return [w for w, k in zip(words, keep) if k]
 
 
-def romanize_words(words: List[Dict]) -> List[Dict]:
+def romanize_words(words: List[Dict], names: bool = True) -> List[Dict]:
     """Devanagari → casual Hinglish Roman, word for word (Gemma via Ollama). Keeps timing."""
     if not words or not any(DEVANAGARI_RE.search(w["word"]) for w in words):
         return words
     from .llm import call_local_llm
 
     out = [dict(w) for w in words]
+    # names whisper already wrote in Latin somewhere in the clip: a misheard one elsewhere is one of these
+    latin = []
+    for w in (words if names else []):
+        t = str(w["word"]).strip(".,!?\"'")
+        if len(t) >= 2 and t.isascii() and t[0].isalpha() and t not in latin:
+            latin.append(t)
     for i in range(0, len(words), 60):
         chunk = [w["word"] for w in words[i:i + 60]]
         prompt = (
@@ -177,6 +230,10 @@ def romanize_words(words: List[Dict]) -> List[Dict]:
             "YouTubers write it (e.g. मुझे→mujhe, पता→pata, नहीं→nahi, भाई→bhai, यार→yaar). "
             "English words written in Devanagari go back to their normal English spelling "
             "(बट→but, गेम→game). Words already in Latin script stay as they are. "
+            + (f"These names / English words are already written in Latin elsewhere in the same clip: "
+               f"{', '.join(latin[:40])}. A Devanagari word that is one of them spoken again or misheard "
+               "(कोली when Kohli is in the list; आरन मैं when Iron Man is) is written as that name, still one "
+               "output word per input word. " if latin else "") +
             "Return JSON {\"words\": [...]} with EXACTLY the same number of items, in the same order.\n"
             f"Input ({len(chunk)} words): {json.dumps(chunk, ensure_ascii=False)}"
         )
@@ -477,7 +534,8 @@ def apply_jump_cuts(source: str, start: float, end: float, words: List[Dict], ou
 # Sound design: synthesized whoosh / boom / pop (or your own in assets/sfx) + music bed
 # ---------------------------------------------------------------------------
 SR = 48000
-SFX_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "assets", "sfx"))
+SFX_DIR = os.path.abspath(os.path.expanduser(os.getenv("SFX_DIR", "").strip()) or os.path.join(
+    os.path.dirname(__file__), "..", "..", "assets", "sfx"))  # SFX_DIR: your own sound pack
 
 
 def _load_audio(path: str) -> Optional[np.ndarray]:
@@ -782,7 +840,10 @@ def _blocks(words: List[Dict], max_chars: int, max_dur: float, fits) -> List[Lis
     return blocks
 
 
-def write_captions(words: List[Dict], path: str, y: int, preset_name: str) -> bool:
+def write_captions(words: List[Dict], path: str, y: int, preset_name: str,
+                   lift: Optional[List[Tuple[float, float]]] = None, lift_px: int = 230) -> bool:
+    """`lift`: time ranges when something sits where the captions are (a glass card under the chin):
+    the caption lines that show then are drawn `lift_px` higher."""
     if not words:
         return False
     p = dict(CAPTION_PRESETS.get(preset_name, CAPTION_PRESETS["default"]))
@@ -844,7 +905,8 @@ def write_captions(words: List[Dict], path: str, y: int, preset_name: str) -> bo
                     parts.append(f"{{\\alpha&HFF&}}{t}{{\\r}}")
                 else:
                     parts.append(t)
-            events.append(f"Dialogue: 0,{_ass_time(s)},{_ass_time(e)},Default,,0,0,0,,{' '.join(parts)}")
+            up = margin_v + lift_px if any(s < b and a < e for a, b in (lift or [])) else 0
+            events.append(f"Dialogue: 0,{_ass_time(s)},{_ass_time(e)},Default,,0,0,{up},,{' '.join(parts)}")
     with open(path, "w", encoding="utf-8-sig") as f:
         f.write(header + "\n".join(events) + "\n")
     return bool(events)
@@ -854,7 +916,8 @@ def write_captions(words: List[Dict], path: str, y: int, preset_name: str) -> bo
 # Channel watermark: small vertical handle, faint, hugging the right edge
 # ---------------------------------------------------------------------------
 def watermark_text() -> Optional[str]:
-    """WATERMARK_TEXT, or with "auto" the channel handle of the last YouTube video clipped."""
+    """WATERMARK_TEXT (--watermark), or with "auto" the channel handle of the last YouTube video clipped."""
+    WATERMARK_TEXT = os.getenv("WATERMARK_TEXT", "auto").strip()  # read now: --watermark sets it after import
     if WATERMARK_TEXT.lower() in ("", "off", "none", "false"):
         return None
     if WATERMARK_TEXT.lower() != "auto":
@@ -1047,10 +1110,14 @@ def render_short(
     try:
         # 1. words → captions
         if words is None:
-            words = clip_words(source, start, end, language)
+            # talking head (vertical source) only: gameplay keeps the transcription it always had
+            words = clip_words(source, start, end, language, dense=src_h > src_w)
         script = (caption_script or CAPTION_SCRIPT or "roman").lower()
         if words and script == "roman":
-            words = romanize_words(words)
+            words = romanize_words(words, names=src_h > src_w)
+        words = fix_words(words, os.getenv("CAPTION_FIX", ""))
+        if os.getenv("HOOK_TEXT", "").strip():  # --hook: the user's own hook wins
+            title = os.environ["HOOK_TEXT"].strip()
         if not title and words:
             title = auto_hook_title(words)
             if title:
@@ -1107,15 +1174,50 @@ def render_short(
 
         # 4b. motion graphics (Remotion): keyword pop-ups, emoji bursts, cut streaks, shockwave, end card
         # 4a. effects pass plan (talking head: one big face; gaming keeps the built-in layer)
+        # (captions are rewritten below when an effect needs their place)
+        # b-roll (talking head): footage of what the speaker names, cut in over the voice
+        broll_items: List[Dict] = []
+        if (os.getenv("SHORTS_BROLL") or SHORTS_BROLL).strip().lower() == "on" and vertical and words:
+            from . import broll
+
+            picked = broll.plan(words, duration, (min(HOOK_SECONDS, duration) + 0.3) if title else 1.5,
+                                only=os.getenv("BROLL_QUERY", "").split("||"))
+            for k, it in enumerate(broll.fetch(picked)):
+                if broll.prepare(it, os.path.join(work, f"broll_{k}.mp4"), (OUT_W, OUT_H), fps):
+                    broll_items.append(dict(it, file=f"broll_{k}.mp4"))
+            if broll_items:
+                applied["broll"] = [f"{b['label'] or b['query']}@{b['t']:.1f}s" for b in broll_items]
+
         fx_plan: List[Dict] = []
         if FX_EFFECTS in ("on", "auto"):  # talking head and the facecam of gaming shorts
             from . import fx_pass
 
             if fx_pass.available():
                 fx_plan = fx_pass.pick_fx(words, duration,
-                                          not_before=(min(HOOK_SECONDS, duration) + 0.3) if title else 0.5)
+                                          not_before=(min(HOOK_SECONDS, duration) + 0.3) if title else 0.5,
+                                          blocked=[(b["t"] - 0.4, b["t"] + b["d"] + 0.4) for b in broll_items],
+                                          front=bool(broll_items),
+                                          headroom=not (vertical and not cam) or _headroom(clip_src, clip_start, duration))
+                if has_caps and fx_pass.lift_windows(fx_plan):  # a glass card under the chin: captions go up
+                    write_captions(words, os.path.join(work, "subs.ass"), pos["caption_y"],
+                                   caption_preset or CAPTION_PRESET, lift=fx_pass.lift_windows(fx_plan))
             else:
                 print("[fx] effects tool not set up (FX_DIR); skipping", flush=True)
+
+        # 4a'. editing style (Opus Motion Library): hook slam, comic bursts, reaction caption, kinetic
+        # statement, electric arcs, subscribe card — planned now so the cards keep clear of them
+        style, opus_items = "clean", []
+        style_pick = (os.getenv("SHORTS_STYLE") or SHORTS_STYLE).strip().lower()
+        if style_pick != "clean" and words:
+            from . import opus_pass
+
+            if opus_pass.available():
+                style, opus_items = opus_pass.plan(
+                    words, duration, style=style_pick, gaming=bool(cam), title=title or "", hits=hits,
+                    busy=[p["start"] + 0.5 for p in fx_plan],
+                    not_before=(min(HOOK_SECONDS, duration) + 0.3) if title else 0.5, size=(OUT_W, OUT_H),
+                    game=pos["game"], caption_y=pos["caption_y"], channel=mark_text)
+        applied["style"] = style
 
         props: Dict = {}
         motion_segs, moments = [], {"keywords": [], "emojis": [], "marks": []}
@@ -1131,6 +1233,9 @@ def render_short(
                 elif fx_plan:  # gaming: one big word at a time
                     moments["keywords"] = [k for k in moments["keywords"]
                                            if all(not (p["start"] - 1.5 < k["t"] < p["end"] + 1.0) for p in fx_plan)]
+                if opus_items:  # one big thing at a time: no keyword pop-up while a style motion plays
+                    moments["keywords"] = [k for k in moments["keywords"] if all(
+                        not (i["start"] - 1.2 < k["t"] < i["start"] + i["frames"] / 30 + 0.6) for i in opus_items)]
                 props = mg.build_props(fps, duration, pos["game"], pos["caption_y"], moments,
                                        [a for a, _ in segments[1:]], hits, (OUT_W, OUT_H))
                 motion_segs = mg.render_overlay(props, os.path.join(work, "motion"))
@@ -1147,7 +1252,7 @@ def render_short(
         sfx_path = None
         if SFX_ENABLED:
             whooshes = []  # punch-ins first, then cuts; spaced out so it doesn't whoosh every second
-            for t in list(beats) + [a for a, _ in tight_segs]:
+            for t in [b["t"] for b in broll_items] + list(beats) + [a for a, _ in tight_segs]:
                 if len(whooshes) < WHOOSH_MAX and all(abs(t - w) >= WHOOSH_GAP for w in whooshes):
                     whooshes.append(t)
             whooshes.sort()
@@ -1183,6 +1288,11 @@ def render_short(
             inputs += ["-i", seg["file"]]
             motion_inputs.append((idx, seg["start"]))
             idx += 1
+        broll_inputs = []  # (input index, item)
+        for b in broll_items:
+            inputs += ["-i", b["file"]]
+            broll_inputs.append((idx, b))
+            idx += 1
         inputs += ["-f", "lavfi", "-i", f"color=c=0xFFE500:s={OUT_W}x12:r={fps}:d={duration:.3f}"]
         bar_idx, idx = idx, idx + 1
         if track:
@@ -1194,6 +1304,11 @@ def render_short(
 
         chain = graph
         last = "base"
+        for k, (bi, b) in enumerate(broll_inputs):  # under the captions, hook and graphics
+            chain += (f";[{bi}:v]setpts=PTS-STARTPTS+{b['t']:.3f}/TB[brs{k}]"
+                      f";[{last}][brs{k}]overlay=0:0:eof_action=pass"
+                      f":enable='between(t,{b['t']:.3f},{b['t'] + b['d']:.3f})'[br{k}]")
+            last = f"br{k}"
         if has_caps:
             chain += f";[{last}]ass=subs.ass:fontsdir=fonts[cap]"
             last = "cap"
@@ -1247,16 +1362,69 @@ def render_short(
             from . import cards_pass, motion as mg
 
             if mg.available("remotion"):
-                busy = [p["start"] + 0.5 for p in fx_plan] + [k["t"] for k in moments["keywords"]]
+                from . import opus_pass
+
+                busy = ([p["start"] + 0.5 for p in fx_plan] + [k["t"] for k in moments["keywords"]]
+                        + opus_pass.busy_times(opus_items))
                 cards = cards_pass.pick_cards(words, duration, not_before=(min(HOOK_SECONDS, duration) + 0.3)
                                               if title else 0.5, busy=busy, gaming=bool(cam))
                 cards_out = os.path.join(work, "cards.mp4")
                 if cards and cards_pass.render_cards(os.path.abspath(out_path), props, cards, cards_out, work):
                     shutil.move(cards_out, os.path.abspath(out_path))
                     applied["cards"] = [f"{c['kind']}@{c['t']:.1f}s" for c in cards]
+
+        # 8. style tadka (Opus Motion Library) on top of everything
+        if opus_items:
+            from . import opus_pass
+
+            opus_out = os.path.join(work, "opus.mp4")
+            if opus_pass.render(os.path.abspath(out_path), opus_items, opus_out, os.path.join(work, "opus"),
+                                (OUT_W, OUT_H)):
+                shutil.move(opus_out, os.path.abspath(out_path))
+                applied["opus"] = [f"{i['label']}@{i['start']:.1f}s" for i in opus_items]
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return applied
+
+
+def fix_words(words: List[Dict], fixes: str) -> List[Dict]:
+    """--fix "heard=meant; heard two=meant two": put right what whisper misheard (names, English words).
+    Both sides must have the same number of words; matching ignores case and punctuation."""
+    def key(s: str) -> str:
+        return "".join(ch for ch in s.lower() if ch.isalnum())
+
+    for pair in fixes.split(";"):
+        heard, sep, meant = pair.partition("=")
+        h, m = heard.split(), meant.split()
+        if not sep or not h or len(h) != len(m):
+            continue
+        hk = [key(x) for x in h]
+        for i in range(len(words) - len(h) + 1):
+            if [key(str(w["word"])) for w in words[i:i + len(h)]] == hk:
+                for j, new in enumerate(m):
+                    tail = str(words[i + j]["word"])[len(str(words[i + j]["word"]).rstrip(".,!?")):]
+                    words[i + j] = dict(words[i + j], word=new + tail)
+    return words
+
+
+def _headroom(source: str, start: float, duration: float) -> bool:
+    """Talking head: is there free space above the speaker's head for a word (at least ~12% of the height)?
+    True when the face can't be found."""
+    from . import cards_pass
+
+    probes = [{"t": start + duration * k, "d": 0.6} for k in (0.15, 0.4, 0.65, 0.9)]
+    try:
+        cards_pass.face_boxes(source, probes)
+        _, h, _ = _probe_size(source)
+    except Exception:
+        return True
+    tops = [p["face"][1] / float(h) for p in probes if p.get("face")]  # face box is already padded upwards
+    if not tops:
+        return True
+    ok = sorted(tops)[len(tops) // 2] >= 0.12
+    print(f"[fx] head top at {sorted(tops)[len(tops) // 2] * 100:.0f}% of the frame: "
+          f"{'room' if ok else 'no room'} for words behind the head", flush=True)
+    return ok
 
 
 HOOK_SLAM = 0.30  # title starts 30% bigger

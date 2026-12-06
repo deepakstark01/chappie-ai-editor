@@ -117,6 +117,12 @@ MOTION_ENGINE = os.getenv("MOTION_ENGINE", "pil").strip().lower()
 FX_EFFECTS = os.getenv("FX_EFFECTS", "auto").strip().lower()
 # HTML/CSS UI cards (info / list / sticker / tag / comment bar) via Remotion: on / off
 UI_CARDS = os.getenv("UI_CARDS", "on").strip().lower()
+# Editing style (Opus Motion Library tadka): clean (default, off until tested) | auto (Gemma picks) | hype | meme
+SHORTS_STYLE = os.getenv("SHORTS_STYLE", "clean").strip().lower()
+# B-roll on talking-head shorts: footage of what the speaker names (found on YouTube), cut in over the voice: on / off
+SHORTS_BROLL = os.getenv("SHORTS_BROLL", "off").strip().lower()
+# Text of the big-word effects: said = only words actually spoken | summary = Gemma may sum the point up in 1-2 words
+FX_TEXT = os.getenv("FX_TEXT", "said").strip().lower()
 FX_DIR = os.path.abspath(os.path.expanduser(
     os.getenv("FX_DIR", os.path.join("~", "tools", "claude-video-effects")).strip()))
 FX_PYTHON = os.getenv("FX_PYTHON", "").strip() or next(

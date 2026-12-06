@@ -201,6 +201,10 @@ def emoji_pop(c: Image.Image, f: int, e: Dict, y: float, seed: int) -> None:
     total = round(TIMING["emojiBurst"] * fps)
     if f < 0 or f > total:
         return
+    # talking head (full frame): rise up the left / right edge so the burst never covers the face
+    full = P["gameHeight"] > P["height"] * 0.9
+    x0 = width / 2 if not full else (width * 0.13 if seed % 2 == 0 else width * 0.87)
+    spread = 0.75 if not full else 0.16
     fade = interp(f, total - 0.35 * fps, total, 1, 0)
     big = spring(f / fps, damping=7, stiffness=240, mass=0.5)
     big_rot = math.sin(f / fps * 14) * 12 * interp(f, 0, 0.8 * fps, 1, 0.15)
@@ -212,14 +216,14 @@ def emoji_pop(c: Image.Image, f: int, e: Dict, y: float, seed: int) -> None:
         if g < 0:
             continue
         p = interp(g, 0, total - delay, 0, 1)
-        dx = (r(1) - 0.5) * width * 0.75
+        dx = (r(1) - 0.5) * width * spread
         rise = 260 + r(2) * 380
         s = spring(g / fps, damping=12, stiffness=200) * (0.55 + r(3) * 0.5)
-        cx = width / 2 + dx * math.sqrt(p)
+        cx = x0 + dx * math.sqrt(p)
         cy = y - 60 - rise * (1 - (1 - p) * (1 - p)) + small.height / 2
         paste_center(c, small, cx, cy, scale=s, angle=(r(4) - 0.5) * 70 * p, alpha=fade)
-    bs = emoji_sprite(e["emoji"], 170, shadow=True)
-    paste_center(c, bs, width / 2, y - 250 + 105, scale=big, angle=big_rot, alpha=fade)
+    bs = emoji_sprite(e["emoji"], 170 if not full else 140, shadow=True)
+    paste_center(c, bs, x0, y - 250 + 105, scale=big, angle=big_rot, alpha=fade)
 
 
 # "?" = confused / asking (yellow, white, cyan); "!" = surprise (red, yellow, white)

@@ -99,8 +99,12 @@ const KeywordPop: React.FC<{ k: Keyword; y: number; index: number }> = ({ k, y, 
 // ---------------------------------------------------------------------------
 const BURST_LEN = timing.emojiBurst;
 
-const EmojiPop: React.FC<{ e: EmojiBurst; y: number; seed: number }> = ({ e, y, seed }) => {
+/** side = 0: centred over the captions (gaming); -1 / 1: up the left / right edge (talking head,
+ *  so the burst never covers the face). */
+const EmojiPop: React.FC<{ e: EmojiBurst; y: number; seed: number; side?: number }> = ({ e, y, seed, side = 0 }) => {
   const { fps, width } = useVideoConfig();
+  const cx = side === 0 ? width / 2 : side < 0 ? width * 0.13 : width * 0.87;
+  const spread = side === 0 ? 0.75 : 0.16;
   const f = useSince(e.t);
   const total = Math.round(BURST_LEN * fps);
   if (f < 0 || f > total) return null;
@@ -114,7 +118,7 @@ const EmojiPop: React.FC<{ e: EmojiBurst; y: number; seed: number }> = ({ e, y, 
     const g = f - delay;
     if (g < 0) return null;
     const p = interpolate(g, [0, total - delay], [0, 1], clamp);
-    const dx = (r(1) - 0.5) * width * 0.75;
+    const dx = (r(1) - 0.5) * width * spread;
     const rise = 260 + r(2) * 380;
     const s = spring({ frame: g, fps, config: { damping: 12, stiffness: 200 } }) * (0.55 + r(3) * 0.5);
     return (
@@ -122,7 +126,7 @@ const EmojiPop: React.FC<{ e: EmojiBurst; y: number; seed: number }> = ({ e, y, 
         key={i}
         style={{
           position: "absolute",
-          left: width / 2 + dx * Math.sqrt(p) - 45,
+          left: cx + dx * Math.sqrt(p) - 45,
           top: y - 60 - rise * (1 - (1 - p) * (1 - p)),
           fontSize: 90,
           fontFamily: EMOJI_FONT,
@@ -141,11 +145,11 @@ const EmojiPop: React.FC<{ e: EmojiBurst; y: number; seed: number }> = ({ e, y, 
       <div
         style={{
           position: "absolute",
-          left: 0,
-          right: 0,
+          left: cx - 120,
+          width: 240,
           top: y - 250,
           textAlign: "center",
-          fontSize: 170,
+          fontSize: side === 0 ? 170 : 140,
           fontFamily: EMOJI_FONT,
           transform: `scale(${big}) rotate(${bigRot}deg)`,
           opacity: fade,
@@ -279,7 +283,8 @@ export const Overlay: React.FC<OverlayProps> = (p) => {
         <KeywordPop key={`k${i}`} k={k} y={keyY} index={i} />
       ))}
       {p.emojis.map((e, i) => (
-        <EmojiPop key={`e${i}`} e={e} y={p.captionY} seed={i} />
+        <EmojiPop key={`e${i}`} e={e} y={p.captionY} seed={i}
+          side={p.gameHeight > p.height * 0.9 ? (i % 2 ? 1 : -1) : 0} />
       ))}
       <CardsLayer cards={p.cards || []} marks={p.marks || []} L={p} />
       {p.look === "venom" ? (

@@ -1,19 +1,21 @@
-// Venom-style UI layer: clean dark cards, lime accents, numbered badges, a comment bar, a tilted
-// sticker, a spec tag, ? / ! bursts and a YouTube-style subscribe end card. Pure HTML/CSS: Chrome
-// draws the shadows, gradients and rounded shapes (on the GPU with --gl=angle).
+// UI cards layer: info card, list card, comment bar, tilted sticker, fact tag, ? / ! bursts and a
+// YouTube-style subscribe end card. Pure HTML/CSS: Chrome draws the gradients, glows and rounded shapes
+// (on the GPU with --gl=angle).
+//
+// Motion + style come from anim.tsx (Framer-Motion-style): every card gets its own entrance / exit /
+// letter effect / colour palette, an animated gradient border and a landing burst, so no two cards in a
+// short look or move alike. On a talking head each card is placed in the free space around the face.
 import React from "react";
 import { interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import { Card, Mark } from "./types";
+import { AnimText, CountUp, Frame, IconChip, Look, Motion, pickLooks, useCard, useDelayedSpring } from "./anim";
 
-const LIME = "#C6FF3D";
-const GREEN = "#2BD96B";
-const INK = "rgba(13,15,19,0.90)";
 const UI = '"Inter", "Segoe UI", sans-serif';
 const BOLD = '"Montserrat", "Segoe UI", sans-serif';
 const EMOJI = '"Segoe UI Emoji", "Apple Color Emoji", sans-serif';
 const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
 
-/** 0→1 entrance spring, 1→0 exit over the last 0.25 s; null when off screen. */
+/** 0→1 entrance spring, 1→0 exit over the last 0.25 s; null when off screen (marks, end card). */
 const useLife = (t: number, d: number) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
@@ -27,120 +29,222 @@ const useLife = (t: number, d: number) => {
 
 export type Layout = { width: number; height: number; gameTop: number; gameHeight: number; captionY: number };
 const full = (L: Layout) => L.gameHeight > L.height * 0.9; // talking head / vertical source: one frame
-const cardTop = (L: Layout) => (full(L) ? L.captionY - 430 : L.gameTop + 120); // below the game's health bar
 
-const Badge: React.FC<{ n: number; size?: number }> = ({ n, size = 62 }) => (
-  <div style={{ width: size, height: size, borderRadius: size, background: GREEN, color: "#06130A",
-    display: "flex", alignItems: "center", justifyContent: "center", fontFamily: BOLD, fontWeight: 800,
-    fontSize: size * 0.52, boxShadow: `0 0 0 6px rgba(43,217,107,0.22)`, flex: "none" }}>{n}</div>
-);
+// ---------------------------------------------------------------------------------------------------
+// Placement. Gaming: the gameplay band below the facecam. Talking head: the free zone around the head
+// (above it, between chin and captions, or below the captions), scaled down if the zone is short.
+// ---------------------------------------------------------------------------------------------------
+type Zone = "top" | "mid" | "bottom";
+type Spot = { top: number; scale: number; zone: Zone };
 
-const InfoCard: React.FC<{ c: Card; L: Layout }> = ({ c, L }) => {
-  const life = useLife(c.t, c.d);
-  if (!life) return null;
-  const { k, inn } = life;
+const DEFAULT_ICON: Record<Card["kind"], string> = { info: "📌", list: "🤔", comment: "💬", sticker: "🔥", tag: "⚡" };
+const PREFER: Record<Card["kind"], Zone[]> = {
+  info: ["bottom", "mid", "top"], list: ["bottom", "mid", "top"], comment: ["bottom", "mid", "top"],
+  sticker: ["top", "mid", "bottom"], tag: ["mid", "bottom", "top"],
+};
+/** Card height at scale 1 (px). */
+const need = (c: Card) =>
+  c.kind === "info" ? (c.sub ? 196 : 160) :
+  c.kind === "list" ? 168 + 96 * Math.min(4, (c.items || []).length) :
+  c.kind === "sticker" ? 150 : c.kind === "tag" ? 124 : 132;
+
+const place = (c: Card, L: Layout): Spot | null => {
+  if (!full(L)) return null;
+  const capTop = L.captionY - 175; // karaoke captions band
+  const capBot = L.captionY + 75;
+  const safeBottom = L.height - 250; // Shorts / Reels title + buttons
+  const [, fy, , fh] = c.face || [0, 0, 0, 0];
+  const zones: Record<Zone, [number, number]> = c.face
+    ? { top: [150, fy - 24], mid: [fy + fh + 24, capTop - 12], bottom: [capBot + 12, safeBottom] }
+    : { top: [150, 150], mid: [0, 0], bottom: [capBot + 12, safeBottom] };
+  const h = need(c);
+  for (const z of PREFER[c.kind]) {
+    const [a, b] = zones[z];
+    if (b - a >= h) return { top: a + (b - a - h) / 2, scale: 1, zone: z };
+  }
+  let best: Zone = "bottom";
+  for (const z of ["top", "mid", "bottom"] as Zone[]) {
+    if (zones[z][1] - zones[z][0] > zones[best][1] - zones[best][0]) best = z;
+  }
+  const [a, b] = zones[best];
+  return { top: a, scale: Math.max(0.62, Math.min(1, (b - a) / h)), zone: best };
+};
+
+/** Positions a card: talking head = centred in its free zone; gaming = the given fallback style. */
+const Slot: React.FC<{ c: Card; L: Layout; fallback: React.CSSProperties; align?: "center" | "left" | "right";
+  tilt?: number; children: React.ReactNode }> = ({ c, L, fallback, align = "center", tilt = 0, children }) => {
+  const s = place(c, L);
+  if (!s) return <div style={{ position: "absolute", ...fallback, transform: tilt ? `rotate(${tilt}deg)` : undefined }}>{children}</div>;
+  const justify = c.kind === "sticker" && s.zone === "top" ? "flex-end" : align === "left" ? "flex-start" : align === "right" ? "flex-end" : "center";
   return (
-    <div style={{ position: "absolute", left: 44, top: cardTop(L), opacity: k,
-      transform: `translateX(${(1 - inn) * -120}px) scale(${0.92 + 0.08 * inn})`, transformOrigin: "left center" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 22, padding: "22px 34px 22px 22px", borderRadius: 30,
-        background: INK, border: "2px solid rgba(255,255,255,0.10)", boxShadow: "0 24px 60px rgba(0,0,0,0.55)" }}>
-        {c.n ? <Badge n={c.n} /> : <div style={{ width: 14, height: 62, borderRadius: 7, background: LIME }} />}
+    <div style={{ position: "absolute", left: 56, right: 56, top: s.top, display: "flex", justifyContent: justify }}>
+      <div style={{ transform: `scale(${s.scale})${tilt ? ` rotate(${tilt}deg)` : ""}`, transformOrigin: "top center" }}>{children}</div>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------------------------------
+// Cards
+// ---------------------------------------------------------------------------------------------------
+const InfoBody: React.FC<{ c: Card }> = ({ c }) => {
+  const { look } = useCard();
+  const pal = look.pal;
+  return (
+    <Frame pad="24px 40px 24px 24px">
+      <div style={{ display: "flex", alignItems: "center", gap: 26, maxWidth: 860 }}>
+        <IconChip icon={c.icon || DEFAULT_ICON.info} />
         <div>
-          <div style={{ fontFamily: BOLD, fontWeight: 800, fontSize: 50, color: "#fff", letterSpacing: 0.5,
-            lineHeight: 1.05 }}>{c.title}</div>
-          {c.sub ? <div style={{ fontFamily: UI, fontWeight: 600, fontSize: 30, color: "rgba(255,255,255,0.62)",
-            marginTop: 6 }}>{c.sub}</div> : null}
+          <div style={{ fontFamily: BOLD, fontWeight: 800, fontSize: 64, color: pal.text, letterSpacing: 0.5, lineHeight: 1.02,
+            textShadow: pal.dark ? "0 3px 12px rgba(0,0,0,0.35)" : "none" }}>
+            <AnimText text={c.title || ""} delay={0.1} />
+          </div>
+          {c.sub ? <div style={{ fontFamily: UI, fontWeight: 600, fontSize: 36, color: pal.sub, marginTop: 8 }}>
+            <AnimText text={c.sub} delay={0.36} fx="blur" stagger={0.016} />
+          </div> : null}
         </div>
       </div>
-    </div>
+    </Frame>
   );
 };
 
-const ListCard: React.FC<{ c: Card; L: Layout }> = ({ c, L }) => {
-  const life = useLife(c.t, c.d);
-  if (!life) return null;
-  const { k, inn, f, fps } = life;
-  const items = (c.items || []).slice(0, 4);
+const InfoCard: React.FC<{ c: Card; L: Layout; look: Look }> = ({ c, L, look }) => (
+  <Slot c={c} L={L} align="left" fallback={{ left: 44, top: L.gameTop + 120 }}>
+    <Motion t={c.t} d={c.d} look={look} radius={34}><InfoBody c={c} /></Motion>
+  </Slot>
+);
+
+const ListItem: React.FC<{ text: string; i: number }> = ({ text, i }) => {
+  const { look } = useCard();
+  const pal = look.pal;
+  const delay = 0.32 + i * 0.26;
+  const s = useDelayedSpring(delay, "snappy");
+  const n = useDelayedSpring(delay + 0.04, "bouncy");
   return (
-    <div style={{ position: "absolute", right: 44, top: cardTop(L), opacity: k, width: 560,
-      transform: `translateX(${(1 - inn) * 140}px)` }}>
-      <div style={{ padding: "26px 30px", borderRadius: 30, background: INK, border: "2px solid rgba(255,255,255,0.10)",
-        boxShadow: "0 24px 60px rgba(0,0,0,0.55)" }}>
-        <div style={{ fontFamily: BOLD, fontWeight: 800, fontSize: 40, color: LIME, marginBottom: 14 }}>{c.title}</div>
-        {items.map((it, i) => {
-          const s = spring({ frame: f - Math.round((0.35 + i * 0.32) * fps), fps, config: { damping: 13, stiffness: 220 } });
-          return (
-            <div key={i} style={{ display: "flex", alignItems: "center", gap: 18, margin: "12px 0", opacity: s,
-              transform: `translateY(${(1 - s) * 24}px)` }}>
-              <Badge n={i + 1} size={46} />
-              <div style={{ fontFamily: UI, fontWeight: 700, fontSize: 36, color: "#fff" }}>{it}</div>
-            </div>
-          );
-        })}
+    <div style={{ display: "flex", alignItems: "center", gap: 20, marginTop: 14, padding: "12px 18px", borderRadius: 20,
+      background: pal.row, opacity: Math.min(1, Math.max(0, s * 1.5)), transform: `translateX(${(1 - s) * 70}px)` }}>
+      <div style={{ width: 56, height: 56, borderRadius: 56, flex: "none", display: "flex", alignItems: "center",
+        justifyContent: "center", background: `linear-gradient(135deg, ${pal.edgeA}, ${pal.edgeB})`, color: pal.dark ? "#0B0D10" : "#fff",
+        fontFamily: BOLD, fontWeight: 800, fontSize: 30, boxShadow: `0 6px 18px ${pal.glow}`,
+        transform: `scale(${Math.max(0, n)}) rotate(${(1 - n) * -140}deg)` }}>{i + 1}</div>
+      <div style={{ fontFamily: UI, fontWeight: 700, fontSize: 42, color: pal.text }}>
+        <AnimText text={text} delay={delay + 0.05} stagger={0.018} />
       </div>
     </div>
   );
 };
 
-const CommentBar: React.FC<{ c: Card; L: Layout }> = ({ c, L }) => {
-  const life = useLife(c.t, c.d);
-  if (!life) return null;
-  const { k, inn, f, fps } = life;
-  const word = (c.text || "").toUpperCase();
-  const typed = word.slice(0, Math.max(0, Math.floor((f / fps - 0.3) * 14)));
-  const posted = f / fps > 0.3 + word.length / 14 + 0.25;
-  const pulse = posted ? 1 + 0.06 * Math.sin(f / fps * 14) * Math.exp(-(f / fps - 0.9)) : 1;
+const ListBody: React.FC<{ c: Card }> = ({ c }) => {
+  const { look } = useCard();
+  const pal = look.pal;
   return (
-    <div style={{ position: "absolute", left: 60, right: 60, top: full(L) ? Math.min(L.captionY + 150, L.height - 470) : L.captionY + 110,
-      opacity: k, transform: `translateY(${(1 - inn) * 80}px)`, display: "flex", justifyContent: "center" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 20, padding: "18px 20px 18px 30px", borderRadius: 999,
-        background: "#fff", boxShadow: "0 20px 50px rgba(0,0,0,0.45)", minWidth: 640 }}>
-        <span style={{ fontFamily: EMOJI, fontSize: 44 }}>💬</span>
-        <span style={{ fontFamily: UI, fontWeight: 600, fontSize: 36, color: "#8A8F98" }}>Comment</span>
-        <span style={{ fontFamily: BOLD, fontWeight: 800, fontSize: 42, color: "#0B0D10", flex: 1 }}>
-          {typed}<span style={{ opacity: posted ? 0 : (Math.floor(f / 8) % 2) }}>|</span>
+    <Frame pad="26px 28px 30px">
+      <div style={{ width: 600 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
+          <IconChip icon={c.icon || DEFAULT_ICON.list} size={72} />
+          <div style={{ fontFamily: BOLD, fontWeight: 800, fontSize: 46, color: pal.dark ? pal.accent : pal.accent, lineHeight: 1.05 }}>
+            <AnimText text={c.title || ""} delay={0.1} />
+          </div>
+        </div>
+        {(c.items || []).slice(0, 4).map((it, i) => <ListItem key={i} text={it} i={i} />)}
+      </div>
+    </Frame>
+  );
+};
+
+const ListCard: React.FC<{ c: Card; L: Layout; look: Look }> = ({ c, L, look }) => (
+  <Slot c={c} L={L} align="right" fallback={{ right: 44, top: L.gameTop + 120 }}>
+    <Motion t={c.t} d={c.d} look={look} radius={34}><ListBody c={c} /></Motion>
+  </Slot>
+);
+
+const CommentInner: React.FC<{ c: Card }> = ({ c }) => {
+  const { f, fps, look } = useCard();
+  const pal = look.pal;
+  const word = (c.text || "").toUpperCase();
+  const typed = word.slice(0, Math.max(0, Math.floor((f / fps - 0.35) * 14)));
+  const postAt = 0.35 + word.length / 14 + 0.25;
+  const posted = f / fps > postAt;
+  const pulse = posted ? 1 + 0.08 * Math.sin((f / fps - postAt) * 16) * Math.exp(-(f / fps - postAt) * 3) : 1;
+  return (
+    <Frame radius={999} pad="16px 18px 16px 18px" burst={false}>
+      <div style={{ display: "flex", alignItems: "center", gap: 20, minWidth: 700 }}>
+        <IconChip icon={c.icon || DEFAULT_ICON.comment} size={70} delay={0.06} />
+        <span style={{ fontFamily: UI, fontWeight: 600, fontSize: 36, color: pal.sub }}>Comment</span>
+        <span style={{ fontFamily: BOLD, fontWeight: 800, fontSize: 46, color: pal.text, flex: 1 }}>
+          {typed}<span style={{ opacity: posted ? 0 : Math.floor(f / 8) % 2, color: pal.accent }}>|</span>
         </span>
-        <div style={{ padding: "12px 26px", borderRadius: 999, background: posted ? GREEN : "#2F6BFF",
-          color: "#fff", fontFamily: BOLD, fontWeight: 800, fontSize: 30, transform: `scale(${pulse})` }}>
+        <div style={{ padding: "14px 30px", borderRadius: 999,
+          background: posted ? "linear-gradient(135deg,#22C55E,#16A34A)" : `linear-gradient(135deg, ${pal.edgeA}, ${pal.edgeB})`,
+          color: posted ? "#fff" : pal.dark ? "#0B0D10" : "#fff", fontFamily: BOLD, fontWeight: 800, fontSize: 32,
+          transform: `scale(${pulse})`, boxShadow: posted ? "0 0 0 8px rgba(34,197,94,0.25)" : `0 8px 22px ${pal.glow}` }}>
           {posted ? "POSTED ✓" : "POST"}
         </div>
       </div>
+    </Frame>
+  );
+};
+
+const CommentBar: React.FC<{ c: Card; L: Layout; look: Look }> = ({ c, L, look }) => (
+  <Slot c={c} L={L} fallback={{ left: 60, right: 60, top: L.captionY + 110, display: "flex", justifyContent: "center" }}>
+    <Motion t={c.t} d={c.d} look={look} radius={999}><CommentInner c={c} /></Motion>
+  </Slot>
+);
+
+const StickerInner: React.FC<{ c: Card }> = ({ c }) => {
+  const { p, look } = useCard();
+  const pal = look.pal;
+  const sh = Math.min(1, Math.max(0, p));
+  return (
+    <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 14, padding: "16px 34px 16px 22px",
+      borderRadius: 18, background: `linear-gradient(135deg, ${pal.edgeA}, ${pal.edgeB})`, color: "#0B0D10",
+      fontFamily: BOLD, fontWeight: 800, fontSize: 70, letterSpacing: 1, border: "6px solid #0B0D10",
+      boxShadow: `${9 * sh}px ${11 * sh}px 0 #0B0D10, 0 20px 60px ${pal.glow}` }}>
+      <span style={{ fontFamily: EMOJI, fontSize: 64, transform: `rotate(${-12 + 10 * Math.sin(p * 3)}deg)` }}>{c.icon || DEFAULT_ICON.sticker}</span>
+      <AnimText text={c.text || ""} delay={0.08} fx="pop" stagger={0.03} />
     </div>
   );
 };
 
-const Sticker: React.FC<{ c: Card; L: Layout }> = ({ c, L }) => {
-  const life = useLife(c.t, c.d);
-  if (!life) return null;
-  const { inn, out, fps, f } = life;
-  const slam = spring({ frame: f, fps, config: { damping: 8, stiffness: 260, mass: 0.5 } });
-  const top = full(L) ? L.height * 0.16 : L.gameTop - 70;
+const Sticker: React.FC<{ c: Card; L: Layout; look: Look }> = ({ c, L, look }) => (
+  <Slot c={c} L={L} tilt={-7} fallback={{ right: 50, top: L.gameTop - 70 }}>
+    <Motion t={c.t} d={c.d} look={look} radius={18}><StickerInner c={c} /></Motion>
+  </Slot>
+);
+
+/** Pulsing live dot. */
+const TagDot: React.FC<{ color: string }> = ({ color }) => {
+  const { f, fps } = useCard();
+  const ring = ((f / fps) * 1.6) % 1;
   return (
-    <div style={{ position: "absolute", right: 50, top, opacity: out,
-      transform: `rotate(-9deg) scale(${interpolate(slam, [0, 1], [2.2, 1])})`, transformOrigin: "center" }}>
-      <div style={{ padding: "16px 30px", borderRadius: 16, background: LIME, color: "#0B0D10", fontFamily: BOLD,
-        fontWeight: 800, fontSize: 66, letterSpacing: 1, border: "6px solid #0B0D10",
-        boxShadow: `${8 * inn}px ${10 * inn}px 0 #0B0D10` }}>{c.text}</div>
+    <div style={{ position: "relative", width: 24, height: 24, flex: "none" }}>
+      <div style={{ position: "absolute", inset: 0, borderRadius: 24, background: color }} />
+      <div style={{ position: "absolute", inset: 0, borderRadius: 24, border: `3px solid ${color}`,
+        transform: `scale(${1 + ring * 1.6})`, opacity: 1 - ring }} />
     </div>
   );
 };
 
-const Tag: React.FC<{ c: Card; L: Layout }> = ({ c, L }) => {
-  const life = useLife(c.t, c.d);
-  if (!life) return null;
-  const { k, inn } = life;
-  const top = full(L) ? L.captionY - 190 : L.captionY + 110; // below the captions, above the game HUD
+const TagBody: React.FC<{ c: Card }> = ({ c }) => {
+  const { look } = useCard();
+  const pal = look.pal;
   return (
-    <div style={{ position: "absolute", left: 0, right: 0, top, display: "flex", justifyContent: "center", opacity: k }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 16, padding: "14px 34px", borderRadius: 999,
-        background: "linear-gradient(180deg,#FFB020,#FF7A00)", color: "#1A0E00", fontFamily: BOLD, fontWeight: 800,
-        fontSize: 54, boxShadow: "0 16px 40px rgba(0,0,0,0.5)", transform: `scale(${0.6 + 0.4 * inn}) rotate(${(1 - inn) * -6}deg)` }}>
-        <div style={{ width: 22, height: 22, borderRadius: 22, background: "#1A0E00" }} />
-        {c.text}
+    <Frame radius={999} pad="14px 40px 14px 18px">
+      <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
+        <IconChip icon={c.icon || DEFAULT_ICON.tag} size={70} delay={0.08} />
+        <TagDot color={pal.edgeA} />
+        <span style={{ fontFamily: BOLD, fontWeight: 800, fontSize: 58, color: pal.text, letterSpacing: 1 }}>
+          <CountUp text={c.text || ""} />
+        </span>
       </div>
-    </div>
+    </Frame>
   );
 };
+
+const Tag: React.FC<{ c: Card; L: Layout; look: Look }> = ({ c, L, look }) => (
+  <Slot c={c} L={L} fallback={{ left: 0, right: 0, top: L.captionY + 110, display: "flex", justifyContent: "center" }}>
+    <Motion t={c.t} d={c.d} look={look} radius={999}><TagBody c={c} /></Motion>
+  </Slot>
+);
 
 /** Three big ? or ! spring in beside the action, wobble and float up. */
 const MarkBurst: React.FC<{ m: Mark; L: Layout; seed: number }> = ({ m, L, seed }) => {
@@ -156,7 +260,7 @@ const MarkBurst: React.FC<{ m: Mark; L: Layout; seed: number }> = ({ m, L, seed 
         const g = f - Math.round(delay * fps);
         if (g < 0) return null;
         const pop = spring({ frame: g, fps, config: { damping: 8, stiffness: 260, mass: 0.6 } });
-        const wob = Math.sin(g / fps * 11 + i) * 10 * interpolate(g, [0, 0.7 * fps], [1, 0.25], clamp);
+        const wob = Math.sin((g / fps) * 11 + i) * 10 * interpolate(g, [0, 0.7 * fps], [1, 0.25], clamp);
         const x = L.width * (side > 0 ? fx : 1 - fx);
         const y = L.gameTop + L.gameHeight * fy - 50 * (g / fps / 1.3);
         return (
@@ -194,14 +298,17 @@ export const SubscribeEnd: React.FC<{ L: Layout; seconds: number; duration: numb
   );
 };
 
-export const CardsLayer: React.FC<{ cards: Card[]; marks: Mark[]; L: Layout }> = ({ cards, marks, L }) => (
-  <>
-    {cards.map((c, i) =>
-      c.kind === "info" ? <InfoCard key={`ca${i}`} c={c} L={L} /> :
-      c.kind === "list" ? <ListCard key={`ca${i}`} c={c} L={L} /> :
-      c.kind === "comment" ? <CommentBar key={`ca${i}`} c={c} L={L} /> :
-      c.kind === "sticker" ? <Sticker key={`ca${i}`} c={c} L={L} /> :
-      c.kind === "tag" ? <Tag key={`ca${i}`} c={c} L={L} /> : null)}
-    {marks.map((m, i) => <MarkBurst key={`m${i}`} m={m} L={L} seed={i} />)}
-  </>
-);
+export const CardsLayer: React.FC<{ cards: Card[]; marks: Mark[]; L: Layout }> = ({ cards, marks, L }) => {
+  const looks = pickLooks(cards);
+  return (
+    <>
+      {cards.map((c, i) =>
+        c.kind === "info" ? <InfoCard key={`ca${i}`} c={c} L={L} look={looks[i]} /> :
+        c.kind === "list" ? <ListCard key={`ca${i}`} c={c} L={L} look={looks[i]} /> :
+        c.kind === "comment" ? <CommentBar key={`ca${i}`} c={c} L={L} look={looks[i]} /> :
+        c.kind === "sticker" ? <Sticker key={`ca${i}`} c={c} L={L} look={looks[i]} /> :
+        c.kind === "tag" ? <Tag key={`ca${i}`} c={c} L={L} look={looks[i]} /> : null)}
+      {marks.map((m, i) => <MarkBurst key={`m${i}`} m={m} L={L} seed={i} />)}
+    </>
+  );
+};

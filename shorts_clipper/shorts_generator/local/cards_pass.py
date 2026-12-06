@@ -2,6 +2,8 @@
 HTML/CSS by the Remotion layer (motion/src/Cards.tsx) on top of the finished short.
 
 Gemma reads the short's words and picks 2-3 cards; they stay clear of the effects and keyword pop-ups.
+On a talking head the speaker's face is found at each card's time (YuNet) so the card is placed in the
+free space above the head, between chin and captions, or below the captions, never on the face.
 """
 import json
 import os
@@ -23,8 +25,9 @@ Kinds (each at most once):
 - "sticker": a 2-3 word tilted reaction label (like "100% REAL", "NOOB MOVE", "AI VOICE?")
 - "tag": a short fact (a number, level, price, time, name)
 - "comment": ONE word the viewers should comment
-Text in Roman Hinglish/English, never Devanagari, no emoji, no abuse, max 18 characters per field.
-Return JSON: {{"cards": [{{"kind": "info", "t": 2.0, "title": "", "sub": "", "items": [], "text": ""}}]}}"""
+Text in Roman Hinglish/English, never Devanagari, no emoji in the text, no abuse, max 18 characters per field.
+"icon": ONE emoji that fits the card (e.g. 🎮 💰 😱 🔥 📈 ❤️ 🤔).
+Return JSON: {{"cards": [{{"kind": "info", "t": 2.0, "title": "", "sub": "", "items": [], "text": "", "icon": ""}}]}}"""
 
 
 def _lines(words: List[Dict]) -> str:
@@ -42,6 +45,14 @@ def _lines(words: List[Dict]) -> str:
 
 def _txt(v) -> str:
     return " ".join("".join(ch for ch in str(v) if ch.isascii() and (ch.isalnum() or ch in " '!?-%.,+:/")).split())[:20]
+
+
+def _icon(v) -> str:
+    """One emoji (no letters/digits), else ""."""
+    v = str(v or "").strip().split(" ")[0]
+    if not v or len(v) > 8 or any(ch.isascii() for ch in v):
+        return ""
+    return v
 
 
 def _valid(raw, first: float, last: float, busy: List[float]) -> List[Dict]:
@@ -70,6 +81,8 @@ def _valid(raw, first: float, last: float, busy: List[float]) -> List[Dict]:
         if (k == "info" and not card.get("title")) or (k in ("sticker", "tag", "comment") and not card.get("text")) \
                 or (k == "list" and not (card.get("title") and len(items) >= 2)):
             continue
+        if _icon(c.get("icon")):
+            card["icon"] = _icon(c.get("icon"))
         if k == "info":
             card["n"] = 1
         if k in ("sticker", "comment", "tag"):
@@ -84,7 +97,7 @@ def pick_cards(words: List[Dict], duration: float, not_before: float, busy: List
     """2-3 cards in the short's timeline; [] when Gemma fails. One retry if it gives fewer than 2."""
     if not words or duration < 8:
         return []
-    count = 3 if duration >= 18 else 2
+    count = 3 if duration >= 18 and gaming else 2  # talking head: light, like the 02:52 test
     first, last = max(0.8, not_before), duration - end_card - 0.4
     from .llm import call_local_llm
 
@@ -105,9 +118,52 @@ def pick_cards(words: List[Dict], duration: float, not_before: float, busy: List
     return best
 
 
+def face_boxes(video: str, cards: List[Dict]) -> None:
+    """Talking head: add card["face"] = [x, y, w, h] (output pixels) = the head's area while the card
+    is on screen (union of 4 samples; padded for hair / headphones above and the chin below)."""
+    try:
+        import cv2  # type: ignore
+    except ImportError:
+        return
+    from ..config import FACE_MODEL_PATH
+
+    if not (hasattr(cv2, "FaceDetectorYN") and os.path.isfile(FACE_MODEL_PATH)):
+        return
+    cap = cv2.VideoCapture(video)
+    if not cap.isOpened():
+        return
+    W, H = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    sc = 360.0 / W
+    dw, dh = 360, int(round(H * sc))
+    yunet = cv2.FaceDetectorYN.create(FACE_MODEL_PATH, "", (dw, dh), 0.6, 0.3, 50)
+    try:
+        for c in cards:
+            boxes = []
+            for k in range(4):
+                cap.set(cv2.CAP_PROP_POS_MSEC, (c["t"] + c["d"] * k / 3) * 1000)
+                ok, frame = cap.read()
+                if not ok:
+                    continue
+                _, faces = yunet.detect(cv2.resize(frame, (dw, dh)))
+                if faces is None or not len(faces):
+                    continue
+                x, y, w, h = max(faces, key=lambda f: f[2] * f[3])[:4] / sc
+                boxes.append((x - 0.18 * w, y - 0.55 * h, x + 1.18 * w, y + 1.08 * h))
+            if boxes:
+                x0 = max(0, min(b[0] for b in boxes)); y0 = max(0, min(b[1] for b in boxes))
+                x1 = min(W, max(b[2] for b in boxes)); y1 = min(H, max(b[3] for b in boxes))
+                c["face"] = [int(x0), int(y0), int(x1 - x0), int(y1 - y0)]
+    finally:
+        cap.release()
+
+
 def render_cards(video: str, props: Dict, cards: List[Dict], out: str, work: str) -> bool:
     """Render the cards (Remotion, transparent) and lay them over the finished short."""
     from . import motion as mg
+
+    if props.get("gameHeight", 0) > props.get("height", 1920) * 0.9:  # talking head / full frame
+        face_boxes(video, cards)
+        print(f"[cards] face boxes: {[c.get('face') for c in cards]}", flush=True)
 
     p = dict(props, keywords=[], emojis=[], marks=[], cuts=[], hits=[], endCard="", cards=cards, look="venom")
     segs = mg.render_overlay(p, os.path.join(work, "cards"), engine="remotion")

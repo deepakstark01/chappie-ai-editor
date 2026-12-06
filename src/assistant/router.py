@@ -20,7 +20,10 @@ You control these actions. Pick exactly ONE per message:
                    or a full local file path if they gave one.
           num_clips (int, optional), section (optional, like "1:00:00-1:30:00" when they name a time range),
           live_minutes (optional number: how long to record if the stream is live now),
-          crop (optional: "auto" = facecam on top + gameplay below (default), "blur" = full gameplay with blurred background, "face" = follow face (podcast), "center")
+          crop (optional: "auto" = facecam on top + gameplay below (default), "blur" = full gameplay with blurred background, "face" = follow face (podcast / talking head), "center")
+          style (optional, only when they ask for it: "hype" = energetic / action tadka, "meme" = funny tadka, "auto" = you decide per short ("khud dekh lo"), "clean" = no extra tadka / simple)
+          hook (optional: the exact hook title they want on screen, e.g. "Today Livestream Analysis")
+          watermark (optional: channel handle when the video is someone else's, e.g. "@bishakhaplays")
 - watch_obs_start: watch the OBS replay-buffer/recording folder and auto-make shorts of every new replay/recording.
 - watch_obs_stop: stop watching the OBS folder.
 - job_status: they ask about progress ("kitna hua", "shorts bane kya", "status").
