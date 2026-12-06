@@ -105,8 +105,9 @@ def _probe_size(path: str) -> Tuple[int, int, float]:
 # ---------------------------------------------------------------------------
 # Words: whisper.cpp word timestamps for the clip, optional Hinglish romanisation
 # ---------------------------------------------------------------------------
-def clip_words(source: str, start: float, end: float, language: Optional[str]) -> List[Dict]:
-    """Word-level timestamps (relative to `start`) via whisper.cpp -ml 1 on just this clip."""
+def clip_words(source: str, start: float, end: float, language: Optional[str], dense: bool = True) -> List[Dict]:
+    """Word-level timestamps (relative to `start`) via whisper.cpp -ml 1 on just this clip.
+    `dense` (talking head): transcribe in short pieces; False = the whole clip in one go (gameplay)."""
     from ..config import (WHISPER_CPP_BIN, WHISPER_CPP_MODEL, WHISPER_CPP_THREADS, WHISPER_CPP_VAD_MODEL,
                           WHISPER_LANGUAGE)
 
@@ -119,7 +120,7 @@ def clip_words(source: str, start: float, end: float, language: Optional[str]) -
               "-t", f"{end - start:.3f}", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav])
         # Whisper works in 30 s windows with a cap on the text per window: fast, dense speech (a scripted
         # talking head) overflows it and seconds of words go missing. Short pieces cut at pauses never do.
-        for k, (a, b) in enumerate(_speech_chunks(wav, end - start)):
+        for k, (a, b) in enumerate(_speech_chunks(wav, end - start) if dense else [(0.0, end - start)]):
             part = wav
             if (a, b) != (0.0, end - start):
                 part = os.path.join(tmp, f"p{k}.wav")
@@ -209,7 +210,7 @@ def drop_word_loops(words: List[Dict], max_repeats: int = 2) -> List[Dict]:
     return [w for w, k in zip(words, keep) if k]
 
 
-def romanize_words(words: List[Dict]) -> List[Dict]:
+def romanize_words(words: List[Dict], names: bool = True) -> List[Dict]:
     """Devanagari → casual Hinglish Roman, word for word (Gemma via Ollama). Keeps timing."""
     if not words or not any(DEVANAGARI_RE.search(w["word"]) for w in words):
         return words
@@ -218,7 +219,7 @@ def romanize_words(words: List[Dict]) -> List[Dict]:
     out = [dict(w) for w in words]
     # names whisper already wrote in Latin somewhere in the clip: a misheard one elsewhere is one of these
     latin = []
-    for w in words:
+    for w in (words if names else []):
         t = str(w["word"]).strip(".,!?\"'")
         if len(t) >= 2 and t.isascii() and t[0].isalpha() and t not in latin:
             latin.append(t)
@@ -1109,10 +1110,11 @@ def render_short(
     try:
         # 1. words → captions
         if words is None:
-            words = clip_words(source, start, end, language)
+            # talking head (vertical source) only: gameplay keeps the transcription it always had
+            words = clip_words(source, start, end, language, dense=src_h > src_w)
         script = (caption_script or CAPTION_SCRIPT or "roman").lower()
         if words and script == "roman":
-            words = romanize_words(words)
+            words = romanize_words(words, names=src_h > src_w)
         words = fix_words(words, os.getenv("CAPTION_FIX", ""))
         if os.getenv("HOOK_TEXT", "").strip():  # --hook: the user's own hook wins
             title = os.environ["HOOK_TEXT"].strip()
