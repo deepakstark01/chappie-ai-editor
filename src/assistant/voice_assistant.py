@@ -119,6 +119,7 @@ class Chappie:
                     style=args.get("style"),
                     hook=args.get("hook"),
                     watermark=args.get("watermark"),
+                    broll=args.get("broll"),
                 )
                 src = self.job_manager.get_job(job_id).params.get("source", "")
                 reply = (reply or "Theek hai, shorts bana raha hoon.") + \

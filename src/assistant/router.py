@@ -24,6 +24,11 @@ You control these actions. Pick exactly ONE per message:
           style (optional, only when they ask for it: "hype" = energetic / action tadka, "meme" = funny tadka, "auto" = you decide per short ("khud dekh lo"), "clean" = no extra tadka / simple)
           hook (optional: the exact hook title they want on screen, e.g. "Today Livestream Analysis")
           watermark (optional: channel handle when the video is someone else's, e.g. "@bishakhaplays")
+          broll (optional, only when they ask for b-roll / footage / cut scenes / "game ki clips dikhao" on a talking-head video:
+                 true = find the footage yourself, or a list of what to show: short search phrases and/or the YouTube links they gave for footage,
+                 e.g. ["Iron Man game trailer", "https://www.youtube.com/watch?v=..."]).
+                 When they give their own video (file path, latest recording, clipboard) AND a YouTube link "for footage / b-roll",
+                 that link belongs in broll, NOT in source.
 - watch_obs_start: watch the OBS replay-buffer/recording folder and auto-make shorts of every new replay/recording.
 - watch_obs_stop: stop watching the OBS folder.
 - job_status: they ask about progress ("kitna hua", "shorts bane kya", "status").
