@@ -1,15 +1,14 @@
 """Opus pass: extra "tadka" motion graphics from the Opus Motion Library (vendored in motion/src/opus, MIT).
 
-Every short gets an editing style:
-  hype  - gaming energy: hook words slam full-screen at the start, electric arcs on the biggest hit,
-          comic "BOOM!"-type bursts, a kinetic full-screen statement (talking head)
-  meme  - funny: comic bursts (BONK! / KYA?!), one bubbly reaction caption, kinetic statement
-  clean - none of this (the base edit only)
-SHORTS_STYLE / --style picks one; "auto" lets Gemma choose from what is said.
+  hype / meme - 1-2 comic bursts (BONK! / KYA?!) on the funniest or most intense lines; meme also gets one
+                bubbly reaction caption
+  clean       - none of this (the base edit only)
+SHORTS_STYLE / --style picks one; "auto" lets Gemma choose from what is said. A short under 30 s gets
+one burst only, so the tadka stays light.
 
-Each motion is rendered on its own (render_opus.mjs, 30 fps, transparent ProRes 4444) and laid over the
-finished short with ffmpeg. Nothing goes on the face: bursts / captions use the free bands, the
-full-screen pieces (hook slam, statement) are short cut-aways.
+Nothing covers the video: the full-screen pieces (hook slam, kinetic statement) and the subscribe card
+were tried and dropped. Each motion is rendered on its own (render_opus.mjs, 30 fps, transparent
+ProRes 4444) and laid over the finished short with ffmpeg, in the free bands, never on the face.
 """
 import json
 import os
@@ -30,11 +29,9 @@ Pick moments between {first:.1f}s and {last:.1f}s, at least 3 s apart, avoiding 
   with ! or ?, Roman script (BONK! BOOM! OOF! LOL! KYA?! WOW! CLUTCH! OP! BRUH!).
 - "reaction": ONE bubbly caption at a reaction moment (meme only): text 1-3 words Roman Hinglish
   taken from or matching what is said, mood = joy | shock | question.
-- "statement": ONE key sentence the speaker says, as 2 short lines of 1-3 words each (Roman Hinglish,
-  their own words), shown as a full-screen kinetic card; t = when they say it.{statement_rule}
 No Devanagari, no emoji, no abuse. Never invent facts that are not said.
 Return JSON: {{"style": "hype", "bursts": [{{"t": 0.0, "text": "BOOM!"}}],
- "reaction": {{"t": 0.0, "text": "", "mood": "joy"}}, "statement": {{"t": 0.0, "lines": ["", ""]}}}}"""
+ "reaction": {{"t": 0.0, "text": "", "mood": "joy"}}}}"""
 
 
 def _lines(words: List[Dict]) -> str:
@@ -84,8 +81,7 @@ def plan(words: List[Dict], duration: float, *, style: str, gaming: bool, title:
     try:
         raw = json.loads(call_local_llm(PLAN_PROMPT.format(
             kind="gaming stream clip" if gaming else "talking head", duration=duration, lines=_lines(words),
-            style_rule=rule, first=first, last=last, busy=", ".join(f"{b:.1f}" for b in busy) or "none",
-            statement_rule="" if not gaming else ' Gaming clip: leave "statement" empty.')))
+            style_rule=rule, first=first, last=last, busy=", ".join(f"{b:.1f}" for b in busy) or "none")))
     except Exception as e:
         print(f"[opus] Gemma plan failed: {e}", flush=True)
         return "clean", []
@@ -110,24 +106,8 @@ def plan(words: List[Dict], duration: float, *, style: str, gaming: bool, title:
     # free bands (0..1 of the height): talking head → below the captions; gaming → the gameplay band
     band_y = min(0.86, (caption_y + 200) / H) if full else (game[0] + game[1] * 0.38) / H
 
-    # 1. hook slam (hype): the hook words slam one per beat, full-screen, at the very start
-    hook_words = [w for w in _txt(title, 40).upper().replace("?", "? ").split() if w][:5]
-    if picked == "hype" and len(hook_words) >= 2:
-        beat = 9  # frames per word (200 bpm)
-        items.append({"id": "word-slam-hook", "start": 0.0, "frames": beat * len(hook_words) + 10, "label": "hook slam",
-                      "props": {"words": hook_words, "variant": 2, "bpm": 200, "offsetSec": 0.0, "guides": False,
-                                "shake": 10, "invertFrames": 1}})
-
-    # 2. electric arcs on the biggest hit (hype, gaming): along the seam between facecam and gameplay
-    if picked == "hype" and gaming and hits and free(max(first, hits[0] - 0.1), 1.3):
-        seam = game[0] / H
-        items.append({"id": "electric-arcs", "start": round(max(first, hits[0] - 0.1), 2), "frames": 40,
-                      "label": "arcs", "props": {"background": "transparent", "mode": "between", "x": 0.03,
-                                                 "y": seam, "x2": 0.97, "y2": seam, "count": 12, "rampIn": 3,
-                                                 "rampOut": 8, "flashes": False}})
-
     # 3. comic bursts (both styles): beside the action, never on the face
-    for k, b in enumerate((raw.get("bursts") or [])[:2]):
+    for k, b in enumerate((raw.get("bursts") or [])[:1 if duration < 30 else 2]):
         t, text = num(b.get("t") if isinstance(b, dict) else None), _txt((b or {}).get("text", ""), 10).upper()
         if t is None or not text or not free(t, 1.5):
             continue
@@ -150,29 +130,6 @@ def plan(words: List[Dict], duration: float, *, style: str, gaming: bool, title:
                                 "sparkles": True}})
         taken.append(rt)
 
-    # 5. kinetic full-screen statement (talking head): a short cut-away on the key sentence
-    s = raw.get("statement") if isinstance(raw.get("statement"), dict) else {}
-    st = num(s.get("t"))
-    lines = [_txt(x, 22).upper() for x in (s.get("lines") or []) if _txt(x, 22)][:2]
-    if not gaming and st is not None and lines and all(1 <= len(x.split()) <= 3 for x in lines) and free(st, 2.2):
-        nwords = sum(len(x.split()) for x in lines)
-        accent = {"hype": "#FF4D12", "meme": "#FFD21A"}[picked]
-        items.append({"id": "kinetic-type-slam", "start": round(st, 2), "frames": min(78, 14 + nwords * 9 + 22),
-                      "label": f"statement {' / '.join(lines)}",
-                      "props": {"lines": [{"text": x, "accent": x.split()[-1].lower()} for x in lines],
-                                "layout": "stack", "beatFrames": 8, "holdBeats": 1.2, "capHeight": 0.2,
-                                "showIndex": False, "accent": accent, "background": "#0E0E10"}})
-
-    # 6. subscribe + like + bell end card (both styles) when the channel is known
-    if channel:
-        name = channel.lstrip("@")[:22]
-        items.append({"id": "subscribe-like-bell", "start": round(max(0.0, duration - end_card - 0.3), 2),
-                      "frames": int((end_card + 0.3) * FPS), "label": "subscribe card",
-                      "props": {"channelName": name, "channelTagline": "Naye shorts roz", "subscribeLabel": "Subscribe",
-                                "subscribedLabel": "Subscribed", "likeLabel": "Like karo", "likeCount": 0,
-                                "background": "transparent", "speed": 2.6},
-                      # smaller, and centred in the space under the captions
-                      "scale": 0.8, "shiftY": int((caption_y + 75 + H) / 2 - H / 2)})
     return picked, sorted(items, key=lambda i: i["start"])
 
 

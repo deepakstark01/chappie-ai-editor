@@ -1155,8 +1155,6 @@ def render_short(
                         not (i["start"] - 1.2 < k["t"] < i["start"] + i["frames"] / 30 + 0.6) for i in opus_items)]
                 props = mg.build_props(fps, duration, pos["game"], pos["caption_y"], moments,
                                        [a for a, _ in segments[1:]], hits, (OUT_W, OUT_H))
-                if any(i["id"] == "subscribe-like-bell" for i in opus_items):
-                    props["endCard"] = ""
                 motion_segs = mg.render_overlay(props, os.path.join(work, "motion"))
                 if motion_segs:
                     applied["motion"] = (f"{len(moments['keywords'])} keywords "
