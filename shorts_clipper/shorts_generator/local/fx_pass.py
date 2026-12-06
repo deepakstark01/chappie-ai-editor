@@ -35,12 +35,14 @@ Below are the spoken lines with their start time in seconds (clip length {durati
 
 Pick {count} moments for a big face-tracked effect. Spread them out, at least 3 seconds apart,
 none before {not_before:.1f}s and none after {last:.1f}s. Choose the strongest moments:
-the main point, a number, a surprise, a joke, a strong opinion, a "no / never / galat".
+the main point, a number, a surprise, a joke, a strong opinion.
 
 Effects (use each at most once):
 - "backdrop-word": the key word of the moment drops in huge behind the head (main point / topic word)
 - "fire-word": a huge word slams in with a flame (hype, "best", "insane", big claim)
-- "huge-strike": a word appears and gets crossed out in red (myth, "galat", "nahi", what NOT to do)
+- "huge-strike": a word the speaker SAID gets crossed out in red. ONLY when they say a wrong idea AND
+  its correction (e.g. "mehngi nahi, affordable hai"): strike the wrong word ("MEHNGI") and add a
+  "crayon-write" with the correct word ("AFFORDABLE") 3.5-5 s later. No pair said → never use huge-strike.
 - "crayon-write": a red crayon writes the word and underlines it (an important tip)
 - "confetti-slam": the word slams in with confetti (win, success, good news)
 - "reject-stamp": a red stamp slams on screen (rejected, fail, "bekaar", "NO")
@@ -51,8 +53,8 @@ Effects (use each at most once):
 - "speed-ramp": the camera surges in with motion blur, no text (energy, "chalo", "fast")
 - "countdown-flip": a 3-2-1 flip clock, no text (when they count or say "3 cheezein")
 
-"text": 1-2 words in CAPS Roman script (Hinglish, never Devanagari), taken from what is said
-right then. headline-box: two short lines "LINE ONE|LINE TWO". No emoji, no slurs or abuse.
+"text": 1-2 words in CAPS Roman script (Hinglish, never Devanagari), words the speaker actually says
+right then (never invent words that are not in the lines). headline-box: two short lines "LINE ONE|LINE TWO". No emoji, no slurs or abuse.
 
 Lines:
 {lines}
@@ -126,6 +128,9 @@ def pick_fx(words: List[Dict], duration: float, not_before: float = 0.5, end_car
         used.add(name)
         if len(plan) >= count:
             break
+    # a strike only makes sense with its correction written right after it (MEHNGI → AFFORDABLE)
+    plan = [p for p in plan if p["fx"] != "huge-strike"
+            or any(q["fx"] == "crayon-write" and 0 < q["start"] - p["start"] < 6.0 for q in plan)]
     # camera moves first when they overlap text effects (the tool's rule)
     plan.sort(key=lambda p: (p["start"], p["fx"] not in ("lean-in", "spotlight", "speed-ramp")))
     return plan
