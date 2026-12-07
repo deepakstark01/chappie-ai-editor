@@ -33,6 +33,7 @@ from ..config import (
     BGM_VOLUME,
     CAPTION_PRESET,
     CAPTION_SCRIPT,
+    CAPTION_WORDS,
     FACE_MODEL_PATH,
     BGM_SYNTH,
     HOOK_SECONDS,
@@ -108,7 +109,8 @@ def _probe_size(path: str) -> Tuple[int, int, float]:
 def clip_words(source: str, start: float, end: float, language: Optional[str], dense: bool = True) -> List[Dict]:
     """Word-level timestamps (relative to `start`) via whisper.cpp -ml 1 on just this clip.
     `dense` (talking head): transcribe in short pieces; False = the whole clip in one go (gameplay)."""
-    from ..config import (WHISPER_CPP_BIN, WHISPER_CPP_MODEL, WHISPER_CPP_THREADS, WHISPER_CPP_VAD_MODEL,
+    from ..config import (CAPTION_CHECK, WHISPER_CPP_BIN, WHISPER_CPP_CAPTION_MODEL, WHISPER_CPP_CHECK_MODEL,
+                          WHISPER_CPP_FALLBACK_MODEL, WHISPER_CPP_MODEL, WHISPER_CPP_THREADS, WHISPER_CPP_VAD_MODEL,
                           WHISPER_LANGUAGE)
 
     if not (os.path.isfile(WHISPER_CPP_BIN) and os.path.isfile(WHISPER_CPP_MODEL)):
@@ -120,39 +122,267 @@ def clip_words(source: str, start: float, end: float, language: Optional[str], d
               "-t", f"{end - start:.3f}", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav])
         # Whisper works in 30 s windows with a cap on the text per window: fast, dense speech (a scripted
         # talking head) overflows it and seconds of words go missing. Short pieces cut at pauses never do.
-        for k, (a, b) in enumerate(_speech_chunks(wav, end - start) if dense else [(0.0, end - start)]):
+        # Gameplay (game sound, several voices): one pass over the whole clip skips half the lines or loops
+        # on one word, and the words it does keep drift seconds away from the voice. Each stretch of speech
+        # on its own keeps every line, and a word can never be shown outside the stretch it was said in.
+        speech = [] if dense or CAPTION_WORDS != "speech" else _speech_pieces(wav, end - start)
+        pieces = _speech_chunks(wav, end - start) if dense else (speech or [(0.0, end - start)])
+        # A Whisper trained on Hindi-English speech (writes Roman Hinglish itself) hears gameplay talk better;
+        # where it drops a line, the main model fills in.
+        hinglish = bool(speech) and os.path.isfile(WHISPER_CPP_CAPTION_MODEL)
+        backup = WHISPER_CPP_FALLBACK_MODEL if hinglish and os.path.isfile(WHISPER_CPP_FALLBACK_MODEL) \
+            else WHISPER_CPP_MODEL
+        check = hinglish and CAPTION_CHECK in ("hide", "gemma") and os.path.isfile(WHISPER_CPP_CHECK_MODEL)
+        doubtful = []  # (piece wav, its words) to settle once the whole clip's text is known
+        for k, (a, b) in enumerate(pieces):
             part = wav
             if (a, b) != (0.0, end - start):
                 part = os.path.join(tmp, f"p{k}.wav")
                 _run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{a:.3f}", "-t", f"{b - a:.3f}", "-i", wav,
                       "-c:a", "pcm_s16le", part])
-            base = os.path.join(tmp, f"w{k}")
-            cmd = [WHISPER_CPP_BIN, "-m", WHISPER_CPP_MODEL, "-f", part,
-                   "-l", language or WHISPER_LANGUAGE or "auto", "-t", str(WHISPER_CPP_THREADS),
-                   "-mc", "0", "-ml", "1", "-sow", "-oj", "-of", base, "-np"]
-            if os.path.isfile(WHISPER_CPP_VAD_MODEL):
-                # Speech only: without it whisper "hears" a phrase over and over in game audio / music.
-                cmd += ["--vad", "-vm", WHISPER_CPP_VAD_MODEL, "-vsd", "300", "-vp", "200", "-vmsd", "15"]
-            if words:  # the words just before: keeps names and the Hindi/English mix consistent across pieces
-                cmd += ["--prompt", " ".join(w["word"] for w in words[-14:])]
-            _run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            try:
-                with open(base + ".json", encoding="utf-8", errors="replace") as f:
-                    data = json.load(f)
-            except (OSError, ValueError):
+            def heard(model: str, tag: str) -> List[Dict]:
+                base = os.path.join(tmp, f"w{k}{tag}")
+                # Whisper's own word times are a guess spread over the text (a line said at 1.0 s can be stamped
+                # 0.0 s). Its attention knows when each token was really said: use that for the speech pieces.
+                align = _dtw_preset(model) if speech else ""
+                cmd = [WHISPER_CPP_BIN, "-m", model, "-f", part,
+                       "-l", language or WHISPER_LANGUAGE or "auto", "-t", str(WHISPER_CPP_THREADS),
+                       "-mc", "0", "-ml", "1", "-sow", "-of", base, "-np"]
+                cmd += ["-dtw", align, "-nfa", "-ojf"] if align else ["-oj"]
+                if os.path.isfile(WHISPER_CPP_VAD_MODEL) and not speech:
+                    # Speech only: without it whisper "hears" a phrase over and over in game audio / music.
+                    cmd += ["--vad", "-vm", WHISPER_CPP_VAD_MODEL, "-vsd", "300", "-vp", "200", "-vmsd", "15"]
+                if words and not speech:  # the words just before: keeps names and the Hindi/English mix consistent
+                    cmd += ["--prompt", " ".join(w["word"] for w in words[-14:])]
+                _run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                try:
+                    with open(base + ".json", encoding="utf-8", errors="replace") as f:
+                        data = json.load(f)
+                except (OSError, ValueError):
+                    return []
+                got = []
+                for item in data.get("transcription", []):
+                    text = (item.get("text") or "").strip()
+                    if not text or text.startswith(("[", "(")) or "\ufffd" in text:
+                        continue
+                    off = item.get("offsets") or {}
+                    s, e = off.get("from", 0) / 1000.0 + a, off.get("to", 0) / 1000.0 + a
+                    if e <= s:
+                        e = s + 0.12
+                    said = [t.get("t_dtw", -1) for t in item.get("tokens", [])
+                            if not str(t.get("text", "")).startswith("[_")]
+                    if align and said and said[0] >= 0:
+                        t0 = max(said[0] / 100.0 + a, got[-1]["start"] if got else 0.0)
+                        s, e = t0, t0 + (e - s)
+                    # whisper stretches a word over the pause after it: keep a caption word ~as long as it's said
+                    e = min(e, s + 0.3 + 0.08 * len(text), s + 1.2)
+                    got.append({"word": text, "start": s, "end": e})
+                return got
+
+            if not speech:
+                words += heard(WHISPER_CPP_MODEL, "")
                 continue
-            for item in data.get("transcription", []):
-                text = (item.get("text") or "").strip()
-                if not text or text.startswith(("[", "(")) or "\ufffd" in text:
-                    continue
-                off = item.get("offsets") or {}
-                s, e = off.get("from", 0) / 1000.0 + a, off.get("to", 0) / 1000.0 + a
-                if e <= s:
-                    e = s + 0.12
-                # whisper stretches a word over the pause after it: keep a caption word ~as long as it's said
-                e = min(e, s + 0.3 + 0.08 * len(text), s + 1.2)
-                words.append({"word": text, "start": s, "end": e})
+            got, second = [], []
+            if hinglish:
+                got = drop_word_loops(_tidy_hinglish(heard(WHISPER_CPP_CAPTION_MODEL, "h")))
+            if check:
+                second = drop_word_loops(_tidy_hinglish(_latin_only(heard(WHISPER_CPP_CHECK_MODEL, "c"))))
+            if len(got) < 0.8 * (b - a):  # under a word a second in a stretch of speech: it lost the line
+                other = second if len(second) > len(got) else drop_word_loops(heard(backup, ""))
+                got = other if len(other) > len(got) else got
+            elif second and _mark_doubts(got, second):
+                doubtful.append((part, got))
+            words += _spread_pileups(got, b)
+        if doubtful:
+            _settle_doubts(doubtful, words)
+    if speech:  # pieces overlap by their padding: keep the words in order, one at a time
+        words.sort(key=lambda w: w["start"])
+        for w, nxt in zip(words, words[1:]):
+            w["end"] = max(w["start"] + 0.08, min(w["end"], nxt["start"]))
     return drop_word_loops(words)
+
+
+# The Hinglish model spells the textbook way; captions use the spelling people type.
+CASUAL = {
+    "aavaaz": "awaaz", "nahin": "nahi", "ham": "hum", "hamen": "humein", "hamaara": "humara", "hamaari": "humari",
+    "hamaare": "humare", "tumhaara": "tumhara", "tumhaari": "tumhari", "tumhaare": "tumhare", "kuchh": "kuch",
+    "gae": "gaye", "gai": "gayi", "aae": "aaye", "aai": "aayi", "jae": "jaye", "pae": "paye", "karen": "karein",
+    "vah": "woh", "yah": "yeh", "mainne": "maine", "kahaan": "kahan", "yahaan": "yahan", "vahaan": "wahan",
+    "vahi": "wahi", "vaise": "waise", "mithi": "meethi", "mithaas": "mithas", "paribhaasha": "paribhasha",
+    "aasha": "asha", "banaaya": "banaya", "doosra": "dusra", "doosre": "dusre", "doosri": "dusri", "poore": "pure",
+    "poora": "pura", "boodhe": "buddhe", "boodha": "buddha", "chaaloo": "chalu", "zyaada": "zyada",
+    "achchha": "accha", "achchhe": "acche", "achchhi": "acchi", "rah": "reh", "kyon": "kyun",
+    "unhen": "unhein", "inhen": "inhein", "tumhen": "tumhein", "lie": "liye", "kie": "kiye", "die": "diye",
+    "chaahie": "chahiye", "chaahiye": "chahiye", "pahle": "pehle", "bahan": "behen", "kahna": "kehna",
+    "rahna": "rehna", "vaala": "wala", "vaali": "wali", "vaale": "wale", "vo": "woh", "ve": "woh",
+    "isalie": "isliye", "kyonki": "kyunki",
+}
+
+
+def _tidy_hinglish(words: List[Dict]) -> List[Dict]:
+    """Words of the Hinglish model, ready for captions: its sentence punctuation and filler tokens
+    go, textbook spellings become the casual ones."""
+    out = []
+    for n, w in enumerate(words):
+        text = w["word"].strip().strip(".,…;:\"'")
+        if not text or (n == 0 and text.lower() == "on"):  # it often opens a piece with a stray "on"
+            continue
+        core = text.rstrip("?!")
+        fixed = CASUAL.get(core.lower())
+        if fixed:
+            text = (fixed.capitalize() if core[:1].isupper() else fixed) + text[len(core):]
+        out.append({**w, "word": text})
+    return out
+
+
+def _speech_pieces(wav: str, duration: float, max_len: float = 10.0) -> List[Tuple[float, float]]:
+    """Stretches of speech (Silero VAD) to transcribe one by one: long ones split, close ones joined
+    while the piece stays under `max_len` seconds. Empty when the VAD tool is not there."""
+    pieces: List[List[float]] = []
+    for s, e in vad_ranges(wav, 0.0, duration):
+        n = max(1, int(np.ceil((e - s) / max_len)))
+        step = (e - s) / n
+        for k in range(n):
+            a, b = s + k * step, s + (k + 1) * step
+            if pieces and a - pieces[-1][1] < 0.8 and b - pieces[-1][0] <= max_len:
+                pieces[-1][1] = b
+            else:
+                pieces.append([a, b])
+    return [(max(0.0, a - 0.15), min(duration, b + 0.2)) for a, b in pieces if b - a >= 0.3]
+
+
+def _dtw_preset(model: str) -> str:
+    """whisper.cpp alignment-heads preset for a model file ("" = unknown model, plain word times)."""
+    from ..config import (WHISPER_CPP_CAPTION_DTW, WHISPER_CPP_CAPTION_MODEL, WHISPER_CPP_CHECK_DTW,
+                          WHISPER_CPP_CHECK_MODEL)
+
+    name = os.path.basename(model).lower()
+    if os.path.normcase(model) == os.path.normcase(WHISPER_CPP_CAPTION_MODEL):
+        return WHISPER_CPP_CAPTION_DTW
+    if os.path.normcase(model) == os.path.normcase(WHISPER_CPP_CHECK_MODEL):
+        return WHISPER_CPP_CHECK_DTW
+    for key, preset in (("large-v3-turbo", "large.v3.turbo"), ("large-v3", "large.v3"), ("large-v2", "large.v2"),
+                        ("medium", "medium"), ("small", "small")):
+        if key in name:
+            return preset
+    return ""
+
+
+def _latin_only(words: List[Dict]) -> List[Dict]:
+    """The check model sometimes opens a piece with a stray token in another script (它的, 伜:): drop those."""
+    return [w for w in words if all(ord(c) < 0x2000 for c in w["word"])]
+
+
+def _norm_word(text: str) -> str:
+    """Comparison key: the same word in two Roman spellings gets the same key. Words of five letters or
+    more are compared by their consonants (chhaapriya = chhapriya, meethi = mithi); short ones keep their
+    vowels, which tell them apart (hai / ho, to / tu)."""
+    core = re.sub(r"[^\w]+", "", str(text).lower())
+    core = CASUAL.get(core, core)
+    core = re.sub(r"(.)\1+", r"\1", core.replace("w", "v").replace("z", "j").replace("ph", "f"))
+    if len(core) >= 5:
+        core = core[0] + re.sub(r"[aeiouyh]", "", core[1:])
+    return core
+
+
+def _mark_doubts(base: List[Dict], other: List[Dict]) -> bool:
+    """Words of `base` the second model heard differently get "doubt" (and "alt": what it heard there).
+    Extra words only the second model has are not added. True when any word is in doubt."""
+    import difflib
+
+    a, b = [_norm_word(w["word"]) for w in base], [_norm_word(w["word"]) for w in other]
+    found = False
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if tag in ("replace", "delete"):
+            alts = [w["word"] for w in other[j1:j2]]
+            for k in range(i1, i2):
+                base[k]["doubt"], base[k]["alt"], base[k]["alts"] = True, " ".join(alts), alts
+                found = True
+    return found
+
+
+def _settle_doubts(pieces: List[Tuple[str, List[Dict]]], words: List[Dict]) -> None:
+    """CAPTION_CHECK=hide: every word in doubt is hidden. gemma: Gemma listens to the piece, with the whole
+    clip's text for context, and picks each doubtful word; when it is not sure (or can't be asked) the word
+    is hidden. One word in, one word out: it never adds or drops words, so the timing stays."""
+    from ..config import CAPTION_CHECK, CAPTION_CHECK_LLM, OLLAMA_BASE_URL, OLLAMA_MODEL
+
+    context = " ".join(w["word"] for w in words)
+    fixed = hidden = 0
+    for wav, ws in pieces:
+        idx = [n for n, w in enumerate(ws) if w.get("doubt")]
+        if not idx:
+            continue
+        picks: Dict[int, str] = {}
+        if CAPTION_CHECK == "gemma":
+            line = " ".join(f"[{n}:{w['word']}]" if w.get("doubt") else w["word"] for n, w in enumerate(ws))
+            asks = "\n".join(f"- {n}: first model \"{ws[n]['word']}\", second model \"{ws[n].get('alt', '')}\""
+                             for n in idx)
+            prompt = (
+                "This audio is a few seconds of an Indian gaming stream (Hinglish, game sound behind, sometimes "
+                "several people). Two speech-to-text models wrote this line; the words in [number:word] are "
+                f"where they disagree.\nLine: {line}\nDisagreements:\n{asks}\n"
+                f"Whole clip, for context (same speakers): {context[:1500]}\n"
+                "Listen to the audio. For each numbered word give the ONE word that was said there, in casual "
+                "Roman Hinglish (English words in English spelling). It may be either model's word or another "
+                "one. If you can not hear it clearly, give \"?\". Never merge or split words.\n"
+                'JSON: {"words": {"<number>": "<word or ?>", ...}}')
+            try:
+                import base64
+
+                import requests
+
+                audio = base64.b64encode(open(wav, "rb").read()).decode()
+                r = requests.post(f"{OLLAMA_BASE_URL}/api/chat", timeout=180, json={
+                    "model": CAPTION_CHECK_LLM or OLLAMA_MODEL, "stream": False, "think": False, "format": "json",
+                    "options": {"temperature": 0, "num_predict": 300},
+                    "messages": [{"role": "user", "content": prompt, "images": [audio]}]})
+                got = json.loads(r.json()["message"]["content"]).get("words", {})
+                picks = {int(k): str(v).strip() for k, v in got.items() if str(k).strip().isdigit()}
+            except Exception as e:
+                print(f"[edit] caption check: Gemma could not be asked ({str(e)[:80]}); hiding doubtful words",
+                      flush=True)
+        for n in idx:
+            # Two of three must agree: Gemma's word stands only when one of the two Whispers heard it too.
+            # Gemma alone (a word neither model wrote) is a guess, and a guess is not shown.
+            pick = picks.get(n, "?").strip(".,!\"'")
+            heard = _norm_word(pick)
+            if heard and pick != "?" and heard == _norm_word(ws[n]["word"]):
+                continue
+            if heard and pick != "?" and heard in {_norm_word(x) for x in ws[n].get("alts", [])}:
+                ws[n]["word"] = pick
+                fixed += 1
+            else:
+                ws[n]["hide"] = True
+                hidden += 1
+    print(f"[edit] caption check ({CAPTION_CHECK}): {fixed} words changed, {hidden} not shown", flush=True)
+
+
+def _spread_pileups(words: List[Dict], piece_end: float) -> List[Dict]:
+    """A run of words stamped with the same instant would all flash at once. Two or three: spread them up
+    to the next word that has a time of its own. A long run is text with no sound behind it (the model
+    wrote a line twice): only as many of its last words stay as there is time to show."""
+    i = 0
+    while i < len(words):
+        j = i
+        while j + 1 < len(words) and words[j + 1]["start"] - words[j]["start"] < 0.06:
+            j += 1
+        if j > i:
+            t0 = words[i]["start"]
+            t1 = words[j + 1]["start"] if j + 1 < len(words) else piece_end
+            room = max(0.0, t1 - t0)
+            keep = j - i + 1
+            if keep > 3 or room / keep < 0.07:
+                keep = max(1, min(keep, int(room / 0.12)))
+                del words[i:j + 1 - keep]
+                j = i + keep - 1
+            step = min(0.45, room / keep) if room > 0 else 0.0
+            for n in range(i, j + 1):
+                words[n]["start"] = t0 + (n - i) * step
+                words[n]["end"] = max(words[n]["start"] + 0.08,
+                                      min(words[n]["start"] + step, max(words[n]["end"], words[n]["start"] + 0.12)))
+        i = j + 1
+    return words
 
 
 def _speech_chunks(wav: str, duration: float, target: float = 13.0, search: float = 3.0) -> List[Tuple[float, float]]:
@@ -230,6 +460,14 @@ def romanize_words(words: List[Dict], names: bool = True) -> List[Dict]:
             "YouTubers write it (e.g. मुझे→mujhe, पता→pata, नहीं→nahi, भाई→bhai, यार→yaar). "
             "English words written in Devanagari go back to their normal English spelling "
             "(बट→but, गेम→game). Words already in Latin script stay as they are. "
+            + ("" if names else
+               "The words are one spoken passage, in order: read it as sentences first, the meaning shows "
+               "which words are English said in a Hindi sentence (चूज/चूस next to 'English word' or "
+               "'pick karo' is choose, माइंड→mind, डर्टी→dirty, सिलेक्ट→select, व्यूस→views). "
+               "The speech-to-text mishears over game sound. Where a word is clearly a common word heard "
+               "wrong, write the word that was said: बाई/बई/वाई→bhai (never bye or bai), आवत/आवद/आवाद→awaaz, "
+               "रड़ी/रेडी→ready, बोड़→bol, बुड़े→buddhe, तुमारी→tumhari. Standard spellings: awaaz, bhai, "
+               "yaar, nahi, kya, hai. Only fix what the sentence makes obvious; never add or drop a word. ")
             + (f"These names / English words are already written in Latin elsewhere in the same clip: "
                f"{', '.join(latin[:40])}. A Devanagari word that is one of them spoken again or misheard "
                "(कोली when Kohli is in the list; आरन मैं when Iron Man is) is written as that name, still one "
@@ -844,6 +1082,7 @@ def write_captions(words: List[Dict], path: str, y: int, preset_name: str,
                    lift: Optional[List[Tuple[float, float]]] = None, lift_px: int = 230) -> bool:
     """`lift`: time ranges when something sits where the captions are (a glass card under the chin):
     the caption lines that show then are drawn `lift_px` higher."""
+    words = [w for w in words if not w.get("hide")]  # a word no model was sure of: better no caption than a wrong one
     if not words:
         return False
     p = dict(CAPTION_PRESETS.get(preset_name, CAPTION_PRESETS["default"]))

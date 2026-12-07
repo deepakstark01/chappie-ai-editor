@@ -69,6 +69,27 @@ WHISPER_CPP_BIN = os.path.expanduser(
 WHISPER_CPP_MODEL = os.path.expanduser(
     os.getenv("WHISPER_CPP_MODEL", r"~/tools/whisper.cpp/models/ggml-large-v3-turbo-q5_0.bin").strip()
 )
+# Optional second model for the caption words of gameplay shorts: a Whisper trained on Hindi-English speech
+# that writes Roman Hinglish itself (Oriserve Whisper-Hindi2Hinglish-Apex, ggml). Used only if the file is there.
+WHISPER_CPP_CAPTION_MODEL = os.path.expanduser(
+    os.getenv("WHISPER_CPP_CAPTION_MODEL", r"~/tools/whisper.cpp/models/ggml-apex-hinglish-q8_0.bin").strip()
+)
+# Which Whisper the caption model is built on (for exact word times): large.v3.turbo | large.v3 | large.v2 | "" = off
+WHISPER_CPP_CAPTION_DTW = os.getenv("WHISPER_CPP_CAPTION_DTW", "large.v3.turbo").strip()
+# Second opinion on gameplay caption words: a second Hinglish Whisper hears every piece too; where the two
+# disagree the word is in doubt. off | hide (doubtful words are not shown) | gemma (Gemma listens to the
+# piece too: two of the three must agree on the word, otherwise it is not shown).
+CAPTION_CHECK = os.getenv("CAPTION_CHECK", "hide").strip().lower()
+WHISPER_CPP_CHECK_MODEL = os.path.expanduser(
+    os.getenv("WHISPER_CPP_CHECK_MODEL", r"~/tools/whisper.cpp/models/ggml-hindi2hinglish-prime-q8_0.bin").strip()
+)
+WHISPER_CPP_CHECK_DTW = os.getenv("WHISPER_CPP_CHECK_DTW", "large.v3").strip()
+CAPTION_CHECK_LLM = os.getenv("CAPTION_CHECK_LLM", "").strip()  # Ollama model that can hear audio; "" = OLLAMA_MODEL
+# Where the caption model drops a line, this one fills in (full large-v3 hears noisy speech better than the
+# turbo model, 4x slower: fine for a few seconds of a short). Falls back to WHISPER_CPP_MODEL if the file is missing.
+WHISPER_CPP_FALLBACK_MODEL = os.path.expanduser(
+    os.getenv("WHISPER_CPP_FALLBACK_MODEL", r"~/tools/whisper.cpp/models/ggml-large-v3.bin").strip()
+)
 WHISPER_CPP_VAD_MODEL = os.path.expanduser(
     os.getenv("WHISPER_CPP_VAD_MODEL", r"~/tools/whisper.cpp/models/ggml-silero-v5.1.2.bin").strip()
 )
@@ -151,6 +172,8 @@ BGM_VOLUME = float(os.getenv("BGM_VOLUME", "0.22"))
 # BGM_SYNTH=true: use a simple built-in beat when BGM_DIR is empty (off by default: user wants SFX only).
 BGM_SYNTH = os.getenv("BGM_SYNTH", "false").strip().lower() != "false"
 # Drop the pauses between sentences (jump cuts).
+# Gameplay caption words: speech = each stretch of speech transcribed on its own | classic = whole clip at once
+CAPTION_WORDS = os.getenv("CAPTION_WORDS", "speech").strip().lower()
 JUMP_CUTS = os.getenv("JUMP_CUTS", "true").strip().lower() != "false"
 # Whoosh / boom / pop. Put your own whoosh*.wav, boom*.wav, pop*.wav in assets/sfx to override.
 SFX_ENABLED = os.getenv("SFX", "true").strip().lower() != "false"

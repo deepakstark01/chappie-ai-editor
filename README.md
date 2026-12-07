@@ -90,6 +90,24 @@ models\download-ggml-model.cmd large-v3-turbo-q5_0   # speech model
 models\download-vad-model.cmd silero-v5.1.2          # voice-activity model (pause detection)
 ```
 
+#### Caption models (optional, better Hinglish captions on gameplay)
+Game sound and several voices make the turbo model mishear words. With these files in the same
+`models\` folder, the caption words of gameplay shorts are heard by a Whisper trained on Hindi-English
+speech (it writes Roman Hinglish itself), and a second Hinglish Whisper hears every line too. Where the
+two hear a word differently, the word is not shown (a missing word is better than a wrong one); where the
+first one drops a line, the second one's line is used. Word timing comes from the model's alignment
+(DTW), so captions stay on the voice. Without these files everything works as before.
+```powershell
+cd $HOME\tools\whisper.cpp\models
+curl.exe -L -O https://huggingface.co/gouravg8/gtm-hi2hing-ggml/resolve/main/ggml-apex-hinglish-q8_0.bin                           # 834 MB
+curl.exe -L -O https://huggingface.co/BuilderHelm/Whisper-Hindi2Hinglish-Prime-GGML/resolve/main/ggml-hindi2hinglish-prime-q8_0.bin  # 1.7 GB
+curl.exe -L -O https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3.bin                                          # 2.9 GB, optional
+```
+They are ggml builds of [Oriserve/Whisper-Hindi2Hinglish-Apex](https://huggingface.co/Oriserve/Whisper-Hindi2Hinglish-Apex)
+and [Oriserve/Whisper-Hindi2Hinglish-Prime](https://huggingface.co/Oriserve/Whisper-Hindi2Hinglish-Prime) (Apache-2.0).
+In `.env`: `CAPTION_CHECK=gemma` lets Gemma listen too and keeps a word two of the three agree on;
+`CAPTION_CHECK=off` shows the first model's words as they are; `CAPTION_WORDS=classic` goes back to the old way.
+
 ### 4. Face detection model (facecam layout)
 Download `face_detection_yunet_2023mar.onnx` from
 [OpenCV Zoo](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet)
