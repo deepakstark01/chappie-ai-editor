@@ -163,8 +163,10 @@ def render(video: str, items: List[Dict], out: str, work: str, size: Tuple[int, 
     for i in range(1, len(segs) + 1):
         fc.append(f"[{last}][{i}:v]overlay=eof_action=pass:format=auto[v{i}]")
         last = f"v{i}"
-    cmd += ["-filter_complex", ";".join(fc), "-map", f"[{last}]", "-map", "0:a", "-c:v", "libx264", "-crf", "18",
-            "-preset", "medium", "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", out]
+    from ..config import video_encode_args
+
+    cmd += ["-filter_complex", ";".join(fc), "-map", f"[{last}]", "-map", "0:a"] + video_encode_args("18") + \
+           ["-c:a", "copy", "-movflags", "+faststart", out]
     p2 = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if p2.returncode != 0 or not os.path.isfile(out) or os.path.getsize(out) < 50_000:
         print(f"[opus] overlay failed: {p2.stderr.strip()[-400:]}", flush=True)

@@ -13,6 +13,7 @@ import {
 import timing from "./timing.json";
 import { EmojiBurst, Keyword, OverlayProps } from "./types";
 import { CardsLayer, SubscribeEnd } from "./Cards";
+import { FunLayer } from "./Fun";
 
 const EMOJI_FONT = '"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
 const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
@@ -286,6 +287,7 @@ export const Overlay: React.FC<OverlayProps> = (p) => {
         <EmojiPop key={`e${i}`} e={e} y={p.captionY} seed={i}
           side={p.gameHeight > p.height * 0.9 ? (i % 2 ? 1 : -1) : 0} />
       ))}
+      <FunLayer fx={p.fx || []} stickers={p.stickers || []} top={p.gameTop} height={p.gameHeight} />
       <CardsLayer cards={p.cards || []} marks={p.marks || []} L={p} />
       {p.look === "venom" ? (
         p.endCard ? <SubscribeEnd L={p} seconds={timing.endCard} duration={p.duration} /> : null

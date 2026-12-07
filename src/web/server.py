@@ -1,0 +1,905 @@
+"""Chappie web interface: talk to Chappie from the phone or any browser.
+
+    python chappie_web.py            # http://<this PC>:8765
+
+One password (CHAPPIE_WEB_PASSWORD in .env, made on first start) protects everything.
+Only the standard library is used. Shorts jobs started here run one at a time and
+wait while another shorts run is busy on this PC (16 GB RAM).
+"""
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import shutil
+import socket
+import subprocess
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any, Dict, List, Optional
+from urllib.parse import parse_qs, quote, unquote, urlparse
+
+from src.assistant.voice_assistant import Chappie
+from src.core.queue import JobStatus
+from src.skills.shorts_skill import ShortsSkill, find_youtube_url
+from src.utils.config import PROJECT_ROOT, section
+from src.utils.logger import get_logger
+
+logger = get_logger("web")
+
+STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
+STATIC_FILES = {  # page assets served from STATIC_DIR without login
+    "/tailwind.js": "text/javascript; charset=utf-8",
+    "/logo-192.png": "image/png",
+    "/logo-512.png": "image/png",
+    "/manifest.webmanifest": "application/manifest+json",
+}
+NIGHT_LOGS = os.path.join(PROJECT_ROOT, "night_logs")
+COOKIE = "chappie_session"
+MAX_BODY = 64 * 1024
+MAX_MESSAGES = 300
+UPLOAD_EXTS = (".mp4", ".mkv", ".mov", ".webm", ".m4v")
+MAX_UPLOAD = 12 * 1024 ** 3   # one uploaded video
+KEEP_FREE = 5 * 1024 ** 3     # disk space an upload must leave free
+UPLOAD_KEEP_DAYS = 7          # uploaded sources older than this are removed at start
+LOGIN_TRIES = 5          # wrong passwords allowed ...
+LOGIN_LOCK_SECONDS = 300  # ... before logins are refused for this long
+
+
+SETTINGS_FILE = os.path.join(PROJECT_ROOT, "data", "web_settings.json")
+# What each local model is good for (shown under the model pickers). Models not listed get their size only.
+MODEL_INFO = {
+    "gemma4:12b": "Recommended: the stable one. Hears audio, best Hinglish spelling, follows rules. ~9 GB, fast.",
+    "gemma4:26b-a4b-it-qat": "Maybe better edit ideas, less stable. No audio, weaker Hinglish spelling. 15 GB, slower, needs free RAM.",
+    "gpt-oss:20b": "OpenAI open model, text only. 13 GB. Test result unclear: no stickers, a misspelt keyword.",
+}
+# Star ratings (0-5) per skill, from the tests on 2026-12-08; the user can change them in the page.
+SKILLS = {"edit": "Edit ideas", "hinglish": "Hinglish", "stable": "Stable", "audio": "Hears audio", "speed": "Speed"}
+RATINGS = {
+    "gemma4:12b": {"edit": 4, "hinglish": 4, "stable": 5, "audio": 4, "speed": 4},
+    "gemma4:26b-a4b-it-qat": {"edit": 4, "hinglish": 2, "stable": 3, "audio": 0, "speed": 3},
+    "gpt-oss:20b": {"edit": 2, "hinglish": 2, "stable": 3, "audio": 0, "speed": 3},
+}
+NON_CHAT = ("embed", "whisper", "minilm")  # models that cannot chat
+
+
+def ollama_url() -> str:
+    return str((section("ollama") or {}).get("base_url", "http://localhost:11434")).rstrip("/")
+
+
+def list_models(user_ratings: Optional[Dict[str, Dict[str, int]]] = None) -> List[Dict[str, Any]]:
+    """Local Ollama models that can chat: name, size, note, star ratings (the user's own edits win).
+    [] when Ollama is not running."""
+    import urllib.request
+
+    try:
+        with urllib.request.urlopen(ollama_url() + "/api/tags", timeout=5) as r:
+            tags = json.loads(r.read().decode("utf-8")).get("models", [])
+    except Exception:
+        return []
+    out = []
+    for m in tags:
+        name = str(m.get("name", ""))
+        if not name or any(k in name.lower() for k in NON_CHAT):
+            continue
+        gb = round((m.get("size") or 0) / 1024 ** 3, 1)
+        stars = dict(RATINGS.get(name, {}), **((user_ratings or {}).get(name) or {}))
+        out.append({"name": name, "gb": gb, "note": MODEL_INFO.get(name, f"{gb} GB. No notes yet."), "stars": stars})
+    known = list(MODEL_INFO)
+    out.sort(key=lambda m: (known.index(m["name"]) if m["name"] in known else 99, m["name"]))
+    return out
+
+
+def load_settings() -> Dict[str, Any]:
+    try:
+        with open(SETTINGS_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_settings(data: Dict[str, Any]) -> None:
+    try:
+        os.makedirs(os.path.dirname(SETTINGS_FILE), exist_ok=True)
+        with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+    except OSError:
+        logger.error("could not save web settings")
+
+
+def footage_choice(on: Any, text: str):
+    """What the b-roll box asks for: None = no b-roll, True = Gemma finds the footage itself,
+    or the trailer / clip links and searches typed there (one per line, or comma)."""
+    if str(on).strip().lower() not in ("1", "true", "on", "yes"):
+        return None
+    items = [" ".join(x.split()) for x in re.split(r"[\r\n,]+", text or "")]
+    return [x[:300] for x in items if x][:8] or True
+
+
+def footage_note(footage) -> str:
+    if not footage:
+        return ""
+    return " (b-roll: AI finds footage)" if footage is True else f" (b-roll: {len(footage)} links)"
+
+
+# --------------------------------------------------------------------------- progress
+CLIP_RE = re.compile(r"\[clip/local\] (\d+)/(\d+)")
+CHUNK_RE = re.compile(r"\[highlights\] chunk (\d+)/(\d+)")
+
+
+def read_tail(path: str, size: int = 300_000) -> str:
+    try:
+        with open(path, "rb") as f:
+            f.seek(max(0, os.path.getsize(path) - size))
+            return f.read().decode("utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def parse_progress(text: str) -> Dict[str, Any]:
+    """Where a shorts run is, read from its log: stage, short i of n, rough percent."""
+    clips = CLIP_RE.findall(text)
+    if clips:
+        i, n = int(clips[-1][0]), max(1, int(clips[-1][1]))
+        return {"stage": "clip", "clip": i, "total": n, "percent": min(99, int(42 + 58 * (i - 1) / n))}
+    if "[download/clips]" in text or "[pipeline/local]" in text:
+        return {"stage": "cut", "percent": 40}
+    chunks = CHUNK_RE.findall(text)
+    if chunks:
+        a, b = int(chunks[-1][0]), max(1, int(chunks[-1][1]))
+        return {"stage": "highlights", "percent": 30 + int(9 * (a - 1) / b)}
+    if "[highlights]" in text:
+        return {"stage": "highlights", "percent": 30}
+    if "[transcribe" in text:
+        return {"stage": "transcribe", "percent": 10}
+    return {"stage": "download", "percent": 2}
+
+
+class ProgressTracker:
+    """Remembers when each short of a run started, to say how long is left."""
+
+    def __init__(self):
+        self.runs: Dict[str, Dict[str, Any]] = {}
+
+    def update(self, key: str, prog: Dict[str, Any], now: float) -> Dict[str, Any]:
+        run = self.runs.get(key)
+        clip = prog.get("clip")
+        if run is None or (clip and run["clips"] and clip < max(run["clips"])):  # a new run on the same log
+            run = self.runs[key] = {"first": now, "clips": {}}
+        if clip:
+            run["clips"].setdefault(clip, now)
+        out = dict(prog, seen=int(now - run["first"]), eta=None)
+        clips = run["clips"]
+        if clip and len(clips) >= 2 and clip > min(clips):
+            first = min(clips)
+            per = (clips[clip] - clips[first]) / (clip - first)
+            out["eta"] = max(0, int(per * (prog["total"] - clip + 1) - (now - clips[clip])))
+        return out
+
+    def forget(self, keep: List[str]) -> None:
+        for key in [k for k in self.runs if k not in keep]:
+            del self.runs[key]
+
+
+# --------------------------------------------------------------------------- password
+def load_password() -> str:
+    """CHAPPIE_WEB_PASSWORD from the environment / .env; made and saved to .env on first start."""
+    pw = os.getenv("CHAPPIE_WEB_PASSWORD", "").strip()
+    if pw:
+        return pw
+    pw = secrets.token_urlsafe(9)
+    env_path = os.path.join(PROJECT_ROOT, ".env")
+    with open(env_path, "a", encoding="utf-8") as f:
+        f.write(f"\nCHAPPIE_WEB_PASSWORD={pw}\n")
+    print(f"New web password saved to {env_path}")
+    return pw
+
+
+def session_token(password: str) -> str:
+    return hmac.new(password.encode("utf-8"), b"chappie-web-session-v1", hashlib.sha256).hexdigest()
+
+
+# --------------------------------------------------------------------------- other shorts runs on this PC
+class ExternalRuns:
+    """Looks for shorts runs started outside this server (a .bat window, Chappie in a terminal)."""
+
+    def __init__(self):
+        self.own_pids: set = set()
+        self.busy = False
+        self.line = ""
+        self.log = ""
+        self.log_path = ""
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def check(self) -> bool:
+        cmd = ("Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | "
+               "Where-Object { $_.CommandLine -match 'main\\.py' } | "
+               "ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId)\" }")
+        try:
+            out = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", cmd],
+                capture_output=True, text=True, timeout=60,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            ).stdout
+        except Exception as e:
+            logger.error(f"process check failed: {e}")
+            return self.busy
+        own = set(self.own_pids)
+        found = False
+        for row in out.split("\n"):
+            parts = row.split()
+            if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
+                if int(parts[0]) not in own and int(parts[1]) not in own:
+                    found = True
+        self.busy = found
+        self.line, self.log = self._last_log_line() if found else ("", "")
+        self.log_path = os.path.join(NIGHT_LOGS, self.log) if self.log else ""
+        return found
+
+    @staticmethod
+    def _last_log_line():
+        try:
+            logs = [os.path.join(NIGHT_LOGS, n) for n in os.listdir(NIGHT_LOGS) if n.endswith(".log")]
+            newest = max(logs, key=os.path.getmtime)
+            with open(newest, "rb") as f:
+                f.seek(max(0, os.path.getsize(newest) - 4096))
+                tail = f.read().decode("utf-8", errors="replace")
+            lines = [s.strip() for s in re.split(r"[\r\n]+", tail) if s.strip()]
+            return (lines[-1][:200] if lines else ""), os.path.basename(newest)
+        except (OSError, ValueError):
+            return "", ""
+
+    def _loop(self):
+        while True:
+            self.check()
+            time.sleep(20)
+
+
+class QueuedShortsSkill(ShortsSkill):
+    """Shorts jobs one after another, and never beside another shorts run on this PC."""
+
+    def __init__(self, external: ExternalRuns, **kwargs):
+        super().__init__(**kwargs)
+        self.external = external
+        self.waiting: List[str] = []
+        self.started: Dict[str, float] = {}
+        self._gate = threading.Lock()
+
+    def _spawn(self, args, extra_env=None):
+        proc = super()._spawn(args, extra_env)
+        self.external.own_pids.add(proc.pid)
+        return proc
+
+    def _run_job(self, job_id: str, args: List[str]) -> None:
+        self.waiting.append(job_id)
+        try:
+            with self._gate:
+                while self.external.check():
+                    if self._cancelled(job_id):
+                        return
+                    time.sleep(20)
+                if self._cancelled(job_id):
+                    return
+                self.waiting.remove(job_id)
+                self.started[job_id] = time.time()
+                super()._run_job(job_id, args)
+        finally:
+            self.started.pop(job_id, None)
+            if job_id in self.waiting:
+                self.waiting.remove(job_id)
+
+    def _cancelled(self, job_id: str) -> bool:
+        job = self.jobs.get_job(job_id)
+        return bool(job and job.status == JobStatus.CANCELLED)
+
+    def cancel(self, job_id: Optional[str] = None) -> int:
+        stopped = super().cancel(job_id)
+        for jid in ([job_id] if job_id else list(self.waiting)):
+            if jid in self.waiting and not self._cancelled(jid):
+                self.jobs.cancel_job(jid)
+                stopped += 1
+        return stopped
+
+    def status(self) -> str:
+        text = super().status()
+        if self.waiting and not self._procs:
+            text = f"{len(self.waiting)} shorts job line mein hai (PC par dusra run chal raha hai)."
+        elif self.waiting:
+            text += f" {len(self.waiting)} job line mein hai."
+        elif self.external.busy and not self._procs:
+            text = "PC par ek shorts run chal raha hai (Chappie ke bahar se start hua)."
+        return text
+
+
+# --------------------------------------------------------------------------- app state
+class App:
+    def __init__(self):
+        self.password = load_password()
+        self.token = session_token(self.password)
+        self.external = ExternalRuns()
+        self.bot = Chappie(voice=False)
+        self.bot.shorts = QueuedShortsSkill(
+            external=self.external, job_manager=self.bot.job_manager, notify=self.notify)
+        self.shorts_root = os.path.realpath(self.bot.shorts.shorts_folder)
+        upload_dir = os.path.expanduser(str((section("web") or {}).get("upload_dir", os.path.join("data", "uploads"))))
+        self.upload_dir = upload_dir if os.path.isabs(upload_dir) else os.path.join(PROJECT_ROOT, upload_dir)
+        os.makedirs(self.upload_dir, exist_ok=True)
+        self._clean_uploads()
+        self.messages: List[Dict[str, Any]] = []
+        self._next_id = 1
+        self._lock = threading.Lock()
+        self._brain = threading.Lock()  # Chappie.handle is not thread-safe
+        self.thinking = 0
+        self._fails: List[float] = []
+        self.tracker = ProgressTracker()
+        self._progress_lock = threading.Lock()
+        self.settings = load_settings()
+        if self.settings.get("chat_model"):
+            self.bot.ollama.model_name = self.settings["chat_model"]
+        threading.Thread(target=self._progress_loop, daemon=True).start()
+
+    # ---- models
+    def set_model(self, kind: str, name: str) -> str:
+        """kind "chat" = Chappie's brain (takes effect now); "edit" = default for new shorts jobs."""
+        names = [m["name"] for m in list_models()]
+        if name and name not in names:
+            raise ValueError(f"Model not found in Ollama: {name}")
+        if kind == "chat":
+            with self._brain:  # not while a chat answer is being made
+                self.bot.ollama.model_name = name or "gemma4:12b"
+        self.settings[f"{kind}_model"] = name
+        save_settings(self.settings)
+        return name
+
+    def set_rating(self, model: str, skill: str, stars: int) -> None:
+        if skill not in SKILLS or not 0 <= stars <= 5 or not model:
+            raise ValueError("bad rating")
+        self.settings.setdefault("ratings", {}).setdefault(model, {})[skill] = stars
+        save_settings(self.settings)
+
+    def models(self) -> List[Dict[str, Any]]:
+        return list_models(self.settings.get("ratings"))
+
+    # ---- chat
+    def add_message(self, role: str, text: str) -> None:
+        with self._lock:
+            self.messages.append({"id": self._next_id, "role": role, "text": text, "ts": time.time()})
+            self._next_id += 1
+            del self.messages[:-MAX_MESSAGES]
+
+    def notify(self, text: str) -> None:
+        """Job finished / failed: shown in the chat."""
+        self.bot.memory.add_interaction("assistant", text)
+        self.add_message("chappie", text)
+
+    def chat(self, text: str) -> None:
+        self.add_message("user", text)
+        with self._lock:
+            self.thinking += 1
+
+        def work():
+            try:
+                with self._brain:
+                    reply = self.bot.handle(text)
+                    self.bot.is_running = True  # "exit" must not stop the server
+            except Exception as e:
+                logger.exception("chat failed")
+                reply = f"Something went wrong: {e}"
+            finally:
+                with self._lock:
+                    self.thinking -= 1
+            self.add_message("chappie", reply)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _edit_model(self, model: str) -> Optional[str]:
+        model = (model or self.settings.get("edit_model") or "").strip()
+        if model and model not in [m["name"] for m in list_models()]:
+            raise ValueError(f"Model not found in Ollama: {model}")
+        return model or None
+
+    def _queued_reply(self, first: str) -> str:
+        if self.bot.shorts.waiting or self.external.busy:
+            return first + " It is in the queue and starts when the current run finishes."
+        return first + " Job started."
+
+    def make_shorts(self, url: str, num_clips: int, watermark: str, section_range: str,
+                    crop: str = "", footage=None, model: str = "") -> str:
+        link = find_youtube_url(url)
+        if not link:
+            raise ValueError("That is not a valid YouTube link.")
+        model = self._edit_model(model)
+        footage = footage if crop == "face" else None  # b-roll is for talking head only
+        self.add_message("user", f"{num_clips} shorts: {link}" + footage_note(footage)
+                         + (f" (model: {model})" if model else ""))
+        self.bot.shorts.make_shorts(
+            source=link, num_clips=max(1, min(60, num_clips)),
+            watermark=watermark or None, section_range=section_range or None,
+            crop=crop or None, broll=footage, model=model)
+        reply = self._queued_reply("Shorts job added.")
+        self.add_message("chappie", reply)
+        return reply
+
+    # ---- uploads
+    def _clean_uploads(self) -> None:
+        limit = time.time() - UPLOAD_KEEP_DAYS * 86400
+        for name in os.listdir(self.upload_dir):
+            full = os.path.join(self.upload_dir, name)
+            try:
+                if os.path.isfile(full) and (name.endswith(".part") or os.path.getmtime(full) < limit):
+                    os.remove(full)
+            except OSError:
+                pass
+
+    def upload_target(self, name: str, size: int) -> str:
+        """Where an uploaded video is saved. Raises ValueError with a message for the user."""
+        base = os.path.basename(name.replace("\\", "/"))
+        stem, ext = os.path.splitext(base)
+        if ext.lower() not in UPLOAD_EXTS:
+            raise ValueError("Only video files: " + ", ".join(UPLOAD_EXTS))
+        if size <= 0:
+            raise ValueError("The file is empty.")
+        if size > MAX_UPLOAD:
+            raise ValueError(f"The file is too big (limit {MAX_UPLOAD // 1024 ** 3} GB).")
+        if shutil.disk_usage(self.upload_dir).free - size < KEEP_FREE:
+            raise ValueError("Not enough free disk space on the PC.")
+        stem = re.sub(r"[^A-Za-z0-9 _-]+", "_", stem).strip(" ._")[:60] or "video"
+        return os.path.join(self.upload_dir, f"{time.strftime('%Y%m%d_%H%M%S')}_{stem}{ext.lower()}")
+
+    def make_from_file(self, path: str, num_clips: int, crop: str, watermark: str,
+                       footage=None, model: str = "") -> str:
+        model = self._edit_model(model)
+        footage = footage if crop == "face" else None  # b-roll is for talking head only
+        self.add_message("user", f"{num_clips} shorts: {os.path.basename(path)} (upload)"
+                         + footage_note(footage) + (f" (model: {model})" if model else ""))
+        self.bot.shorts.make_shorts(
+            source=path, num_clips=max(1, min(60, num_clips)),
+            crop=crop or None, watermark=watermark or None, broll=footage, model=model)
+        reply = self._queued_reply("Video received.")
+        self.add_message("chappie", reply)
+        return reply
+
+    def cancel_jobs(self, job_id: Optional[str] = None) -> str:
+        n = self.bot.shorts.cancel(job_id or None)
+        if job_id:
+            reply = "Job stopped." if n else "That job is not running any more."
+        else:
+            reply = f"Stopped {n} job{'s' if n != 1 else ''}." if n else "No Chappie job was running."
+        self.add_message("chappie", reply)
+        return reply
+
+    def job_log(self, job_id: str, lines: int = 200) -> Dict[str, Any]:
+        """Last lines of a job's log ("ext" = the run started outside Chappie)."""
+        if job_id == "ext":
+            path, title = self.external.log_path, self.external.log
+        elif re.fullmatch(r"[0-9a-f-]{36}", job_id or ""):
+            path, title = os.path.join(self.bot.shorts.log_dir, f"{job_id}.log"), job_id[:8]
+        else:
+            return {"title": "", "lines": []}
+        text = read_tail(path, 200_000) if path else ""
+        rows = [s.rstrip() for s in re.split(r"[\r\n]+", text) if s.strip()]
+        # drop terminal control codes (progress bars) so the log reads clean
+        rows = [re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", s) for s in rows]
+        return {"title": title, "lines": [s for s in rows if s.strip()][-lines:]}
+
+    # ---- progress
+    def progress(self) -> Dict[str, Dict[str, Any]]:
+        """Progress of every running job ("ext" = a run started outside Chappie)."""
+        shorts, now, out = self.bot.shorts, time.time(), {}
+        with self._progress_lock:
+            for jid in list(shorts._procs):
+                text = read_tail(os.path.join(shorts.log_dir, f"{jid}.log"))
+                out[jid] = self.tracker.update(jid, parse_progress(text), now)
+                out[jid]["elapsed"] = int(now - shorts.started.get(jid, now))
+            if self.external.busy and self.external.log_path:
+                key = "ext:" + self.external.log_path
+                out["ext"] = self.tracker.update(key, parse_progress(read_tail(self.external.log_path)), now)
+                out[key] = out["ext"]
+            self.tracker.forget(list(out))
+            out.pop("ext:" + self.external.log_path, None)
+        return out
+
+    def _progress_loop(self) -> None:
+        """Sample also while nobody has the page open, so the time left is known when they look."""
+        while True:
+            try:
+                self.progress()
+            except Exception:
+                logger.exception("progress sample failed")
+            time.sleep(10)
+
+    # ---- status
+    def state(self, after: int) -> Dict[str, Any]:
+        shorts = self.bot.shorts
+        progress = self.progress()
+        jobs = []
+        for jid in list(shorts._procs) + list(shorts.waiting):
+            job = shorts.jobs.get_job(jid)
+            if not job:
+                continue
+            running = jid in shorts._procs
+            line = shorts._progress.get(jid, "")
+            jobs.append({
+                "id": jid,
+                "source": str(job.params.get("source", "")),
+                "num_clips": job.params.get("num_clips"),
+                "crop": job.params.get("crop"),
+                "model": job.params.get("model") or self.settings.get("edit_model") or "default",
+                "created": job.created_at.timestamp(),
+                "state": "running" if running else "queued",
+                "line": line[:200],
+                "progress": progress.get(jid) if running else None,
+            })
+        live = {j["id"] for j in jobs}
+        history = []
+        for job in shorts.jobs.recent_jobs(30):
+            if job.name != "Make Shorts" or job.id in live or job.status.value in ("pending", "in_progress"):
+                continue
+            history.append({
+                "id": job.id, "source": str(job.params.get("source", "")), "num_clips": job.params.get("num_clips"),
+                "model": job.params.get("model") or "default", "state": job.status.value,
+                "created": job.created_at.timestamp(), "updated": job.updated_at.timestamp(),
+                "error": (job.error_message or "")[:200], "made": len((job.result or {}).get("shorts", []) or []),
+            })
+            if len(history) >= 8:
+                break
+        with self._lock:
+            messages = [m for m in self.messages if m["id"] > after]
+            thinking = self.thinking > 0
+        return {
+            "messages": messages,
+            "thinking": thinking,
+            "jobs": jobs,
+            "history": history,
+            "watching": shorts.watching,
+            "chat_model": self.bot.ollama.model_name,
+            "edit_model": self.settings.get("edit_model", ""),
+            "external": {"busy": self.external.busy, "line": self.external.line, "log": self.external.log,
+                         "progress": progress.get("ext")},
+        }
+
+    def shorts_list(self) -> List[Dict[str, Any]]:
+        root = self.shorts_root
+        folders = []
+        try:
+            names = [n for n in os.listdir(root) if os.path.isdir(os.path.join(root, n))]
+        except OSError:
+            return []
+        names.sort(key=lambda n: os.path.getmtime(os.path.join(root, n)), reverse=True)
+        for name in names[:40]:
+            # the run's own shorts, then each folder inside it (a re-render such as "captions fixed")
+            try:
+                inner = sorted(d for d in os.listdir(os.path.join(root, name))
+                               if os.path.isdir(os.path.join(root, name, d)))
+            except OSError:
+                continue
+            for parts in [[name]] + [[name, d] for d in inner]:
+                folder = os.path.join(root, *parts)
+                files = []
+                for f in sorted(os.listdir(folder)):
+                    if f.lower().endswith(".mp4"):
+                        files.append({
+                            "name": f,
+                            "mb": round(os.path.getsize(os.path.join(folder, f)) / 1048576, 1),
+                            "url": "/video/" + "/".join(quote(p, safe="") for p in parts + [f]),
+                        })
+                if files:
+                    folders.append({"name": " / ".join(parts), "mtime": os.path.getmtime(folder), "files": files})
+        return folders
+
+    def video_path(self, rel: str) -> Optional[str]:
+        """A finished short inside the shorts folder, or None."""
+        full = os.path.realpath(os.path.join(self.shorts_root, *rel.split("/")))
+        try:
+            inside = os.path.commonpath([full, self.shorts_root]) == self.shorts_root
+        except ValueError:
+            inside = False
+        if inside and full.lower().endswith(".mp4") and os.path.isfile(full):
+            return full
+        return None
+
+    # ---- login
+    def login(self, password: str) -> Optional[bool]:
+        """True = ok, False = wrong, None = locked after too many wrong tries."""
+        now = time.time()
+        with self._lock:
+            self._fails = [t for t in self._fails if now - t < LOGIN_LOCK_SECONDS]
+            if len(self._fails) >= LOGIN_TRIES:
+                return None
+            ok = hmac.compare_digest(password.encode("utf-8"), self.password.encode("utf-8"))
+            if not ok:
+                self._fails.append(now)
+            return ok
+
+
+# --------------------------------------------------------------------------- http
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    server_version = "Chappie"
+    app: App = None  # set in serve()
+
+    def log_message(self, fmt, *args):  # quiet: the phone polls every few seconds
+        pass
+
+    # ---- helpers
+    def _send(self, code: int, body: bytes, ctype: str, headers: Optional[Dict[str, str]] = None):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _json(self, data: Any, code: int = 200, headers: Optional[Dict[str, str]] = None):
+        self._send(code, json.dumps(data, ensure_ascii=False).encode("utf-8"),
+                   "application/json; charset=utf-8", headers)
+
+    def _authed(self) -> bool:
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            name, _, value = part.strip().partition("=")
+            if name == COOKIE and hmac.compare_digest(value, self.app.token):
+                return True
+        return False
+
+    def _body(self) -> Optional[Dict[str, Any]]:
+        """JSON body of a same-site POST, or None (an answer was already sent)."""
+        origin = self.headers.get("Origin")
+        if origin and urlparse(origin).netloc != (self.headers.get("Host") or ""):
+            self._json({"error": "bad origin"}, 403)
+            return None
+        if "application/json" not in (self.headers.get("Content-Type") or ""):
+            self._json({"error": "json only"}, 415)
+            return None
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if length < 0 or length > MAX_BODY:
+            self.close_connection = True
+            self._json({"error": "too large"}, 413)
+            return None
+        try:
+            data = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+        except (ValueError, UnicodeDecodeError):
+            data = None
+        if not isinstance(data, dict):
+            self._json({"error": "bad json"}, 400)
+            return None
+        return data
+
+    # ---- routes
+    def do_GET(self):
+        url = urlparse(self.path)
+        if url.path in ("/", "/index.html"):
+            with open(os.path.join(STATIC_DIR, "index.html"), "rb") as f:
+                return self._send(200, f.read(), "text/html; charset=utf-8")
+        if url.path in STATIC_FILES:  # page assets (Tailwind), no login needed
+            with open(os.path.join(STATIC_DIR, url.path.lstrip("/")), "rb") as f:
+                return self._send(200, f.read(), STATIC_FILES[url.path],
+                                  {"Cache-Control": "public, max-age=86400"})
+        if not self._authed():
+            return self._json({"error": "login"}, 401)
+        if url.path == "/api/models":
+            return self._json({"models": self.app.models(), "skills": SKILLS,
+                               "chat_model": self.app.bot.ollama.model_name,
+                               "edit_model": self.app.settings.get("edit_model", "")})
+        if url.path == "/api/log":
+            q = parse_qs(url.query)
+            try:
+                n = max(20, min(1000, int(q.get("lines", ["200"])[0])))
+            except ValueError:
+                n = 200
+            return self._json(self.app.job_log(q.get("id", [""])[0], n))
+        if url.path == "/api/state":
+            try:
+                after = int(parse_qs(url.query).get("after", ["0"])[0])
+            except ValueError:
+                after = 0
+            return self._json(self.app.state(after))
+        if url.path == "/api/shorts":
+            return self._json({"folders": self.app.shorts_list()})
+        if url.path.startswith("/video/"):
+            path = self.app.video_path(unquote(url.path[len("/video/"):]))
+            if not path:
+                return self._json({"error": "not found"}, 404)
+            return self._video(path, download="dl" in parse_qs(url.query))
+        self._json({"error": "not found"}, 404)
+
+    do_HEAD = do_GET
+
+    def do_POST(self):
+        url = urlparse(self.path)
+        if url.path == "/api/login":
+            data = self._body()
+            if data is None:
+                return
+            ok = self.app.login(str(data.get("password", "")))
+            if ok is None:
+                return self._json({"error": "Too many wrong tries. Try again in 5 minutes."}, 429)
+            if not ok:
+                time.sleep(1)
+                return self._json({"error": "Wrong password."}, 401)
+            cookie = f"{COOKIE}={self.app.token}; Path=/; Max-Age=2592000; HttpOnly; SameSite=Strict"
+            return self._json({"ok": True}, headers={"Set-Cookie": cookie})
+        if not self._authed():
+            self.close_connection = True  # the body is not read
+            return self._json({"error": "login"}, 401)
+        if url.path == "/api/upload":
+            return self._upload(parse_qs(url.query))
+        data = self._body()
+        if data is None:
+            return
+        if url.path == "/api/cancel":
+            return self._json({"ok": True, "reply": self.app.cancel_jobs(str(data.get("job_id") or "")[:40])})
+        if url.path == "/api/rating":
+            try:
+                self.app.set_rating(str(data.get("model", ""))[:100], str(data.get("skill", "")), int(data.get("stars", -1)))
+            except (TypeError, ValueError):
+                return self._json({"error": "bad rating"}, 400)
+            return self._json({"ok": True})
+        if url.path == "/api/model":
+            kind = str(data.get("kind", ""))
+            if kind not in ("chat", "edit"):
+                return self._json({"error": "kind must be chat or edit"}, 400)
+            try:
+                name = self.app.set_model(kind, str(data.get("model", "")).strip()[:100])
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
+            return self._json({"ok": True, "model": name})
+        if url.path == "/api/chat":
+            text = " ".join(str(data.get("text", "")).split())[:2000]
+            if not text:
+                return self._json({"error": "empty"}, 400)
+            self.app.chat(text)
+            return self._json({"ok": True})
+        if url.path == "/api/make":
+            try:
+                num = int(data.get("num_clips") or 3)
+                crop = str(data.get("crop", "")).strip()
+                reply = self.app.make_shorts(
+                    str(data.get("url", ""))[:300], num,
+                    str(data.get("watermark", "")).strip()[:60],
+                    str(data.get("section", "")).strip()[:30],
+                    crop if crop in ("auto", "face", "blur") else "",
+                    footage_choice(data.get("broll_on"), str(data.get("broll", ""))[:3000]),
+                    str(data.get("model", "")).strip()[:100])
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
+            return self._json({"ok": True, "reply": reply})
+        self._json({"error": "not found"}, 404)
+
+    def _upload(self, query: Dict[str, List[str]]):
+        """Raw video in the body: saved to the upload folder, then a shorts job is started from it."""
+        def arg(key: str, default: str = "") -> str:
+            return (query.get(key) or [default])[0].strip()
+
+        self.close_connection = True  # on an early answer the rest of the body is not read
+        origin = self.headers.get("Origin")
+        if origin and urlparse(origin).netloc != (self.headers.get("Host") or ""):
+            return self._json({"error": "bad origin"}, 403)
+        try:
+            size = int(self.headers.get("Content-Length") or 0)
+            num = int(arg("num_clips", "3") or 3)
+            target = self.app.upload_target(arg("name"), size)
+        except ValueError as e:
+            return self._json({"error": str(e) if "invalid literal" not in str(e) else "bad number"}, 400)
+        part, left = target + ".part", size
+        try:
+            with open(part, "wb") as f:
+                while left > 0:
+                    chunk = self.rfile.read(min(1048576, left))
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    left -= len(chunk)
+            if left:
+                raise OSError("upload stopped")
+            os.replace(part, target)
+        except OSError as e:
+            try:
+                os.remove(part)
+            except OSError:
+                pass
+            logger.error(f"upload failed: {e}")
+            return self._json({"error": "The upload stopped halfway."}, 400)
+        self.close_connection = False
+        crop = arg("crop")
+        try:
+            reply = self.app.make_from_file(
+                target, num, crop if crop in ("auto", "face", "blur") else "", arg("watermark")[:60],
+                footage_choice(arg("broll_on"), arg("broll")[:3000]), arg("model")[:100])
+        except ValueError as e:
+            return self._json({"error": str(e)}, 400)
+        self._json({"ok": True, "reply": reply})
+
+    def _video(self, path: str, download: bool):
+        size = os.path.getsize(path)
+        start, end, code = 0, size - 1, 200
+        m = re.match(r"bytes=(\d*)-(\d*)$", (self.headers.get("Range") or "").strip())
+        if m and (m.group(1) or m.group(2)):
+            if m.group(1):
+                start = int(m.group(1))
+                end = min(int(m.group(2)), size - 1) if m.group(2) else size - 1
+            else:
+                start = max(0, size - int(m.group(2)))
+            if start > end or start >= size:
+                return self._send(416, b"", "text/plain", {"Content-Range": f"bytes */{size}"})
+            code = 206
+        self.send_response(code)
+        self.send_header("Content-Type", "video/mp4")
+        self.send_header("Content-Length", str(end - start + 1))
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Cache-Control", "private, max-age=3600")
+        if code == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        if download:
+            name = quote(os.path.basename(path))
+            self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{name}")
+        self.end_headers()
+        if self.command == "HEAD":
+            return
+        try:
+            with open(path, "rb") as f:
+                f.seek(start)
+                left = end - start + 1
+                while left > 0:
+                    chunk = f.read(min(262144, left))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+        except (ConnectionError, OSError):
+            self.close_connection = True  # the phone stopped the video
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        """A browser that drops its connection is normal: no traceback for it."""
+        import sys
+        if isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
+            return
+        super().handle_error(request, client_address)
+
+
+def lan_addresses() -> List[str]:
+    found = []
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = info[4][0]
+            if not ip.startswith("127.") and ip not in found:
+                found.append(ip)
+    except OSError:
+        pass
+    return found
+
+
+def serve() -> None:
+    cfg = section("web") or {}
+    host = os.getenv("CHAPPIE_WEB_HOST", str(cfg.get("host", "0.0.0.0")))
+    port = int(os.getenv("CHAPPIE_WEB_PORT", cfg.get("port", 8765)))
+    Handler.app = App()
+    server = Server((host, port), Handler)
+    print("CHAPPIE web interface chalu hai.")
+    print(f"  Is PC par:        http://localhost:{port}")
+    for ip in lan_addresses():
+        print(f"  Phone / network:  http://{ip}:{port}")
+    print(f"  Password:         {Handler.app.password}   (.env: CHAPPIE_WEB_PASSWORD)")
+    print("Band karne ke liye Ctrl+C.")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        Handler.app.bot.shorts.stop_watch()
+        server.server_close()

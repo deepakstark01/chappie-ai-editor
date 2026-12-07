@@ -17,6 +17,13 @@ export type Card = {
   face?: [number, number, number, number];
 };
 
+/** Fun layer screen effect (FUN_FX=on). d = seconds. */
+export type FunFx = { t: number; d: number; fx: "impact" | "glitch" | "vhs" | "light-leak" | "speed-lines" };
+/** Animated sticker: Noto emoji (Lottie JSON) or a GIPHY GIF; src is under assets/. */
+export type Sticker = { t: number; d: number; kind: "lottie" | "gif"; src: string; w?: number; h?: number; label?: string;
+  /** GIPHY sticker (transparent cut-out) rather than a rectangular GIF. */ cut?: boolean;
+  /** Screen place (px, top-left) and width, picked clear of everything else. */ x?: number; y?: number; size?: number };
+
 export type OverlayProps = {
   fps: number;
   duration: number; // seconds
@@ -43,6 +50,9 @@ export type OverlayProps = {
   cards?: Card[];
   /** "venom" = clean UI look (subscribe end card); "classic" = the punchy look. */
   look?: string;
+  /** Fun layer (FUN_FX=on): screen effects and animated stickers. */
+  fx?: FunFx[];
+  stickers?: Sticker[];
 };
 
 export const defaultProps: OverlayProps = {

@@ -138,6 +138,24 @@ MOTION_ENGINE = os.getenv("MOTION_ENGINE", "pil").strip().lower()
 FX_EFFECTS = os.getenv("FX_EFFECTS", "auto").strip().lower()
 # HTML/CSS UI cards (info / list / sticker / tag / comment bar) via Remotion: on / off
 UI_CARDS = os.getenv("UI_CARDS", "on").strip().lower()
+# Video encoder for the edit passes: libx264 (CPU) | amf (AMD GPU, ~5x faster, same look) | nvenc (NVIDIA GPU)
+VIDEO_ENCODER = os.getenv("VIDEO_ENCODER", "libx264").strip().lower()
+
+
+def video_encode_args(crf: str = "18", preset: str = "medium") -> list:
+    """ffmpeg video-encoder arguments for VIDEO_ENCODER at about the quality of libx264 -crf `crf`."""
+    q = str(crf)
+    if VIDEO_ENCODER == "amf":
+        return ["-c:v", "h264_amf", "-quality", "quality", "-rc", "cqp", "-qp_i", q, "-qp_p", str(int(q) + 2),
+                "-qp_b", str(int(q) + 4), "-pix_fmt", "yuv420p"]
+    if VIDEO_ENCODER == "nvenc":
+        return ["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", q, "-b:v", "0", "-pix_fmt", "yuv420p"]
+    return ["-c:v", "libx264", "-preset", preset, "-crf", q, "-pix_fmt", "yuv420p"]
+# Fun layer (off until compared with the baseline): screen effects (impact lines, glitch, VHS, light leak,
+# speed lines), animated emoji stickers (Google Noto, downloaded once) and, with a GIPHY_API_KEY, one reaction
+# GIF when the moment clearly calls for it. Each short avoids the effects the last shorts used.
+FUN_FX = os.getenv("FUN_FX", "off").strip().lower()
+GIPHY_API_KEY = os.getenv("GIPHY_API_KEY", "").strip()
 # Editing style (Opus Motion Library tadka): clean (default, off until tested) | auto (Gemma picks) | hype | meme
 SHORTS_STYLE = os.getenv("SHORTS_STYLE", "clean").strip().lower()
 # B-roll on talking-head shorts: footage of what the speaker names (found on YouTube), cut in over the voice: on / off

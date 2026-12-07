@@ -28,6 +28,8 @@ const windows = [
   ...props.hits.map((h) => [h, h + timing.shockLen]),
   ...(props.marks || []).map((m) => [m.t, m.t + 1.3]),
   ...(props.cards || []).map((c) => [c.t, c.t + c.d]),
+  ...(props.fx || []).map((c) => [c.t, c.t + c.d]),
+  ...(props.stickers || []).map((c) => [c.t, c.t + c.d]),
   ...(props.endCard ? [[props.duration - timing.endCard, props.duration]] : []),
 ]
   .map(([a, b]) => [Math.max(0, Math.floor(a * fps) - 2), Math.min(last, Math.ceil(b * fps) + 2)])

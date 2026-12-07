@@ -10,9 +10,12 @@
   "dependencies": {
     "@remotion/bundler": "4.0.548",
     "@remotion/cli": "4.0.548",
+    "@remotion/gif": "4.0.548",
     "@remotion/google-fonts": "^4.0.548",
+    "@remotion/lottie": "4.0.548",
     "@remotion/noise": "^4.0.548",
     "@remotion/renderer": "4.0.548",
+    "lottie-web": "5.13.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "remotion": "4.0.548"

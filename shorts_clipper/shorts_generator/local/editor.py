@@ -56,6 +56,8 @@ from ..config import (
     SHORTS_BROLL,
     SHORTS_STYLE,
     UI_CARDS,
+    FUN_FX,
+    video_encode_args,
 )
 
 OUT_W, OUT_H = 1080, 1920
@@ -1460,6 +1462,7 @@ def render_short(
 
         props: Dict = {}
         motion_segs, moments = [], {"keywords": [], "emojis": [], "marks": []}
+        fun: Dict[str, List[Dict]] = {"fx": [], "stickers": []}  # FUN_FX: screen effects + animated stickers
         memes = pick_sfx_moments(words, duration) if SFX_ENABLED and MEME_SFX else {"funny": [], "wait": []}
         if MOTION_GFX:
             from . import motion as mg
@@ -1475,6 +1478,22 @@ def render_short(
                 if opus_items:  # one big thing at a time: no keyword pop-up while a style motion plays
                     moments["keywords"] = [k for k in moments["keywords"] if all(
                         not (i["start"] - 1.2 < k["t"] < i["start"] + i["frames"] / 30 + 0.6) for i in opus_items)]
+                if (os.getenv("FUN_FX") or FUN_FX) == "on" and cam and UI_CARDS == "on" and mg.available("remotion"):
+                    from . import fun_pass
+
+                    # fun layer (drawn with the cards later). A new sticker and an old emoji burst do the same job,
+                    # so only one of them at a time: the sticker gets a free place on screen (captions, keywords,
+                    # marks, face effects) and the emoji burst that would overlap it is dropped.
+                    lay = mg.build_props(fps, duration, pos["game"], pos["caption_y"], dict(moments, emojis=[]),
+                                         [], hits, (OUT_W, OUT_H))
+                    spans = [(p["start"], p["end"]) for p in fx_plan]
+                    fun = fun_pass.plan(words, duration, not_before=hook_end, busy=[a + 0.5 for a, _ in spans],
+                                        layout=lay, cards=[], spans=spans)
+                    gone = [e for e in moments["emojis"]
+                            if any(s["t"] - 1.6 < e["t"] < s["t"] + s["d"] + 0.2 for s in fun["stickers"])]
+                    if gone:
+                        moments["emojis"] = [e for e in moments["emojis"] if e not in gone]
+                        print(f"[fun] stickers replace emoji bursts {[e['emoji'] for e in gone]}", flush=True)
                 props = mg.build_props(fps, duration, pos["game"], pos["caption_y"], moments,
                                        [a for a, _ in segments[1:]], hits, (OUT_W, OUT_H))
                 motion_segs = mg.render_overlay(props, os.path.join(work, "motion"))
@@ -1498,7 +1517,7 @@ def render_short(
             meme_times = {round(t, 2) for t in memes["funny"] + memes["wait"]}  # these already have their sound
             pops = (([0.05] if hook else []) + [k["t"] for k in moments["keywords"]]
                     + [e["t"] for e in moments["emojis"] if e["t"] not in meme_times]
-                    + [m["t"] for m in moments["marks"]])
+                    + [m["t"] for m in moments["marks"]] + [s["t"] for s in fun["stickers"]])
             fx, used = build_sfx_track(duration, whooshes, hits, pops,
                                        funny=memes["funny"], wait=memes["wait"])
             write_wav(os.path.join(work, "sfx.wav"), fx)
@@ -1579,8 +1598,8 @@ def render_short(
 
         cmd = (["ffmpeg", "-y", "-loglevel", "error"] + inputs +
                ["-filter_complex", chain] + maps +
-               ["-t", f"{duration:.3f}", "-r", str(fps), "-c:v", "libx264", "-preset", VIDEO_PRESET, "-crf", VIDEO_CRF,
-                "-profile:v", "high", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", AUDIO_BITRATE,
+               ["-t", f"{duration:.3f}", "-r", str(fps)] + video_encode_args(VIDEO_CRF, VIDEO_PRESET) +
+               ["-profile:v", "high", "-c:a", "aac", "-b:a", AUDIO_BITRATE,
                 "-ar", "48000", "-movflags", "+faststart", os.path.abspath(out_path)])
         proc = subprocess.run(cmd, cwd=work, capture_output=True, text=True, encoding="utf-8", errors="replace")
         if proc.returncode != 0:
@@ -1604,13 +1623,20 @@ def render_short(
                 from . import opus_pass
 
                 busy = ([p["start"] + 0.5 for p in fx_plan] + [k["t"] for k in moments["keywords"]]
-                        + opus_pass.busy_times(opus_items))
+                        + opus_pass.busy_times(opus_items)
+                        # cards stay clear of the fun stickers (whole time on screen) and screen effects
+                        + [s["t"] + s["d"] * k / 2 for s in fun["stickers"] for k in range(3)]
+                        + [f["t"] for f in fun["fx"]])
                 cards = cards_pass.pick_cards(words, duration, not_before=(min(HOOK_SECONDS, duration) + 0.3)
                                               if title else 0.5, busy=busy, gaming=bool(cam))
                 cards_out = os.path.join(work, "cards.mp4")
-                if cards and cards_pass.render_cards(os.path.abspath(out_path), props, cards, cards_out, work):
+                if (cards or fun["fx"] or fun["stickers"]) and cards_pass.render_cards(
+                        os.path.abspath(out_path), props, cards, cards_out, work, fun=fun):
                     shutil.move(cards_out, os.path.abspath(out_path))
                     applied["cards"] = [f"{c['kind']}@{c['t']:.1f}s" for c in cards]
+                    if fun["fx"] or fun["stickers"]:
+                        applied["fun"] = [f"{f['fx']}@{f['t']:.1f}s" for f in fun["fx"]] + \
+                                         [f"{s['kind']} {s['label']}@{s['t']:.1f}s" for s in fun["stickers"]]
 
         # 8. style tadka (Opus Motion Library) on top of everything
         if opus_items:

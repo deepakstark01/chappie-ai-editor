@@ -124,6 +124,7 @@ class ShortsSkill:
         self.jobs = job_manager or JobManager()
         self.notify: Notify = notify or (lambda msg: print(f"[chappie] {msg}"))
         self._procs: Dict[str, subprocess.Popen] = {}
+        self._job_env: Dict[str, Dict[str, str]] = {}  # per-job environment (e.g. the edit model)
         self._progress: Dict[str, str] = {}
         self._watch_proc: Optional[subprocess.Popen] = None
         self.log_dir = os.path.join(PROJECT_ROOT, "logs", "shorts")
@@ -190,8 +191,10 @@ class ShortsSkill:
         hook: Optional[str] = None,
         watermark: Optional[str] = None,
         broll=None,
+        model: Optional[str] = None,
     ) -> str:
-        """Start a shorts job. Returns the job id (raises ValueError if the source is unclear)."""
+        """Start a shorts job. Returns the job id (raises ValueError if the source is unclear).
+        `model`: the Ollama model that plans the edit (OLLAMA_MODEL for main.py); None = the .env default."""
         resolved = self.resolve_source(source, user_text)
         num_clips = int(num_clips or self.defaults["num_clips"])
         crop = crop if crop in ("auto", "stack", "blur", "center", "face") else self.defaults["crop"]
@@ -230,9 +233,14 @@ class ShortsSkill:
                 "source": resolved, "num_clips": num_clips, "crop": crop,
                 "language": language, "section": section_range,
                 "style": style, "hook": hook, "watermark": watermark, "broll": footage,
+                "model": model or "",
             },
             priority=10,
         )
+        if model:
+            # the caption check (CAPTION_CHECK=gemma) needs a model that hears audio: keep it on 12b
+            self._job_env[job.id] = {"OLLAMA_MODEL": model,
+                                     "CAPTION_CHECK_LLM": os.getenv("CAPTION_CHECK_LLM") or "gemma4:12b"}
         self.jobs.update_status(job.id, JobStatus.IN_PROGRESS)
         thread = threading.Thread(target=self._run_job, args=(job.id, args), daemon=True)
         thread.start()
@@ -240,8 +248,8 @@ class ShortsSkill:
             thread.join()
         return job.id
 
-    def _spawn(self, args: List[str]) -> subprocess.Popen:
-        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
+    def _spawn(self, args: List[str], extra_env: Optional[Dict[str, str]] = None) -> subprocess.Popen:
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1", **(extra_env or {}))
         # Don't leak Chappie's venv into the clipper's interpreter.
         env.pop("PYTHONPATH", None)
         env["SHORTS_DIR"] = self.shorts_folder
@@ -264,7 +272,7 @@ class ShortsSkill:
         failure = None
         started = time.time()
         try:
-            proc = self._spawn(args)
+            proc = self._spawn(args, self._job_env.pop(job_id, None))
             self._procs[job_id] = proc
             with open(log_path, "w", encoding="utf-8") as log:
                 for line in proc.stdout:

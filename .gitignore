@@ -20,3 +20,6 @@ shorts_clipper/output/
 
 # Overnight run logs
 night_logs/
+
+# downloaded stickers (Noto emoji, GIPHY): fetched on demand, not part of the repo
+shorts_clipper/assets/stickers/

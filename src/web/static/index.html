@@ -1,0 +1,657 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d12">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Chappie">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/logo-192.png" type="image/png">
+<link rel="apple-touch-icon" href="/logo-192.png">
+<title>Chappie</title>
+<script src="/tailwind.js"></script>
+<style type="text/tailwindcss">
+  @theme {
+    --color-ink: #0b0d12;
+    --color-panel: #141821;
+    --color-panel2: #1c212c;
+    --color-line: #2a303d;
+    --color-dim: #8b93a5;
+    --color-accent: #ffb020;
+    --color-accent-ink: #1a1200;
+    --color-ok: #34d399;
+    --color-bad: #f87171;
+  }
+  @layer components {
+    .field { @apply w-full min-w-0 rounded-xl border border-line bg-panel2 px-3.5 py-3 text-base text-white outline-none placeholder:text-dim focus:border-accent md:py-2.5 md:text-sm; }
+    .btn-primary, .btn-ghost, .btn-danger { @apply inline-flex cursor-pointer select-none items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition active:scale-[.97] disabled:opacity-50 md:py-2.5; }
+    .btn-primary { @apply bg-accent text-accent-ink hover:brightness-110; }
+    .btn-ghost { @apply border border-line bg-panel2 text-white hover:border-dim; }
+    .btn-danger { @apply border border-bad/40 bg-bad/15 text-bad hover:bg-bad/25; }
+    .btn-sm { @apply !rounded-lg !px-3 !py-1.5 !text-xs; }
+    .card { @apply rounded-2xl border border-line bg-panel p-4 md:p-5; }
+    .label { @apply mb-1.5 block text-xs font-semibold uppercase tracking-wider text-dim; }
+    .hint { @apply mt-1.5 text-xs leading-relaxed text-dim; }
+    .tab { @apply relative flex flex-1 cursor-pointer select-none flex-col items-center justify-center gap-0.5 pt-2 pb-1.5 text-[11px] font-medium text-dim md:flex-none md:flex-row md:justify-start md:gap-3 md:rounded-xl md:px-4 md:py-2.5 md:text-sm; }
+    .tab .ico { @apply text-[22px] leading-none transition md:text-lg; }
+    .tab.on { @apply text-accent md:bg-panel2; }
+    .tab.on .ico { @apply scale-110; }
+    .tab.on::before { content: ""; @apply absolute top-0 h-0.5 w-8 rounded-full bg-accent md:hidden; }
+    .chip { @apply inline-flex max-w-full cursor-pointer items-center gap-2 rounded-full border border-line bg-panel2 px-3 py-1.5 text-xs transition active:scale-[.97]; }
+  }
+  html, body { background: var(--color-ink); overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+  .log { font: 12px/1.55 ui-monospace, Consolas, monospace; }
+  @keyframes up { from { transform: translateY(100%); } to { transform: none; } }
+  @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+  .sheet-in { animation: up .22s cubic-bezier(.2,.8,.2,1); }
+  .fade-in { animation: fade .15s ease-out; }
+  @media (min-width: 768px) { .sheet-in { animation: fade .15s ease-out; } }
+  details > summary { list-style: none; } details > summary::-webkit-details-marker { display: none; }
+  details[open] .chev { transform: rotate(90deg); }
+</style>
+</head>
+<body class="flex h-dvh flex-col overflow-hidden text-white antialiased md:flex-row">
+
+<!-- tabs: bottom bar on the phone, side menu on a big screen -->
+<nav id="nav" class="order-last flex border-t border-line bg-panel/95 pb-[max(4px,env(safe-area-inset-bottom))] backdrop-blur md:order-first md:w-60 md:flex-col md:gap-1 md:border-t-0 md:border-r md:bg-panel md:p-4">
+  <div class="mb-6 hidden items-center gap-2 px-2 md:flex">
+    <img src="/logo-192.png" alt="" class="size-8 rounded-lg"><span class="text-xl font-extrabold tracking-wide">CHAP<span class="text-accent">PIE</span></span>
+  </div>
+  <button class="tab on" data-tab="chat"><span class="ico">💬</span><span>Chat</span></button>
+  <button class="tab" data-tab="jobs"><span class="ico">⚙️</span><span>Jobs</span>
+    <span id="jobcount" class="absolute right-[calc(50%-22px)] top-1 hidden min-w-4 rounded-full bg-accent px-1 text-center text-[10px] font-bold leading-4 text-accent-ink md:static md:ml-auto"></span></button>
+  <button class="tab" data-tab="shorts"><span class="ico">🎬</span><span>Shorts</span></button>
+  <div class="mt-auto hidden px-2 text-xs leading-relaxed text-dim md:block" id="side-status"></div>
+</nav>
+
+<div class="flex min-h-0 flex-1 flex-col">
+  <header class="flex items-center gap-3 border-b border-line bg-ink/95 px-4 pb-3 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur">
+    <img src="/logo-192.png" alt="" class="size-7 rounded-lg md:hidden">
+    <h2 id="title" class="text-lg font-bold">Chat</h2>
+    <div id="pill" class="ml-auto flex max-w-[60%] items-center gap-2 truncate rounded-full bg-panel2 px-3 py-1 text-xs text-dim">connecting…</div>
+  </header>
+
+  <main class="relative min-h-0 flex-1">
+    <!-- CHAT -->
+    <section id="chat" class="view absolute inset-0 flex flex-col">
+      <div class="flex items-center gap-2 border-b border-line px-4 py-2">
+        <span class="text-xs text-dim">Brain</span>
+        <button id="chat-model-btn" class="chip" type="button"><span>🧠</span><span class="truncate" id="chat-model-name">…</span><span class="text-accent" id="chat-model-stars"></span><span class="text-dim">▾</span></button>
+      </div>
+      <div id="log" class="flex-1 overflow-y-auto overscroll-contain px-4 py-4">
+        <div class="mx-auto max-w-3xl" id="msgs">
+          <div id="hello" class="mt-[8vh] text-center">
+            <img src="/logo-192.png" alt="" class="mx-auto mb-4 size-16 rounded-2xl">
+            <p class="text-lg font-semibold">Hi, I'm Chappie</p>
+            <p class="mt-1 text-sm text-dim">Paste a YouTube link or ask me anything.</p>
+            <div class="mt-5 flex flex-wrap justify-center gap-2">
+              <button class="chip !py-2 !text-sm" data-say="what is the status?">📊 Status</button>
+              <button class="chip !py-2 !text-sm" data-say="make shorts from the latest recording">🎮 Latest recording</button>
+              <button class="chip !py-2 !text-sm" data-say="watch the OBS folder">👀 Watch OBS</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <form id="say" class="border-t border-line bg-ink px-3 py-2.5">
+        <div class="mx-auto flex max-w-3xl items-end gap-2">
+          <input id="text" class="field !rounded-full !px-4" placeholder="Message or YouTube link…" autocomplete="off" enterkeyhint="send">
+          <button class="grid size-12 shrink-0 cursor-pointer place-items-center rounded-full bg-accent text-xl text-accent-ink active:scale-95 md:size-11" aria-label="Send">➤</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- JOBS -->
+    <section id="jobs" class="view absolute inset-0 hidden overflow-y-auto overscroll-contain px-3 py-3 md:px-4 md:py-4">
+      <div class="mx-auto grid max-w-7xl grid-cols-[minmax(0,1fr)] items-start gap-3 md:gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] [&>.card]:min-w-0">
+        <!-- queue (first on the phone) -->
+        <div class="card order-1 xl:order-2">
+          <div class="mb-3 flex items-center gap-2">
+            <h3 class="label !mb-0">Queue</h3>
+            <span id="queue-sum" class="text-xs text-dim"></span>
+            <button id="stop-all" class="btn-danger btn-sm ml-auto" hidden>Stop all</button>
+          </div>
+          <div id="queue" class="flex flex-col gap-3"><p class="hint">Loading…</p></div>
+        </div>
+
+        <!-- new job -->
+        <div class="card order-2 xl:order-1">
+          <h3 class="label">New shorts</h3>
+          <div class="mb-4 flex gap-1 rounded-xl bg-panel2 p-1 text-sm">
+            <button type="button" class="src-tab flex-1 cursor-pointer rounded-lg py-2 font-semibold bg-panel text-accent" data-src="link">🔗 YouTube link</button>
+            <button type="button" class="src-tab flex-1 cursor-pointer rounded-lg py-2 text-dim" data-src="file">📁 Upload video</button>
+          </div>
+          <form id="jobform" class="grid grid-cols-[minmax(0,1fr)] gap-3.5">
+            <div id="f-linkbox">
+              <label class="label" for="f-url">YouTube link</label>
+              <input id="f-url" class="field" placeholder="Video or live stream link" inputmode="url" autocomplete="off">
+            </div>
+            <div id="f-filebox" class="hidden">
+              <label class="label" for="f-file">Video file</label>
+              <input id="f-file" type="file" accept="video/*,.mkv" class="field !py-2 file:mr-3 file:rounded-lg file:border-0 file:bg-accent file:px-3 file:py-1.5 file:font-semibold file:text-accent-ink">
+              <p class="hint">The video goes to the PC and is edited there. Keep this page open while it uploads.</p>
+            </div>
+            <div class="grid grid-cols-[88px_minmax(0,1fr)] gap-3">
+              <div>
+                <label class="label" for="f-num">Shorts</label>
+                <input id="f-num" class="field text-center" type="number" min="1" max="60" value="3" inputmode="numeric">
+              </div>
+              <div>
+                <label class="label" for="f-crop">Video type</label>
+                <select id="f-crop" class="field">
+                  <option value="auto">🎮 Gaming (facecam)</option>
+                  <option value="face">🗣️ Talking head / podcast</option>
+                  <option value="blur">🖼️ Full frame, blurred</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <span class="label">Edit model <span class="normal-case tracking-normal">(picks effects, stickers, cards)</span></span>
+              <button id="f-model-btn" type="button" class="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-line bg-panel2 px-3.5 py-3 text-left active:scale-[.99]">
+                <span class="text-xl">🎬</span>
+                <span class="min-w-0 flex-1">
+                  <span class="block truncate text-sm font-semibold" id="f-model-name">Default</span>
+                  <span class="block truncate text-xs text-dim" id="f-model-note"></span>
+                </span>
+                <span class="text-sm text-accent" id="f-model-stars"></span><span class="text-dim">▾</span>
+              </button>
+            </div>
+            <details class="rounded-xl border border-line">
+              <summary class="flex cursor-pointer items-center gap-2 px-3.5 py-3 text-sm"><span class="chev text-dim transition">›</span> More options <span class="text-xs text-dim">channel name, part of the video</span></summary>
+              <div class="grid gap-3 border-t border-line p-3.5 md:grid-cols-2">
+                <div>
+                  <label class="label" for="f-wm">Channel name</label>
+                  <input id="f-wm" class="field" placeholder="e.g. @NomadDeepakLive" autocomplete="off">
+                </div>
+                <div id="f-secbox">
+                  <label class="label" for="f-sec">Part of the video</label>
+                  <input id="f-sec" class="field" placeholder="e.g. 1:00:00-1:30:00" autocomplete="off">
+                </div>
+              </div>
+            </details>
+            <div id="f-brollbox" class="hidden rounded-xl border border-line p-3.5">
+              <label class="flex items-center gap-2 text-sm"><input type="checkbox" id="f-brollon" class="size-4 accent-[#ffb020]" checked> Add b-roll</label>
+              <textarea id="f-broll" rows="3" class="field mt-2" placeholder="Empty = the AI searches YouTube itself&#10;Or your own links, one per line:&#10;Iron Man suit=https://youtu.be/ID?t=40"></textarea>
+              <p class="hint">Footage of what you talk about, cut in between. Your own links give better results (the AI's search can pick other creators' clips). <b>?t=40</b> = start at 40 s.</p>
+            </div>
+            <button id="f-go" class="btn-primary w-full !py-3.5 text-base">Make shorts</button>
+            <div id="f-barbox" class="hidden h-2 overflow-hidden rounded-full bg-panel2"><div id="f-bar" class="h-full w-0 rounded-full bg-accent transition-all"></div></div>
+            <p id="f-note" class="hint !mt-0 text-center">One run at a time. New jobs wait in the queue.</p>
+          </form>
+        </div>
+
+        <!-- log -->
+        <div class="card order-3 flex flex-col xl:order-4">
+          <div class="mb-2 flex items-center gap-2">
+            <h3 class="label !mb-0">Live log</h3>
+            <label class="ml-auto flex items-center gap-1.5 text-xs text-dim"><input type="checkbox" id="log-follow" class="accent-[#ffb020]" checked> Follow</label>
+          </div>
+          <select id="log-pick" class="field mb-2 !py-2 !text-sm"></select>
+          <pre id="logbox" class="log h-72 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-ink p-3 text-dim md:h-[420px]">Pick a job to see its log.</pre>
+        </div>
+
+        <!-- history -->
+        <div class="card order-4 xl:order-3">
+          <h3 class="label">Recent jobs</h3>
+          <div id="history" class="divide-y divide-line text-sm"><p class="hint">Loading…</p></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SHORTS -->
+    <section id="shorts" class="view absolute inset-0 hidden overflow-y-auto overscroll-contain px-3 py-3 md:px-4 md:py-4">
+      <div id="folders" class="mx-auto flex max-w-5xl flex-col gap-3"><p class="hint">Loading…</p></div>
+    </section>
+  </main>
+</div>
+
+<!-- model picker (bottom sheet on the phone) -->
+<div id="sheet" class="fixed inset-0 z-30 hidden items-end justify-center bg-black/60 md:items-center" data-overlay>
+  <div class="sheet-in flex max-h-[85dvh] w-full flex-col rounded-t-3xl border border-line bg-panel pb-[env(safe-area-inset-bottom)] md:max-w-xl md:rounded-3xl md:pb-0">
+    <div class="mx-auto mt-2.5 h-1 w-10 rounded-full bg-line md:hidden"></div>
+    <div class="flex items-center gap-2 px-5 pb-2 pt-3">
+      <h3 id="sheet-title" class="text-base font-bold">Choose a model</h3>
+      <button id="sheet-close" class="ml-auto grid size-8 cursor-pointer place-items-center rounded-full bg-panel2 text-dim">✕</button>
+    </div>
+    <p id="sheet-sub" class="px-5 text-xs text-dim"></p>
+    <div id="sheet-list" class="flex flex-col gap-2.5 overflow-y-auto overscroll-contain px-4 py-3"></div>
+    <p class="px-5 pb-4 text-[11px] text-dim">Stars are your own rating: tap a star to change it (tap it again for zero). Saved on the PC.</p>
+  </div>
+</div>
+
+<!-- confirm dialog (stop warnings) -->
+<div id="confirm" class="fixed inset-0 z-40 hidden items-end justify-center bg-black/70 md:items-center" data-overlay>
+  <div class="sheet-in w-full rounded-t-3xl border border-bad/40 bg-panel p-5 pb-[max(20px,env(safe-area-inset-bottom))] md:max-w-md md:rounded-3xl">
+    <div class="flex items-start gap-3">
+      <div class="grid size-11 shrink-0 place-items-center rounded-full bg-bad/15 text-xl">⚠️</div>
+      <div>
+        <h3 id="c-title" class="text-lg font-bold">Stop?</h3>
+        <p id="c-body" class="mt-1 text-sm leading-relaxed text-dim"></p>
+      </div>
+    </div>
+    <div class="mt-5 grid grid-cols-2 gap-2">
+      <button id="c-no" class="btn-ghost">Keep running</button>
+      <button id="c-yes" class="btn-danger !bg-bad !text-white">Stop</button>
+    </div>
+  </div>
+</div>
+
+<!-- login -->
+<div id="login" class="fixed inset-0 z-50 hidden place-items-center bg-ink p-6">
+  <form class="grid w-full max-w-xs gap-3 text-center">
+    <img src="/logo-192.png" alt="" class="mx-auto size-20 rounded-3xl">
+    <h1 class="text-3xl font-extrabold">CHAP<span class="text-accent">PIE</span></h1>
+    <input id="pw" class="field text-center" type="password" placeholder="Password" autocomplete="current-password">
+    <button class="btn-primary">Log in</button>
+    <p id="pw-note" class="text-sm text-bad"></p>
+  </form>
+</div>
+
+<!-- player -->
+<div id="player" class="fixed inset-0 z-50 hidden place-items-center bg-black">
+  <video controls playsinline class="max-h-dvh max-w-full"></video>
+  <button id="close" class="absolute right-3 top-[max(12px,env(safe-area-inset-top))] grid size-10 cursor-pointer place-items-center rounded-full bg-white/15 text-lg backdrop-blur">✕</button>
+</div>
+
+<!-- toast -->
+<div id="toast" class="pointer-events-none fixed inset-x-0 bottom-[calc(76px+env(safe-area-inset-bottom))] z-50 hidden justify-center px-4 md:bottom-6">
+  <div id="toast-text" class="fade-in max-w-md rounded-2xl border border-line bg-panel2 px-4 py-3 text-sm shadow-2xl"></div>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const OVERLAYS = { login: "grid", player: "grid", sheet: "flex", confirm: "flex", toast: "flex" };
+const show = (node, on) => {
+  node.classList.toggle("hidden", !on);
+  if (OVERLAYS[node.id]) node.classList.toggle(OVERLAYS[node.id], on);
+};
+let lastId = 0, timer = null, thinkEl = null, tab = "chat", src = "link", models = [], skills = {}, state = null;
+let chatModel = "", editModel = "", logId = "", logTimer = null, toastTimer = null;
+
+function toast(text, bad) {
+  $("#toast-text").textContent = text;
+  $("#toast-text").className = "fade-in max-w-md rounded-2xl border px-4 py-3 text-sm shadow-2xl " + (bad ? "border-bad/40 bg-[#2a1517] text-bad" : "border-line bg-panel2");
+  show($("#toast"), true); clearTimeout(toastTimer); toastTimer = setTimeout(() => show($("#toast"), false), 3500);
+}
+
+async function api(path, body) {
+  const opt = body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {};
+  const res = await fetch(path, opt);
+  let data = {};
+  try { data = await res.json(); } catch (e) {}
+  if (res.status === 401 && path !== "/api/login") { showLogin(); throw new Error("login"); }
+  if (!res.ok) throw new Error(data.error || ("Error " + res.status));
+  return data;
+}
+
+// ---------------------------------------------------------------- overlays
+document.querySelectorAll("[data-overlay]").forEach((o) => o.addEventListener("click", (e) => { if (e.target === o) (o.id === "confirm" ? $("#c-no") : $("#sheet-close")).click(); }));
+function ask(title, body, yes = "Stop") {
+  return new Promise((done) => {
+    $("#c-title").textContent = title; $("#c-body").textContent = body; $("#c-yes").textContent = yes;
+    show($("#confirm"), true);
+    const close = (v) => { show($("#confirm"), false); $("#c-yes").onclick = $("#c-no").onclick = null; done(v); };
+    $("#c-yes").onclick = () => close(true); $("#c-no").onclick = () => close(false);
+  });
+}
+
+// ---------------------------------------------------------------- login
+function showLogin() { clearTimeout(timer); show($("#login"), true); $("#pw").focus(); }
+$("#login form").onsubmit = async (e) => {
+  e.preventDefault(); $("#pw-note").textContent = "";
+  try { await api("/api/login", { password: $("#pw").value }); $("#pw").value = ""; show($("#login"), false); start(); }
+  catch (err) { $("#pw-note").textContent = err.message; }
+};
+
+// ---------------------------------------------------------------- models + star ratings
+const starText = (n) => "★".repeat(n || 0) + "☆".repeat(5 - (n || 0));
+const find = (name) => models.find((m) => m.name === name);
+function avg(m) { const v = ["edit", "hinglish", "stable"].map((k) => (m.stars || {})[k] || 0); return Math.round(v.reduce((a, b) => a + b, 0) / v.length); }
+function noteFor(name) { const m = find(name); return m ? m.note : "Uses the model set in .env (OLLAMA_MODEL), normally gemma4:12b."; }
+
+function paintPickers() {
+  const c = find(chatModel);
+  $("#chat-model-name").textContent = chatModel || "…";
+  $("#chat-model-stars").textContent = c ? starText(avg(c)) : "";
+  const e = find(editModel) || find("gemma4:12b");
+  $("#f-model-name").textContent = editModel || "Default (gemma4:12b)";
+  $("#f-model-note").textContent = noteFor(editModel);
+  $("#f-model-stars").textContent = e ? starText(avg(e)) : "";
+  $("#side-status").textContent = "Chat brain: " + (chatModel || "…") + "\nEdit model: " + (editModel || "default");
+}
+
+function starRow(m) {
+  const wrap = el("div", "mt-2.5 grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1");
+  for (const [key, label] of Object.entries(skills)) {
+    const have = (m.stars || {})[key] || 0;
+    wrap.append(el("span", "text-[11px] text-dim", label));
+    const stars = el("div", "flex gap-0.5");
+    for (let i = 1; i <= 5; i++) {
+      const b = el("button", "cursor-pointer px-0.5 text-lg leading-none transition active:scale-125 " + (i <= have ? "text-accent" : "text-line"), "★");
+      b.type = "button"; b.setAttribute("aria-label", `${label}: ${i} of 5`);
+      b.onclick = async (ev) => {
+        ev.stopPropagation();
+        const n = i === have ? 0 : i;
+        try { await api("/api/rating", { model: m.name, skill: key, stars: n }); m.stars = { ...(m.stars || {}), [key]: n }; openSheet(sheetKind, true); paintPickers(); }
+        catch (err) { toast(err.message, true); }
+      };
+      stars.append(b);
+    }
+    wrap.append(stars);
+  }
+  return wrap;
+}
+
+let sheetKind = "chat";
+function openSheet(kind, keepScroll) {
+  sheetKind = kind;
+  const list = $("#sheet-list"), top = list.scrollTop, current = kind === "chat" ? chatModel : editModel;
+  $("#sheet-title").textContent = kind === "chat" ? "Chat brain" : "Edit model";
+  $("#sheet-sub").textContent = kind === "chat" ? "The model Chappie thinks and talks with. Changes right away."
+    : "The model that plans effects, stickers, cards and titles. Captions are always checked with gemma4:12b (the only one that hears audio).";
+  list.textContent = "";
+  const items = (kind === "edit" ? [{ name: "", gb: "", note: "Uses the model set in .env (OLLAMA_MODEL), normally gemma4:12b.", def: true }] : []).concat(models);
+  if (!models.length) list.append(el("p", "hint", "Ollama is not answering. Is it running on the PC?"));
+  for (const m of items) {
+    const on = m.name === current;
+    const card = el("div", "cursor-pointer rounded-2xl border p-3.5 transition active:scale-[.99] " + (on ? "border-accent bg-accent/10" : "border-line bg-panel2"));
+    const head = el("div", "flex items-center gap-2");
+    head.append(el("span", "grid size-5 shrink-0 place-items-center rounded-full border-2 " + (on ? "border-accent" : "border-line")));
+    if (on) head.lastChild.append(el("span", "size-2.5 rounded-full bg-accent"));
+    head.append(el("span", "min-w-0 flex-1 truncate font-semibold", m.def ? "Default" : m.name));
+    if (m.gb) head.append(el("span", "shrink-0 rounded-full bg-line px-2 py-0.5 text-[11px] text-dim", m.gb + " GB"));
+    card.append(head, el("p", "mt-1.5 text-xs leading-relaxed text-dim", m.note));
+    if (!m.def) card.append(starRow(m));
+    card.onclick = () => pick(kind, m.name);
+    list.append(card);
+  }
+  show($("#sheet"), true);
+  if (keepScroll) list.scrollTop = top;
+}
+async function pick(kind, name) {
+  try {
+    await api("/api/model", { kind, model: name });
+    if (kind === "chat") { chatModel = name; toast("Chat brain is now " + name); } else { editModel = name; toast("New jobs use " + (name || "the default model")); }
+    paintPickers(); show($("#sheet"), false);
+  } catch (err) { toast(err.message, true); }
+}
+$("#sheet-close").onclick = () => show($("#sheet"), false);
+$("#chat-model-btn").onclick = () => openSheet("chat");
+$("#f-model-btn").onclick = () => openSheet("edit");
+
+async function loadModels() {
+  try {
+    const d = await api("/api/models");
+    models = d.models; skills = d.skills || {}; chatModel = d.chat_model; editModel = d.edit_model || "";
+    paintPickers();
+  } catch (err) { if (err.message !== "login") toast(err.message, true); }
+}
+
+// ---------------------------------------------------------------- chat
+function addMessage(m) {
+  show($("#hello"), false);
+  const log = $("#log"), near = log.scrollHeight - log.scrollTop - log.clientHeight < 140, mine = m.role === "user";
+  const row = el("div", "mb-2.5 flex " + (mine ? "justify-end" : "justify-start"));
+  row.append(el("div", "max-w-[85%] whitespace-pre-wrap break-words rounded-3xl px-4 py-2.5 text-[15px] leading-snug md:text-sm " +
+    (mine ? "rounded-br-md bg-accent text-accent-ink" : "rounded-bl-md border border-line bg-panel"), m.text));
+  $("#msgs").insertBefore(row, thinkEl);
+  if (near || mine) log.scrollTop = log.scrollHeight;
+}
+function setThinking(on) {
+  if (on && !thinkEl) {
+    thinkEl = el("div", "mb-2.5 flex");
+    thinkEl.append(el("div", "animate-pulse rounded-3xl rounded-bl-md border border-line bg-panel px-4 py-2.5 text-sm text-dim", "Chappie is thinking…"));
+    $("#msgs").append(thinkEl); $("#log").scrollTop = $("#log").scrollHeight;
+  }
+  if (!on && thinkEl) { thinkEl.remove(); thinkEl = null; }
+}
+async function say(text) {
+  text = text.trim(); if (!text) return;
+  try { await api("/api/chat", { text }); poll(); }
+  catch (err) { if (err.message !== "login") toast("Not sent: " + err.message, true); }
+}
+$("#say").onsubmit = (e) => { e.preventDefault(); const t = $("#text"); say(t.value); t.value = ""; };
+document.querySelectorAll("[data-say]").forEach((b) => b.onclick = () => say(b.dataset.say));
+
+// ---------------------------------------------------------------- jobs
+const STAGES = { download: "Downloading the video", transcribe: "Turning speech into text",
+                 highlights: "AI is picking the best moments", cut: "Preparing the chosen clips" };
+function mins(sec) { const m = Math.round(sec / 60); return m < 1 ? "under 1 min" : m < 60 ? m + " min" : Math.floor(m / 60) + " h " + (m % 60) + " min"; }
+function stageText(p) { return !p ? "Starting…" : p.stage === "clip" ? `Short ${p.clip} of ${p.total}` : STAGES[p.stage] || "Working"; }
+function bar(percent) {
+  const b = el("div", "h-2 overflow-hidden rounded-full bg-ink"), f = el("div", "h-full rounded-full bg-accent transition-all");
+  f.style.width = Math.max(3, percent || 0) + "%"; b.append(f); return b;
+}
+function sourceName(s) { return (s || "").split(/[\\/]/).pop() || s; }
+function ago(ts) { const s = Date.now() / 1000 - ts; return s < 90 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 86400 ? Math.round(s / 3600) + " h ago" : new Date(ts * 1000).toLocaleDateString(); }
+const KIND = { face: "Talking head", blur: "Full frame", auto: "Gaming" };
+
+async function stopJob(job) {
+  const running = job && job.state === "running";
+  const ok = await ask(!job ? "Stop all jobs?" : running ? "Stop this job?" : "Remove from the queue?",
+    !job ? "Every running and queued Chappie job ends. Shorts being made right now are lost; finished shorts stay in their folder. This cannot be undone."
+    : running ? "The short being made right now is lost and the job ends. Shorts that are already finished stay in their folder. This cannot be undone."
+    : "This job has not started yet. It is taken out of the queue.",
+    !job ? "Stop all" : running ? "Stop job" : "Remove");
+  if (!ok) return;
+  try { const r = await api("/api/cancel", { job_id: job ? job.id : "" }); toast(r.reply); poll(); }
+  catch (err) { if (err.message !== "login") toast(err.message, true); }
+}
+$("#stop-all").onclick = () => stopJob(null);
+
+function jobCard(j, running) {
+  const c = el("div", "rounded-2xl border p-3.5 " + (running ? "border-accent/40 bg-accent/[.06]" : "border-line bg-panel2"));
+  const top = el("div", "flex items-start gap-2.5");
+  top.append(el("span", "mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide " +
+    (running ? "bg-accent text-accent-ink" : "bg-line text-dim"), running ? "RUNNING" : "QUEUED"));
+  const info = el("div", "min-w-0 flex-1");
+  info.append(el("div", "truncate text-sm font-semibold", sourceName(j.source)),
+    el("div", "mt-0.5 truncate text-xs text-dim", [j.num_clips + " shorts", KIND[j.crop] || "Gaming", j.model].join(" · ")));
+  top.append(info); c.append(top);
+  if (running) {
+    const p = j.progress, box = el("div", "mt-3");
+    box.append(bar(p ? p.percent : 2));
+    const line = el("div", "mt-1.5 flex items-center gap-2 text-xs");
+    line.append(el("span", "font-semibold text-accent", p ? p.percent + "%" : ""), el("span", "min-w-0 flex-1 truncate", stageText(p)));
+    const t = p && p.eta != null ? "~" + mins(p.eta) + " left" : p && p.elapsed != null ? mins(p.elapsed) + " so far" : "";
+    if (t) line.append(el("span", "shrink-0 text-dim", t));
+    box.append(line);
+    if (j.line) box.append(el("div", "log mt-1 truncate text-[11px] text-dim", j.line));
+    c.append(box);
+  } else c.append(el("p", "mt-2 text-xs text-dim", "Starts when the current run finishes."));
+  const acts = el("div", "mt-3 grid grid-cols-2 gap-2");
+  const logBtn = el("button", "btn-ghost btn-sm", "📜 Log"); logBtn.onclick = () => openLog(j.id);
+  const stop = el("button", "btn-danger btn-sm", running ? "■ Stop" : "Remove"); stop.onclick = () => stopJob(j);
+  acts.append(logBtn, stop); c.append(acts);
+  return c;
+}
+
+function renderJobs(s) {
+  state = s;
+  if (s.chat_model && s.chat_model !== chatModel) { chatModel = s.chat_model; paintPickers(); }
+  const q = $("#queue"); q.textContent = "";
+  const running = s.jobs.filter((j) => j.state === "running"), queued = s.jobs.filter((j) => j.state !== "running");
+  running.forEach((j) => q.append(jobCard(j, true)));
+  queued.forEach((j) => q.append(jobCard(j, false)));
+  if (s.external.busy) {
+    const c = el("div", "rounded-2xl border border-line bg-panel2 p-3.5");
+    const top = el("div", "flex items-start gap-2.5");
+    const info = el("div", "min-w-0 flex-1");
+    info.append(el("div", "text-sm font-semibold", "Run outside Chappie"), el("div", "mt-0.5 text-xs text-dim", "Started from a .bat or a terminal. Stop it there."));
+    top.append(el("span", "mt-0.5 shrink-0 rounded-full bg-line px-2 py-0.5 text-[10px] font-bold tracking-wide text-dim", "PC RUN"), info);
+    c.append(top);
+    const p = s.external.progress;
+    if (p) { const box = el("div", "mt-3"); box.append(bar(p.percent), el("div", "mt-1.5 text-xs", p.percent + "% · " + stageText(p))); c.append(box); }
+    if (s.external.line) c.append(el("div", "log mt-1 truncate text-[11px] text-dim", s.external.line));
+    const logBtn = el("button", "btn-ghost btn-sm mt-3 w-full", "📜 Log"); logBtn.onclick = () => openLog("ext");
+    c.append(logBtn); q.append(c);
+  }
+  if (s.watching) q.append(el("p", "hint", "👀 Watching the OBS folder: every new replay or recording becomes shorts."));
+  if (!q.children.length) {
+    const empty = el("div", "py-6 text-center");
+    empty.append(el("div", "text-3xl", "☕"), el("p", "mt-2 text-sm text-dim", "Nothing is running."));
+    q.append(empty);
+  }
+  $("#queue-sum").textContent = s.jobs.length ? `${running.length} running · ${queued.length} waiting` : "";
+  $("#stop-all").hidden = s.jobs.length < 2;
+
+  const h = $("#history"); h.textContent = "";
+  const colors = { completed: "bg-ok/15 text-ok", failed: "bg-bad/15 text-bad", cancelled: "bg-line text-dim" };
+  const icons = { completed: "✓", failed: "✕", cancelled: "■" };
+  for (const j of s.history) {
+    const row = el("button", "flex w-full cursor-pointer items-center gap-3 py-3 text-left");
+    row.append(el("span", "grid size-8 shrink-0 place-items-center rounded-full text-sm font-bold " + (colors[j.state] || "bg-line text-dim"), icons[j.state] || "?"));
+    const info = el("div", "min-w-0 flex-1");
+    info.append(el("div", "truncate", sourceName(j.source)),
+      el("div", "truncate text-xs text-dim", [j.state === "completed" ? j.made + " shorts made" : j.state, j.model, ago(j.updated)].join(" · ")));
+    if (j.error) info.append(el("div", "truncate text-xs text-bad", j.error));
+    row.append(info, el("span", "text-dim", "›"));
+    row.onclick = () => openLog(j.id);
+    h.append(row);
+  }
+  if (!h.children.length) h.append(el("p", "hint", "No finished jobs yet."));
+
+  const pickSel = $("#log-pick");
+  const opts = [...running, ...queued].map((j) => [j.id, (j.state === "running" ? "▶ " : "… ") + sourceName(j.source).slice(0, 44)])
+    .concat(s.external.busy ? [["ext", "▶ Run outside Chappie"]] : [])
+    .concat(s.history.map((j) => [j.id, (icons[j.state] || "") + " " + sourceName(j.source).slice(0, 40)]));
+  const sig = opts.map((o) => o[0]).join();
+  if (pickSel.dataset.sig !== sig) { pickSel.textContent = ""; for (const [v, t] of opts) pickSel.append(new Option(t, v)); pickSel.dataset.sig = sig; }
+  const want = logId || (running[0] && running[0].id) || (s.external.busy ? "ext" : (s.history[0] || {}).id || "");
+  if (want && pickSel.value !== want) pickSel.value = want;
+  if (!logId && want) openLog(want, true);
+
+  const busy = s.jobs.length || s.external.busy;
+  const topP = (running.find((j) => j.progress) || {}).progress || s.external.progress;
+  const pill = $("#pill"); pill.textContent = "";
+  pill.append(el("span", "size-2 shrink-0 rounded-full " + (busy ? "animate-pulse bg-accent" : "bg-ok")),
+    el("span", "truncate", busy ? (topP ? `${topP.percent}% · ${stageText(topP)}` : "Working…") : "Idle"));
+  pill.className = "ml-auto flex max-w-[60%] items-center gap-2 rounded-full bg-panel2 px-3 py-1 text-xs " + (busy ? "text-accent" : "text-dim");
+  const jc = $("#jobcount"); jc.textContent = s.jobs.length; jc.classList.toggle("hidden", !s.jobs.length);
+}
+
+// ---------------------------------------------------------------- live log
+async function loadLog() {
+  clearTimeout(logTimer);
+  if (!logId) return;
+  try {
+    const d = await api("/api/log?lines=400&id=" + encodeURIComponent(logId));
+    const box = $("#logbox"), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    box.textContent = d.lines.length ? d.lines.join("\n") : "The log is empty so far.";
+    if (($("#log-follow").checked && atEnd) || box.dataset.id !== logId) box.scrollTop = box.scrollHeight;
+    box.dataset.id = logId;
+  } catch (err) { if (err.message === "login") return; }
+  const live = state && (state.jobs.some((j) => j.id === logId && j.state === "running") || (logId === "ext" && state.external.busy));
+  if (tab === "jobs" && live) logTimer = setTimeout(loadLog, 3000);
+}
+function openLog(id, quiet) { logId = id; $("#log-pick").value = id; loadLog(); if (!quiet) $("#logbox").scrollIntoView({ behavior: "smooth", block: "center" }); }
+$("#log-pick").onchange = (e) => openLog(e.target.value, true);
+
+// ---------------------------------------------------------------- new job form
+document.querySelectorAll(".src-tab").forEach((b) => b.onclick = () => {
+  src = b.dataset.src;
+  document.querySelectorAll(".src-tab").forEach((x) => x.className = "src-tab flex-1 cursor-pointer rounded-lg py-2 " + (x === b ? "font-semibold bg-panel text-accent" : "text-dim"));
+  show($("#f-linkbox"), src === "link"); show($("#f-secbox"), src === "link"); show($("#f-filebox"), src === "file");
+  $("#f-go").textContent = src === "link" ? "Make shorts" : "Upload and make shorts";
+});
+$("#f-crop").onchange = () => show($("#f-brollbox"), $("#f-crop").value === "face");
+$("#f-brollon").onchange = () => { $("#f-broll").disabled = !$("#f-brollon").checked; };
+
+function note(text, bad) { const n = $("#f-note"); n.textContent = text; n.className = "hint !mt-0 text-center " + (bad ? "!text-bad" : ""); }
+$("#jobform").onsubmit = async (e) => {
+  e.preventDefault();
+  const common = { num_clips: +$("#f-num").value || 3, crop: $("#f-crop").value, watermark: $("#f-wm").value,
+                   broll_on: $("#f-brollon").checked ? "1" : "", broll: $("#f-broll").value, model: editModel };
+  if (src === "link") {
+    if (!$("#f-url").value.trim()) return note("Paste a YouTube link first.", true);
+    try { const r = await api("/api/make", { ...common, url: $("#f-url").value, section: $("#f-sec").value }); note(r.reply); toast(r.reply); $("#f-url").value = ""; poll(); }
+    catch (err) { if (err.message !== "login") note(err.message, true); }
+    return;
+  }
+  const file = $("#f-file").files[0];
+  if (!file) return note("Pick a video file first.", true);
+  const q = new URLSearchParams({ name: file.name, ...common });
+  const xhr = new XMLHttpRequest(), go = $("#f-go");
+  const done = (text, bad) => { note(text, bad); show($("#f-barbox"), false); go.disabled = false; };
+  xhr.open("POST", "/api/upload?" + q);
+  xhr.setRequestHeader("Content-Type", "application/octet-stream");
+  xhr.upload.onprogress = (ev) => {
+    if (!ev.lengthComputable) return;
+    $("#f-bar").style.width = (ev.loaded / ev.total * 100) + "%";
+    note(`Uploading: ${Math.round(ev.loaded / 1048576)} / ${Math.round(ev.total / 1048576)} MB`);
+  };
+  xhr.onload = () => {
+    let data = {}; try { data = JSON.parse(xhr.responseText); } catch (err) {}
+    if (xhr.status === 401) { done("Log in, then upload again.", true); return showLogin(); }
+    if (xhr.status !== 200) return done(data.error || ("Error " + xhr.status), true);
+    $("#f-file").value = ""; done(data.reply); toast(data.reply); poll();
+  };
+  xhr.onerror = () => done("The upload stopped. Check the connection.", true);
+  note("Upload starting…"); $("#f-bar").style.width = "0"; show($("#f-barbox"), true); go.disabled = true;
+  xhr.send(file);
+};
+window.addEventListener("beforeunload", (e) => { if ($("#f-go").disabled) { e.preventDefault(); e.returnValue = ""; } });
+
+// ---------------------------------------------------------------- shorts gallery
+async function loadShorts() {
+  const box = $("#folders");
+  try {
+    const data = await api("/api/shorts");
+    box.textContent = "";
+    if (!data.folders.length) { const e = el("div", "py-12 text-center"); e.append(el("div", "text-4xl", "🎬"), el("p", "mt-2 text-sm text-dim", "No shorts yet.")); box.append(e); }
+    data.folders.forEach((f, i) => {
+      const d = el("details", "overflow-hidden rounded-2xl border border-line bg-panel"); if (i === 0) d.open = true;
+      const s = el("summary", "flex cursor-pointer items-center gap-3 px-4 py-3.5");
+      const t = el("div", "min-w-0 flex-1");
+      t.append(el("div", "break-words text-sm font-semibold leading-snug", f.name), el("div", "mt-0.5 text-xs text-dim", f.files.length + " shorts · " + ago(f.mtime)));
+      s.append(t, el("span", "chev text-lg text-dim transition", "›"));
+      d.append(s);
+      for (const v of f.files) {
+        const row = el("div", "flex items-center gap-3 border-t border-line px-4 py-2.5");
+        const play = el("button", "grid size-10 shrink-0 cursor-pointer place-items-center rounded-full bg-accent text-accent-ink active:scale-95", "▶");
+        play.onclick = () => { const p = $("#player video"); p.src = v.url; show($("#player"), true); p.play().catch(() => {}); };
+        const name = el("div", "min-w-0 flex-1");
+        name.append(el("div", "truncate text-sm", v.name.replace(/\.mp4$/i, "").replace(/_/g, " ")), el("div", "text-xs text-dim", v.mb + " MB"));
+        const dl = el("a", "grid size-10 shrink-0 place-items-center rounded-full border border-line text-lg text-dim", "⤓"); dl.href = v.url + "?dl=1"; dl.setAttribute("aria-label", "Download");
+        row.append(play, name, dl); d.append(row);
+      }
+      box.append(d);
+    });
+  } catch (err) { if (err.message !== "login") { box.textContent = ""; box.append(el("p", "hint !text-bad", err.message)); } }
+}
+$("#close").onclick = () => { const p = $("#player video"); p.pause(); p.removeAttribute("src"); p.load(); show($("#player"), false); };
+
+// ---------------------------------------------------------------- tabs + polling
+const TITLES = { chat: "Chat", jobs: "Jobs", shorts: "Shorts" };
+function open(name) {
+  tab = name;
+  document.querySelectorAll(".view").forEach((v) => show(v, v.id === name));
+  document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("on", b.dataset.tab === name));
+  $("#title").textContent = TITLES[name];
+  if (name === "shorts") loadShorts();
+  if (name === "jobs") loadLog();
+}
+document.querySelectorAll(".tab").forEach((b) => b.onclick = () => open(b.dataset.tab));
+
+async function poll() {
+  clearTimeout(timer);
+  try {
+    const s = await api("/api/state?after=" + lastId);
+    for (const m of s.messages) { addMessage(m); lastId = m.id; }
+    setThinking(s.thinking);
+    renderJobs(s);
+  } catch (err) {
+    if (err.message === "login") return;
+    const pill = $("#pill"); pill.textContent = "Offline"; pill.className = "ml-auto rounded-full bg-bad/15 px-3 py-1 text-xs text-bad";
+  }
+  timer = setTimeout(poll, document.hidden ? 15000 : 3000);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && $("#login").classList.contains("hidden")) poll(); });
+function start() { loadModels(); poll(); }
+start();
+</script>
+</body>
+</html>

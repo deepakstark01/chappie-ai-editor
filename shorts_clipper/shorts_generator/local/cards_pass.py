@@ -9,7 +9,7 @@ import json
 import os
 import shutil
 import subprocess
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 HOLD = {"info": 2.6, "list": 3.2, "sticker": 1.8, "tag": 2.0, "comment": 2.6}
 
@@ -157,15 +157,18 @@ def face_boxes(video: str, cards: List[Dict]) -> None:
         cap.release()
 
 
-def render_cards(video: str, props: Dict, cards: List[Dict], out: str, work: str) -> bool:
-    """Render the cards (Remotion, transparent) and lay them over the finished short."""
+def render_cards(video: str, props: Dict, cards: List[Dict], out: str, work: str,
+                 fun: Optional[Dict] = None) -> bool:
+    """Render the cards (Remotion, transparent) and lay them over the finished short.
+    `fun` (fun_pass.plan): screen effects and stickers drawn in the same layer."""
     from . import motion as mg
 
-    if props.get("gameHeight", 0) > props.get("height", 1920) * 0.9:  # talking head / full frame
+    if cards and props.get("gameHeight", 0) > props.get("height", 1920) * 0.9:  # talking head / full frame
         face_boxes(video, cards)
         print(f"[cards] face boxes: {[c.get('face') for c in cards]}", flush=True)
 
-    p = dict(props, keywords=[], emojis=[], marks=[], cuts=[], hits=[], endCard="", cards=cards, look="venom")
+    p = dict(props, keywords=[], emojis=[], marks=[], cuts=[], hits=[], endCard="", cards=cards, look="venom",
+             fx=(fun or {}).get("fx", []), stickers=(fun or {}).get("stickers", []))
     segs = mg.render_overlay(p, os.path.join(work, "cards"), engine="remotion")
     if not segs:
         print("[cards] render failed", flush=True)
@@ -177,8 +180,10 @@ def render_cards(video: str, props: Dict, cards: List[Dict], out: str, work: str
     for i in range(1, len(segs) + 1):
         fc.append(f"[{last}][{i}:v]overlay=eof_action=pass:format=auto[v{i}]")
         last = f"v{i}"
-    cmd += ["-filter_complex", ";".join(fc), "-map", f"[{last}]", "-map", "0:a", "-c:v", "libx264", "-crf", "18",
-            "-preset", "medium", "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", out]
+    from ..config import video_encode_args
+
+    cmd += ["-filter_complex", ";".join(fc), "-map", f"[{last}]", "-map", "0:a"] + video_encode_args("18") + \
+           ["-c:a", "copy", "-movflags", "+faststart", out]
     proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if proc.returncode != 0 or not os.path.isfile(out) or os.path.getsize(out) < 50_000:
         print(f"[cards] overlay failed: {proc.stderr.strip()[-400:]}", flush=True)
