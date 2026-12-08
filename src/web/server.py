@@ -40,6 +40,7 @@ NIGHT_LOGS = os.path.join(PROJECT_ROOT, "night_logs")
 COOKIE = "chappie_session"
 MAX_BODY = 64 * 1024
 MAX_MESSAGES = 300
+INTERRUPTED = "Interrupted: Chappie web stopped while this job was running. Press Retry to run it again."
 UPLOAD_EXTS = (".mp4", ".mkv", ".mov", ".webm", ".m4v")
 MAX_UPLOAD = 12 * 1024 ** 3   # one uploaded video
 KEEP_FREE = 5 * 1024 ** 3     # disk space an upload must leave free
@@ -340,6 +341,29 @@ class App:
         if self.settings.get("chat_model"):
             self.bot.ollama.model_name = self.settings["chat_model"]
         threading.Thread(target=self._progress_loop, daemon=True).start()
+        self._resume()
+
+    def _resume(self) -> None:
+        shorts = self.bot.shorts
+        for job in shorts.interrupted():
+            if job.status == JobStatus.IN_PROGRESS:
+                shorts.jobs.update_status(job.id, JobStatus.FAILED, INTERRUPTED)
+            else:
+                shorts.start_saved(dict(job.params), job_id=job.id)
+                logger.info(f"waiting job back in the queue: {job.id}")
+        shorts._prune()
+
+    def retry_job(self, job_id: str = "") -> str:
+        self.bot.shorts.retry(job_id or None)
+        reply = self._queued_reply("Job added again.")
+        self.add_message("chappie", reply)
+        return reply
+
+    def clear_history(self) -> str:
+        n = self.bot.shorts.clear_history()
+        reply = f"Cleared {n} old job{'s' if n != 1 else ''} and their logs." if n else "History is already empty."
+        self.add_message("chappie", reply)
+        return reply
 
     # ---- models
     def set_model(self, kind: str, name: str) -> str:
@@ -543,6 +567,7 @@ class App:
                 "model": job.params.get("model") or "default", "state": job.status.value,
                 "created": job.created_at.timestamp(), "updated": job.updated_at.timestamp(),
                 "error": (job.error_message or "")[:200], "made": len((job.result or {}).get("shorts", []) or []),
+                "interrupted": job.error_message == INTERRUPTED,
             })
             if len(history) >= 8:
                 break
@@ -740,6 +765,13 @@ class Handler(BaseHTTPRequestHandler):
             return
         if url.path == "/api/cancel":
             return self._json({"ok": True, "reply": self.app.cancel_jobs(str(data.get("job_id") or "")[:40])})
+        if url.path == "/api/retry":
+            try:
+                return self._json({"ok": True, "reply": self.app.retry_job(str(data.get("job_id") or "")[:40])})
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
+        if url.path == "/api/clear-history":
+            return self._json({"ok": True, "reply": self.app.clear_history()})
         if url.path == "/api/rating":
             try:
                 self.app.set_rating(str(data.get("model", ""))[:100], str(data.get("skill", "")), int(data.get("stars", -1)))

@@ -196,57 +196,99 @@ class ShortsSkill:
         """Start a shorts job. Returns the job id (raises ValueError if the source is unclear).
         `model`: the Ollama model that plans the edit (OLLAMA_MODEL for main.py); None = the .env default."""
         resolved = self.resolve_source(source, user_text)
-        num_clips = int(num_clips or self.defaults["num_clips"])
-        crop = crop if crop in ("auto", "stack", "blur", "center", "face") else self.defaults["crop"]
-        language = language or self.defaults["language"]
-        live_minutes = float(live_minutes or self.defaults["live_minutes"])
         if section_range and not SECTION_RE.match(section_range.replace(" ", "")):
             section_range = None
+        params = {
+            "source": resolved,
+            "num_clips": int(num_clips or self.defaults["num_clips"]),
+            "crop": crop if crop in ("auto", "stack", "blur", "center", "face") else self.defaults["crop"],
+            "language": language or self.defaults["language"],
+            "live_minutes": float(live_minutes or self.defaults["live_minutes"]),
+            "section": section_range.replace(" ", "") if section_range else None,
+            "style": str(style or self.defaults["style"]).strip().lower(),
+            "hook": " ".join(str(hook or "").split())[:60],
+            "watermark": str(watermark or "").strip().split(" ")[0],
+            "broll": broll_sources(broll, user_text, resolved),
+            "model": model or "",
+        }
+        return self.start_saved(params, wait=wait)
 
+    def _args_for(self, p: Dict) -> List[str]:
         args = [
-            self.python, "main.py", resolved,
-            "--num-clips", str(num_clips),
-            "--crop", crop,
-            "--language", language,
-            "--live-minutes", str(live_minutes),
+            self.python, "main.py", p["source"],
+            "--num-clips", str(p.get("num_clips") or self.defaults["num_clips"]),
+            "--crop", p.get("crop") or self.defaults["crop"],
+            "--language", p.get("language") or self.defaults["language"],
+            "--live-minutes", str(p.get("live_minutes") or self.defaults["live_minutes"]),
         ]
-        if section_range:
-            args += ["--section", section_range.replace(" ", "")]
-        style = str(style or self.defaults["style"]).strip().lower()
-        if style in ("auto", "hype", "meme", "clean"):
-            args += ["--style", style]
-        hook = " ".join(str(hook or "").split())[:60]
-        if hook:
-            args += ["--hook", hook]
-        watermark = str(watermark or "").strip().split(" ")[0]
-        if watermark:
-            args += ["--watermark", watermark if watermark.startswith("@") else "@" + watermark]
+        if p.get("section"):
+            args += ["--section", p["section"]]
+        if p.get("style") in ("auto", "hype", "meme", "clean"):
+            args += ["--style", p["style"]]
+        if p.get("hook"):
+            args += ["--hook", p["hook"]]
+        wm = p.get("watermark") or ""
+        if wm:
+            args += ["--watermark", wm if wm.startswith("@") else "@" + wm]
+        if p.get("broll") is not None:
+            args += ["--broll"] + list(p["broll"])
+        return args
 
-        footage = broll_sources(broll, user_text, resolved)
-        if footage is not None:  # last: --broll takes every value after it
-            args += ["--broll"] + footage
+    def _env_for(self, p: Dict) -> Optional[Dict[str, str]]:
+        if not p.get("model"):
+            return None
+        return {"OLLAMA_MODEL": p["model"], "CAPTION_CHECK_LLM": os.getenv("CAPTION_CHECK_LLM") or "gemma4:12b"}
 
-        job = self.jobs.create_job(
-            name="Make Shorts",
-            description=f"Shorts from {resolved}",
-            params={
-                "source": resolved, "num_clips": num_clips, "crop": crop,
-                "language": language, "section": section_range,
-                "style": style, "hook": hook, "watermark": watermark, "broll": footage,
-                "model": model or "",
-            },
-            priority=10,
-        )
-        if model:
-            # the caption check (CAPTION_CHECK=gemma) needs a model that hears audio: keep it on 12b
-            self._job_env[job.id] = {"OLLAMA_MODEL": model,
-                                     "CAPTION_CHECK_LLM": os.getenv("CAPTION_CHECK_LLM") or "gemma4:12b"}
-        self.jobs.update_status(job.id, JobStatus.IN_PROGRESS)
-        thread = threading.Thread(target=self._run_job, args=(job.id, args), daemon=True)
+    def start_saved(self, params: Dict, wait: bool = False, job_id: Optional[str] = None) -> str:
+        if job_id is None:
+            src = params["source"]
+            job_id = self.jobs.create_job(name="Make Shorts", description=f"Shorts from {src}",
+                                          params=params, priority=10).id
+            self._prune()
+        self._job_env[job_id] = self._env_for(params) or {}
+        thread = threading.Thread(target=self._run_job, args=(job_id, self._args_for(params)), daemon=True)
         thread.start()
         if wait:
             thread.join()
-        return job.id
+        return job_id
+
+    def retry(self, job_id: Optional[str] = None) -> str:
+        done = (JobStatus.FAILED, JobStatus.CANCELLED)
+        if job_id:
+            job = self.jobs.get_job(job_id)
+        else:
+            job = next((j for j in self.jobs.recent_jobs(50) if j.name == "Make Shorts" and j.status in done), None)
+        if not job or job.name != "Make Shorts" or job.status not in done:
+            raise ValueError("Dobara chalane layak koi ruka ya fail job nahi mila.")
+        src = job.params.get("source", "")
+        if not src.startswith("http") and not os.path.exists(src):
+            raise ValueError(f"Us job ki video ab PC par nahi hai: {os.path.basename(src)}")
+        return self.start_saved(dict(job.params))
+
+    def _finished(self) -> List:
+        return [j for j in self.jobs.recent_jobs(10_000) if j.name == "Make Shorts" and j.status in
+                (JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED)]
+
+    def _forget(self, jobs: List) -> int:
+        for j in jobs:
+            try:
+                os.remove(os.path.join(self.log_dir, f"{j.id}.log"))
+            except OSError:
+                pass
+        return self.jobs.remove([j.id for j in jobs])
+
+    def _prune(self, keep: int = 100) -> None:
+        old = self._finished()[keep:]
+        if old:
+            self._forget(old)
+
+    def clear_history(self) -> int:
+        return self._forget(self._finished())
+
+    def interrupted(self) -> List:
+        live = (JobStatus.IN_PROGRESS, JobStatus.PENDING)
+        return sorted((j for j in self.jobs.jobs.values() if j.name == "Make Shorts" and j.status in live),
+                      key=lambda j: j.created_at)
 
     def _spawn(self, args: List[str], extra_env: Optional[Dict[str, str]] = None) -> subprocess.Popen:
         env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1", **(extra_env or {}))
@@ -271,6 +313,7 @@ class ShortsSkill:
         folder = None
         failure = None
         started = time.time()
+        self.jobs.update_status(job_id, JobStatus.IN_PROGRESS)
         try:
             proc = self._spawn(args, self._job_env.pop(job_id, None))
             self._procs[job_id] = proc

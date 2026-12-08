@@ -6,7 +6,7 @@ from src.skills.shorts_skill import find_youtube_url
 
 ACTIONS = {
     "make_shorts", "watch_obs_start", "watch_obs_stop", "job_status",
-    "cancel_jobs", "open_shorts_folder", "chat", "exit",
+    "cancel_jobs", "retry_job", "clear_history", "open_shorts_folder", "chat", "exit",
 }
 
 SYSTEM_PROMPT = """You are CHAPPIE, a friendly AI assistant for a Hindi gaming YouTuber/streamer.
@@ -33,6 +33,8 @@ You control these actions. Pick exactly ONE per message:
 - watch_obs_stop: stop watching the OBS folder.
 - job_status: they ask about progress ("kitna hua", "shorts bane kya", "status").
 - cancel_jobs: stop/cancel the running shorts job.
+- retry_job: run the last stopped / failed / interrupted shorts job again ("dobara chalao", "retry karo", "ruka hua job phir se").
+- clear_history: delete the list of old finished / failed / stopped jobs and their logs ("history saaf karo", "purane jobs hatao"). The shorts videos are not deleted.
 - open_shorts_folder: open the folder with the finished shorts.
 - exit: they want to quit/close Chappie ("band ho jao", "bye", "exit").
 - chat: anything else — answer normally.

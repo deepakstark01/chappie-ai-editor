@@ -133,6 +133,12 @@ class Chappie:
             elif action == "cancel_jobs":
                 n = self.shorts.cancel()
                 reply = f"{n} job band kar diya." if n else "Koi job chal hi nahi raha."
+            elif action == "retry_job":
+                job = self.job_manager.get_job(self.shorts.retry())
+                reply = f"Theek hai, job dobara chala raha hoon: {os.path.basename(job.params.get('source', ''))}"
+            elif action == "clear_history":
+                n = self.shorts.clear_history()
+                reply = f"{n} purane job aur unke logs hata diye. Shorts videos safe hain." if n else "History pehle se khaali hai."
             elif action == "open_shorts_folder":
                 reply = self.shorts.open_last_folder()
             elif action == "exit":

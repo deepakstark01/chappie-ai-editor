@@ -65,7 +65,7 @@ class JobManager:
                 data = {jid: job.model_dump(mode="json") for jid, job in self.jobs.items()}
                 tmp = self.storage_file + ".tmp"
                 with open(tmp, "w", encoding="utf-8") as f:
-                    json.dump(data, f, indent=4, ensure_ascii=False)
+                    json.dump(data, f, indent=1, ensure_ascii=False)
                 os.replace(tmp, self.storage_file)
             except Exception:
                 pass
@@ -114,6 +114,18 @@ class JobManager:
 
     def resume_job(self, job_id: str):
         return self.update_status(job_id, JobStatus.IN_PROGRESS)
+
+    def remove(self, job_ids: List[str]) -> int:
+        with self._lock:
+            gone = 0
+            for jid in job_ids:
+                if self.jobs.pop(jid, None) is not None:
+                    gone += 1
+                if jid in self.queue:
+                    self.queue.remove(jid)
+            if gone:
+                self.save_jobs()
+            return gone
 
     def cancel_job(self, job_id: str):
         return self.update_status(job_id, JobStatus.CANCELLED)
