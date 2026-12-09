@@ -64,6 +64,7 @@ RATINGS = {
     "gpt-oss:20b": {"edit": 2, "hinglish": 2, "stable": 3, "audio": 0, "speed": 3},
 }
 NON_CHAT = ("embed", "whisper", "minilm")  # models that cannot chat
+ALLOWED_MODELS = ("gemma4:12b",)
 
 
 def ollama_url() -> str:
@@ -83,7 +84,7 @@ def list_models(user_ratings: Optional[Dict[str, Dict[str, int]]] = None) -> Lis
     out = []
     for m in tags:
         name = str(m.get("name", ""))
-        if not name or any(k in name.lower() for k in NON_CHAT):
+        if not name or any(k in name.lower() for k in NON_CHAT) or name not in ALLOWED_MODELS:
             continue
         gb = round((m.get("size") or 0) / 1024 ** 3, 1)
         stars = dict(RATINGS.get(name, {}), **((user_ratings or {}).get(name) or {}))
@@ -338,8 +339,14 @@ class App:
         self.tracker = ProgressTracker()
         self._progress_lock = threading.Lock()
         self.settings = load_settings()
+        if self.settings.get("chat_model") not in (None, "", *ALLOWED_MODELS):
+            self.settings["chat_model"] = ALLOWED_MODELS[0]
+        if self.settings.get("edit_model") not in (None, "", *ALLOWED_MODELS):
+            self.settings["edit_model"] = ""
         if self.settings.get("chat_model"):
             self.bot.ollama.model_name = self.settings["chat_model"]
+        elif self.bot.ollama.model_name not in ALLOWED_MODELS:
+            self.bot.ollama.model_name = ALLOWED_MODELS[0]
         threading.Thread(target=self._progress_loop, daemon=True).start()
         self._resume()
 
