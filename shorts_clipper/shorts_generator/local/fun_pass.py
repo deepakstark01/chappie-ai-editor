@@ -179,51 +179,57 @@ def _occupied(layout: Dict, cards: List[Dict], spans: List[tuple]) -> List[tuple
     W, H = layout.get("width", 1080), layout.get("height", 1920)
     gt, gh, cy = layout.get("gameTop", 0), layout.get("gameHeight", H), layout.get("captionY", int(H * 0.77))
     ky = layout.get("keywordY") or gt + gh * 0.16
-    occ = [(-1.0, 1e9, 0, cy - 175, W, cy + 75)]  # karaoke captions: always
+    occ = [(-1.0, 1e9, 0, cy - 175, W, cy + 75, "captions")]  # karaoke captions: always
     for k in layout.get("keywords", []):  # big word, centred, 1.1 s (font size as in Overlay.tsx KeywordPop)
         n = len(str(k.get("text", "")))
         size = min(160, int(W * 0.86 / max(4, n * 0.55)))
         half = (n * 0.55 * size) / 2 + 40
-        occ.append((k["t"], k["t"] + 1.1, W / 2 - half, ky - 30, W / 2 + half, ky + size * 1.1 + 30))
+        occ.append((k["t"], k["t"] + 1.1, W / 2 - half, ky - 30, W / 2 + half, ky + size * 1.1 + 30, "keyword"))
     full = gh > H * 0.9
     for i, e in enumerate(layout.get("emojis", [])):  # big emoji at the captions + small ones floating up, 1.4 s
         if full:
             x0 = 0 if i % 2 == 0 else W * 0.74
-            occ.append((e["t"], e["t"] + 1.4, x0, cy - 760, x0 + W * 0.26, cy))
+            occ.append((e["t"], e["t"] + 1.4, x0, cy - 760, x0 + W * 0.26, cy, "emoji burst"))
         else:
-            occ.append((e["t"], e["t"] + 1.4, W * 0.08, cy - 760, W * 0.92, cy))
+            occ.append((e["t"], e["t"] + 1.4, W * 0.08, cy - 760, W * 0.92, cy, "emoji burst"))
     for i, m in enumerate(layout.get("marks", [])):  # three big ? / ! beside the action, 1.3 s
         side = -1 if i % 2 else 1
         for fx, fy, size in ((0.17, 0.42, 250), (0.83, 0.30, 190), (0.74, 0.62, 140)):
             x = W * (fx if side > 0 else 1 - fx)
             y = gt + gh * fy
-            occ.append((m["t"], m["t"] + 1.3, x - size * 0.45, y - size * 0.6 - 50, x + size * 0.45, y + size * 0.6))
+            occ.append((m["t"], m["t"] + 1.3, x - size * 0.45, y - size * 0.6 - 50, x + size * 0.45, y + size * 0.6,
+                        "?/! marks"))
     for c in cards:
         x, dy, w, h, anchor = CARD_BOX.get(c.get("kind"), (44, 120, 900, 300, "game"))
         y = (gt if anchor == "game" else cy) + dy
-        occ.append((c["t"], c["t"] + c.get("d", 2.5), x, y, x + w, y + h))
+        occ.append((c["t"], c["t"] + c.get("d", 2.5), x, y, x + w, y + h, "card"))
     for a, b in spans:  # face effects: on the webcam (stack layout: above the gameplay), else the whole frame
-        occ.append((a, b, 0, 0, W, gt) if not full else (a, b, 0, 0, W, H))
+        occ.append((a, b, 0, 0, W, gt, "face effect") if not full else (a, b, 0, 0, W, H, "face effect"))
     return occ
 
 
-def _spot(t: float, d: float, w: int, h: int, layout: Dict, occ: List[tuple], prefer_right: bool) -> Optional[Dict]:
+def _spot(t: float, d: float, w: int, h: int, layout: Dict, occ: List[tuple], prefer_right: bool,
+          blockers: Optional[set] = None) -> Optional[Dict]:
     """Free place for a w x h sticker on screen from t to t+d, or None. Sides of the gameplay band first
-    (top to bottom, above the captions), then below the captions; smaller (75 %) if nothing fits."""
+    (top to bottom, above the captions, every 40 px), then below the captions; smaller (75 %, 60 %) if
+    nothing fits. What stood in the way goes into `blockers`."""
     W, H = layout.get("width", 1080), layout.get("height", 1920)
     gt, gh, cy = layout.get("gameTop", 0), layout.get("gameHeight", H), layout.get("captionY", int(H * 0.77))
     live = [o for o in occ if o[0] < t + d + 0.2 and o[1] > t - 0.2]
     for scale in (1.0, 0.75, 0.6):
         sw, sh = int(w * scale), int(h * scale)
-        ys = [gt + 40, gt + gh * 0.22, gt + gh * 0.42, cy - 175 - PAD - sh, cy + 75 + PAD]
+        ys = list(range(int(gt + 40), int(cy - 175 - PAD - sh) + 1, 40)) + [cy - 175 - PAD - sh, cy + 75 + PAD]
         for y in ys:
-            if y < gt + 20 or y + sh > H - 260:  # stay in the band, out of the Shorts buttons area
+            if y < gt + 20 or y + sh > H - 260:
                 continue
             for right in ((True, False) if prefer_right else (False, True)):
                 x = W - 50 - sw if right else 50
                 box = (x - PAD, y - PAD, x + sw + PAD, y + sh + PAD)
-                if all(box[2] <= o[2] or box[0] >= o[4] or box[3] <= o[3] or box[1] >= o[5] for o in live):
+                hit = [o for o in live if not (box[2] <= o[2] or box[0] >= o[4] or box[3] <= o[3] or box[1] >= o[5])]
+                if not hit:
                     return {"x": int(x), "y": int(y), "size": sw}
+                if blockers is not None:
+                    blockers.update(o[6] if len(o) > 6 else "other" for o in hit)
     return None
 
 
@@ -275,23 +281,38 @@ def plan(words: List[Dict], duration: float, not_before: float, busy: List[float
                 return round(c, 2)
         return None
 
-    def place(t, d: float, w: int, h: int) -> Optional[tuple]:
-        """(time, screen spot) for a sticker: the asked time or the nearest one (within 1.5 s) where it
-        has a free place on screen. Without a layout: the time rule only."""
+    shifts = [0.0] + [s * k * 0.25 for k in range(1, 9) for s in (1, -1)]
+
+    def place(t, d: float, w: int, h: int, why: List[str]) -> Optional[tuple]:
+        """(time, screen spot) for a sticker: the asked time or the nearest one (within 2 s, later first)
+        where it has a free place on screen. Without a layout: the time rule only. When nothing fits,
+        `why` gets the reasons."""
         try:
             t = float(t)
         except (TypeError, ValueError):
+            why.append("bad time")
             return None
-        for shift in (0.0, -0.5, 0.5, -1.0, 1.0, -1.5, 1.5):
+        timing, blockers = set(), set()
+        for shift in shifts:
             c = round(t + shift, 2)
-            if not (not_before <= c <= last - d + 1.0) or any(abs(c - x) < 2.5 for x in taken) \
-                    or any(abs(c - x) < 1.0 for x in fx_at):
+            if not (not_before <= c <= last - d + 1.0):
+                timing.add("outside the short (hook / end card)")
+                continue
+            if any(abs(c - x) < 2.5 for x in taken):
+                timing.add("next to the other sticker")
+                continue
+            if any(abs(c - x) < 1.0 for x in fx_at):
+                timing.add("on a screen effect")
                 continue
             if occ is None:
-                return (c, {}) if all(abs(c - x) >= 1.0 for x in busy) else None
-            spot = _spot(c, d, w, h, layout, occ, prefer_right=len(out["stickers"]) % 2 == 0)
+                if all(abs(c - x) >= 1.0 for x in busy):
+                    return c, {}
+                timing.add("on a face effect")
+                continue
+            spot = _spot(c, d, w, h, layout, occ, prefer_right=len(out["stickers"]) % 2 == 0, blockers=blockers)
             if spot:
                 return c, spot
+        why.extend(sorted(timing) + [f"screen taken by {', '.join(sorted(blockers))}"] if blockers else sorted(timing))
         return None
 
     def keep(s: Dict) -> None:
@@ -299,7 +320,7 @@ def plan(words: List[Dict], duration: float, not_before: float, busy: List[float
         taken.append(s["t"])
         if occ is not None and "x" in s:  # later stickers keep clear of this one too
             sh = int(s["size"] * (s.get("h") or 1) / (s.get("w") or 1)) if s["kind"] == "gif" else s["size"]
-            occ.append((s["t"], s["t"] + s["d"], s["x"], s["y"], s["x"] + s["size"], s["y"] + sh))
+            occ.append((s["t"], s["t"] + s["d"], s["x"], s["y"], s["x"] + s["size"], s["y"] + sh, "sticker"))
 
     for item in data.get("fx") or []:
         kind, t = str(item.get("fx") or "").strip().lower(), free(item.get("t"))
@@ -320,23 +341,25 @@ def plan(words: List[Dict], duration: float, not_before: float, busy: List[float
         got = giphy(query, [i for h in hist for i in h.get("gif_ids", [])])
         if got:
             gw = GIF_MAX if got["w"] >= got["h"] else int(GIF_MAX * got["w"] / got["h"])  # longest side GIF_MAX
-            where = place(gif.get("t"), GIF_LEN, gw, int(gw * got["h"] / got["w"]))
+            why: List[str] = []
+            where = place(gif.get("t"), GIF_LEN, gw, int(gw * got["h"] / got["w"]), why)
             if where:
                 keep({"t": where[0], "d": GIF_LEN, "kind": "gif", "label": query, **got, **where[1]})
             else:
-                print(f"[fun] dropped gif '{query}'@{gif.get('t')}: no free place on screen", flush=True)
+                print(f"[fun] dropped gif '{query}'@{gif.get('t')}: {'; '.join(why) or 'no free place'}", flush=True)
         else:
             print(f"[fun] dropped gif '{query}': nothing found", flush=True)
     for item in data.get("stickers") or []:
         emo = str(item.get("emoji") or "").replace("️", "").strip()
         if not (emo and emo in EMOJI) or len(out["stickers"]) >= MAX_STICKERS:
             continue
-        where = place(item.get("t"), STICKER_LEN, LOTTIE_SIZE, LOTTIE_SIZE)
+        why = []
+        where = place(item.get("t"), STICKER_LEN, LOTTIE_SIZE, LOTTIE_SIZE, why)
         src = emoji_lottie(emo) if where else None
         if src:
             keep({"t": where[0], "d": STICKER_LEN, "kind": "lottie", "src": src, "label": emo, **where[1]})
         elif not where:
-            print(f"[fun] dropped {emo}@{item.get('t')}: no free place on screen", flush=True)
+            print(f"[fun] dropped {emo}@{item.get('t')}: {'; '.join(why) or 'no free place'}", flush=True)
     out["stickers"].sort(key=lambda s: s["t"])
     print(f"[fun] Gemma: {len(data.get('fx') or [])} fx, {len(data.get('stickers') or [])} stickers"
           f"{', gif' if data.get('gif') else ''} -> kept {len(out['fx'])} fx, {len(out['stickers'])} stickers", flush=True)
