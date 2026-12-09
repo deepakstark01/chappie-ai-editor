@@ -64,6 +64,7 @@ RATINGS = {
     "gpt-oss:20b": {"edit": 2, "hinglish": 2, "stable": 3, "audio": 0, "speed": 3},
 }
 NON_CHAT = ("embed", "whisper", "minilm")  # models that cannot chat
+ALLOWED_MODELS = ("gemma4:12b",)
 
 
 def ollama_url() -> str:
@@ -83,7 +84,7 @@ def list_models(user_ratings: Optional[Dict[str, Dict[str, int]]] = None) -> Lis
     out = []
     for m in tags:
         name = str(m.get("name", ""))
-        if not name or any(k in name.lower() for k in NON_CHAT):
+        if not name or any(k in name.lower() for k in NON_CHAT) or name not in ALLOWED_MODELS:
             continue
         gb = round((m.get("size") or 0) / 1024 ** 3, 1)
         stars = dict(RATINGS.get(name, {}), **((user_ratings or {}).get(name) or {}))
@@ -91,6 +92,59 @@ def list_models(user_ratings: Optional[Dict[str, Dict[str, int]]] = None) -> Lis
     known = list(MODEL_INFO)
     out.sort(key=lambda m: (known.index(m["name"]) if m["name"] in known else 99, m["name"]))
     return out
+
+
+NAMES_FILE = os.path.join(PROJECT_ROOT, "data", "source_names.json")
+YT_ID_RE = re.compile(r"(?:v=|youtu\.be/|/live/|/shorts/|/embed/)([A-Za-z0-9_-]{11})")
+
+
+class SourceNames:
+    """"Channel → title" for a YouTube link (YouTube oEmbed, looked up once in the background, then kept
+    in data/source_names.json); a file path shows its file name."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._asked: set = set()
+        try:
+            with open(NAMES_FILE, encoding="utf-8") as f:
+                self.names: Dict[str, str] = json.load(f)
+        except (OSError, ValueError):
+            self.names = {}
+
+    def label(self, source: str) -> str:
+        source = str(source or "")
+        m = YT_ID_RE.search(source)
+        if not m:
+            return os.path.basename(source.rstrip("/\\")) or source
+        vid = m.group(1)
+        with self._lock:
+            if vid in self.names:
+                return self.names[vid]
+            if vid not in self._asked:
+                self._asked.add(vid)
+                threading.Thread(target=self._fetch, args=(vid,), daemon=True).start()
+        return vid
+
+    def _fetch(self, vid: str) -> None:
+        import urllib.request
+
+        url = "https://www.youtube.com/oembed?format=json&url=" + quote(f"https://www.youtube.com/watch?v={vid}")
+        try:
+            with urllib.request.urlopen(url, timeout=10) as r:
+                d = json.loads(r.read().decode("utf-8"))
+        except Exception:
+            return
+        title, channel = str(d.get("title") or "").strip(), str(d.get("author_name") or "").strip()
+        if not title:
+            return
+        with self._lock:
+            self.names[vid] = f"{channel} → {title}" if channel else title
+            try:
+                os.makedirs(os.path.dirname(NAMES_FILE), exist_ok=True)
+                with open(NAMES_FILE, "w", encoding="utf-8") as f:
+                    json.dump(self.names, f, ensure_ascii=False)
+            except OSError:
+                pass
 
 
 def load_settings() -> Dict[str, Any]:
@@ -338,8 +392,15 @@ class App:
         self.tracker = ProgressTracker()
         self._progress_lock = threading.Lock()
         self.settings = load_settings()
+        self.source_names = SourceNames()
+        if self.settings.get("chat_model") not in (None, "", *ALLOWED_MODELS):
+            self.settings["chat_model"] = ALLOWED_MODELS[0]
+        if self.settings.get("edit_model") not in (None, "", *ALLOWED_MODELS):
+            self.settings["edit_model"] = ""
         if self.settings.get("chat_model"):
             self.bot.ollama.model_name = self.settings["chat_model"]
+        elif self.bot.ollama.model_name not in ALLOWED_MODELS:
+            self.bot.ollama.model_name = ALLOWED_MODELS[0]
         threading.Thread(target=self._progress_loop, daemon=True).start()
         self._resume()
 
@@ -549,6 +610,7 @@ class App:
             jobs.append({
                 "id": jid,
                 "source": str(job.params.get("source", "")),
+                "label": self.source_names.label(job.params.get("source", "")),
                 "num_clips": job.params.get("num_clips"),
                 "crop": job.params.get("crop"),
                 "model": job.params.get("model") or self.settings.get("edit_model") or "default",
@@ -564,6 +626,7 @@ class App:
                 continue
             history.append({
                 "id": job.id, "source": str(job.params.get("source", "")), "num_clips": job.params.get("num_clips"),
+                "label": self.source_names.label(job.params.get("source", "")),
                 "model": job.params.get("model") or "default", "state": job.status.value,
                 "created": job.created_at.timestamp(), "updated": job.updated_at.timestamp(),
                 "error": (job.error_message or "")[:200], "made": len((job.result or {}).get("shorts", []) or []),

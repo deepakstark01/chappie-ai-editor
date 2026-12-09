@@ -31,6 +31,7 @@ import numpy as np
 from ..config import (
     BGM_DIR,
     BGM_VOLUME,
+    CAPTION_COLORS,
     CAPTION_PRESET,
     CAPTION_SCRIPT,
     CAPTION_WORDS,
@@ -82,6 +83,41 @@ CAPTION_PRESETS = {
     "oneword": {"font": "Anton", "size": 170, "color": "#FFFFFF", "active": "#FFE500",
                 "outline": 8, "shadow": 3, "effect": "bounce", "upper": True, "max_chars": 1},
 }
+CAPTION_THEMES = {
+    "classic": {"color": "#FFFFFF", "active": "#FFE500", "line": "#000000"},
+    "lime": {"color": "#FFFFFF", "active": "#7CFF3B", "line": "#000000"},
+    "cyan": {"color": "#FFFFFF", "active": "#22E4FF", "line": "#001A33"},
+    "pink": {"color": "#FFFFFF", "active": "#FF4FB8", "line": "#1E0024"},
+    "orange": {"color": "#FFF4E0", "active": "#FF8A1F", "line": "#000000"},
+}
+CAPTION_THEME_STATE = "caption_theme.json"
+
+
+def pick_caption_theme() -> str:
+    """CAPTION_COLORS=rotate: the theme after the one the last short used (kept in the output folder, so
+    the next run carries on); a theme name: always that one."""
+    pick = (os.getenv("CAPTION_COLORS") or CAPTION_COLORS).strip().lower()
+    names = list(CAPTION_THEMES)
+    if pick in CAPTION_THEMES:
+        return pick
+    from ..config import LOCAL_OUTPUT_DIR
+
+    state = os.path.join(LOCAL_OUTPUT_DIR, CAPTION_THEME_STATE)
+    try:
+        with open(state, encoding="utf-8") as f:
+            last = json.load(f).get("last")
+    except (OSError, ValueError, AttributeError):
+        last = None
+    name = names[(names.index(last) + 1) % len(names)] if last in names else names[0]
+    try:
+        os.makedirs(LOCAL_OUTPUT_DIR, exist_ok=True)
+        with open(state, "w", encoding="utf-8") as f:
+            json.dump({"last": name}, f)
+    except OSError:
+        pass
+    return name
+
+
 FONT_FILES = {
     "Anton": "Anton-Regular.ttf",
     "Montserrat ExtraBold": "Montserrat-ExtraBold.ttf",
@@ -1081,13 +1117,18 @@ def _blocks(words: List[Dict], max_chars: int, max_dur: float, fits) -> List[Lis
 
 
 def write_captions(words: List[Dict], path: str, y: int, preset_name: str,
-                   lift: Optional[List[Tuple[float, float]]] = None, lift_px: int = 230) -> bool:
+                   lift: Optional[List[Tuple[float, float]]] = None, lift_px: int = 230,
+                   theme: Optional[str] = None) -> bool:
     """`lift`: time ranges when something sits where the captions are (a glass card under the chin):
     the caption lines that show then are drawn `lift_px` higher."""
     words = [w for w in words if not w.get("hide")]  # a word no model was sure of: better no caption than a wrong one
     if not words:
         return False
     p = dict(CAPTION_PRESETS.get(preset_name, CAPTION_PRESETS["default"]))
+    colors = CAPTION_THEMES.get(theme or "")
+    if colors:
+        p.update(color=colors["color"], active=colors["active"])
+    line = _ass_color(colors["line"]) if colors else "&H00000000"
     if any(DEVANAGARI_RE.search(w["word"]) for w in words):
         # Latin display fonts have no Devanagari glyphs; Mukta does, and has no uppercase.
         p.update(font="Mukta ExtraBold", upper=False, size=int(p["size"] * 0.8))
@@ -1114,7 +1155,7 @@ def write_captions(words: List[Dict], path: str, y: int, preset_name: str,
     margin_v = max(40, OUT_H - y)
     styles = (
         f"Style: Default,{font},{size},{_ass_color(p['color'])},{_ass_color(p['color'])},"
-        f"&H00000000,&H80000000,1,0,0,0,100,100,0,0,1,{p['outline']},{p['shadow']},2,40,40,{margin_v},1\n"
+        f"{line},&H80000000,1,0,0,0,100,100,0,0,1,{p['outline']},{p['shadow']},2,40,40,{margin_v},1\n"
     )
     if effect == "highlight":
         pad = max(6, size // 7)
@@ -1407,8 +1448,10 @@ def render_short(
         # libass on Windows: keep the subtitle + fonts paths relative to ffmpeg's cwd
         # (absolute "C:\..." paths need fragile escaping inside a filtergraph).
         shutil.copytree(FONT_DIR, os.path.join(work, "fonts"))
+        cap_theme = pick_caption_theme()
+        applied["caption_theme"] = cap_theme
         has_caps = write_captions(words, os.path.join(work, "subs.ass"), pos["caption_y"],
-                                  caption_preset or CAPTION_PRESET)
+                                  caption_preset or CAPTION_PRESET, theme=cap_theme)
         hook = make_hook_image(title, os.path.join(work, "hook.png")) if title else None
         mark_text = watermark_text()
         mark = make_watermark_image(mark_text, os.path.join(work, "mark.png")) if mark_text else None
@@ -1441,7 +1484,8 @@ def render_short(
                                           headroom=not (vertical and not cam) or _headroom(clip_src, clip_start, duration))
                 if has_caps and fx_pass.lift_windows(fx_plan):  # a glass card under the chin: captions go up
                     write_captions(words, os.path.join(work, "subs.ass"), pos["caption_y"],
-                                   caption_preset or CAPTION_PRESET, lift=fx_pass.lift_windows(fx_plan))
+                                   caption_preset or CAPTION_PRESET, lift=fx_pass.lift_windows(fx_plan),
+                                   theme=cap_theme)
             else:
                 print("[fx] effects tool not set up (FX_DIR); skipping", flush=True)
 

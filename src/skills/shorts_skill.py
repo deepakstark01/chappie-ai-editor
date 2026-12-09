@@ -235,7 +235,7 @@ class ShortsSkill:
         return args
 
     def _env_for(self, p: Dict) -> Optional[Dict[str, str]]:
-        if not p.get("model"):
+        if p.get("model") != "gemma4:12b":
             return None
         return {"OLLAMA_MODEL": p["model"], "CAPTION_CHECK_LLM": os.getenv("CAPTION_CHECK_LLM") or "gemma4:12b"}
 
