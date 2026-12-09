@@ -179,6 +179,8 @@ WATERMARK_OPACITY = float(os.getenv("WATERMARK_OPACITY", "0.38"))
 # Editing layer (captions, hook title, punch-in zoom, progress bar, music). EDIT=false = plain cut.
 EDIT_ENABLED = os.getenv("EDIT", "true").strip().lower() != "false"
 CAPTION_PRESET = os.getenv("CAPTION_PRESET", "default").strip().lower()  # default | hormozi | pill | oneword
+# rotate = next colour theme on every short (classic, lime, cyan, pink, orange); or one theme name
+CAPTION_COLORS = os.getenv("CAPTION_COLORS", "rotate").strip().lower()
 CAPTION_SCRIPT = os.getenv("CAPTION_SCRIPT", "roman").strip().lower()    # roman (Hinglish) | devanagari
 HOOK_SECONDS = float(os.getenv("HOOK_SECONDS", "3"))
 PUNCH_IN = os.getenv("PUNCH_IN", "true").strip().lower() != "false"

@@ -297,7 +297,7 @@ def crop_highlights_local(
                 language=language,
             )
             if applied:
-                print(f"[edit] {i}: {applied.get('layout')}, captions={applied.get('captions')} "
+                print(f"[edit] {i}: {applied.get('layout')}, captions={applied.get('captions')} {applied.get('caption_theme', '')} "
                       f"({applied.get('caption_words')} words), hook={applied.get('hook')}, "
                       f"zoom x{len(applied.get('punch_ins', []))}, jump cuts: {applied.get('jump_cuts', 'none')}, "
                       f"sfx: {applied.get('sfx', 'none')}, music={applied.get('music')}", flush=True)
