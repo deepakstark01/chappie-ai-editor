@@ -447,7 +447,7 @@ $("#stop-all").onclick = () => stopJob(null);
 
 async function retryJob(j) {
   const ok = await ask("Run this job again?",
-    "It starts from the beginning as a new job: " + sourceName(j.source) + ", " + j.num_clips + " shorts. If something is running, it waits in the queue.",
+    "It starts from the beginning as a new job: " + (j.label || sourceName(j.source)) + ", " + j.num_clips + " shorts. If something is running, it waits in the queue.",
     "Run again");
   if (!ok) return;
   try { const r = await api("/api/retry", { job_id: j.id }); toast(r.reply); poll(); }
@@ -468,7 +468,7 @@ function jobCard(j, running) {
   top.append(el("span", "mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide " +
     (running ? "bg-accent text-accent-ink" : "bg-line text-dim"), running ? "RUNNING" : "QUEUED"));
   const info = el("div", "min-w-0 flex-1");
-  info.append(el("div", "truncate text-sm font-semibold", sourceName(j.source)),
+  info.append(el("div", "truncate text-sm font-semibold", (j.label || sourceName(j.source))),
     el("div", "mt-0.5 truncate text-xs text-dim", [j.num_clips + " shorts", KIND[j.crop] || "Gaming", j.model].join(" · ")));
   top.append(info); c.append(top);
   if (running) {
@@ -526,7 +526,7 @@ function renderJobs(s) {
     const open = el("button", "flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left");
     open.append(el("span", "grid size-8 shrink-0 place-items-center rounded-full text-sm font-bold " + (j.interrupted ? "bg-accent/15 text-accent" : colors[j.state] || "bg-line text-dim"), j.interrupted ? "⏸" : icons[j.state] || "?"));
     const info = el("div", "min-w-0 flex-1");
-    info.append(el("div", "truncate", sourceName(j.source)),
+    info.append(el("div", "truncate", (j.label || sourceName(j.source))),
       el("div", "truncate text-xs text-dim", [j.state === "completed" ? j.made + " shorts made" : j.interrupted ? "interrupted" : j.state, j.model, ago(j.updated)].join(" · ")));
     if (j.error && !j.interrupted) info.append(el("div", "truncate text-xs text-bad", j.error));
     open.append(info);
@@ -543,9 +543,9 @@ function renderJobs(s) {
   $("#clear-hist").hidden = !s.history.length;
 
   const pickSel = $("#log-pick");
-  const opts = [...running, ...queued].map((j) => [j.id, (j.state === "running" ? "▶ " : "… ") + sourceName(j.source).slice(0, 44)])
+  const opts = [...running, ...queued].map((j) => [j.id, (j.state === "running" ? "▶ " : "… ") + (j.label || sourceName(j.source)).slice(0, 44)])
     .concat(s.external.busy ? [["ext", "▶ Run outside Chappie"]] : [])
-    .concat(s.history.map((j) => [j.id, (icons[j.state] || "") + " " + sourceName(j.source).slice(0, 40)]));
+    .concat(s.history.map((j) => [j.id, (icons[j.state] || "") + " " + (j.label || sourceName(j.source)).slice(0, 40)]));
   const sig = opts.map((o) => o[0]).join();
   if (pickSel.dataset.sig !== sig) { pickSel.textContent = ""; for (const [v, t] of opts) pickSel.append(new Option(t, v)); pickSel.dataset.sig = sig; }
   const want = logId || (running[0] && running[0].id) || (s.external.busy ? "ext" : (s.history[0] || {}).id || "");
