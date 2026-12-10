@@ -497,7 +497,7 @@ class App:
         if not link:
             raise ValueError("That is not a valid YouTube link.")
         model = self._edit_model(model)
-        footage = footage if crop == "face" else None  # b-roll is for talking head only
+        footage = footage if crop in ("face", "face-clean") else None  # b-roll is for talking head only
         self.add_message("user", f"{num_clips} shorts: {link}" + footage_note(footage)
                          + (f" (model: {model})" if model else ""))
         self.bot.shorts.make_shorts(
@@ -537,7 +537,7 @@ class App:
     def make_from_file(self, path: str, num_clips: int, crop: str, watermark: str,
                        footage=None, model: str = "") -> str:
         model = self._edit_model(model)
-        footage = footage if crop == "face" else None  # b-roll is for talking head only
+        footage = footage if crop in ("face", "face-clean") else None  # b-roll is for talking head only
         self.add_message("user", f"{num_clips} shorts: {os.path.basename(path)} (upload)"
                          + footage_note(footage) + (f" (model: {model})" if model else ""))
         self.bot.shorts.make_shorts(
@@ -864,7 +864,7 @@ class Handler(BaseHTTPRequestHandler):
                     str(data.get("url", ""))[:300], num,
                     str(data.get("watermark", "")).strip()[:60],
                     str(data.get("section", "")).strip()[:30],
-                    crop if crop in ("auto", "face", "blur") else "",
+                    crop if crop in ("auto", "face", "face-clean", "blur") else "",
                     footage_choice(data.get("broll_on"), str(data.get("broll", ""))[:3000]),
                     str(data.get("model", "")).strip()[:100])
             except ValueError as e:
@@ -910,7 +910,7 @@ class Handler(BaseHTTPRequestHandler):
         crop = arg("crop")
         try:
             reply = self.app.make_from_file(
-                target, num, crop if crop in ("auto", "face", "blur") else "", arg("watermark")[:60],
+                target, num, crop if crop in ("auto", "face", "face-clean", "blur") else "", arg("watermark")[:60],
                 footage_choice(arg("broll_on"), arg("broll")[:3000]), arg("model")[:100])
         except ValueError as e:
             return self._json({"error": str(e)}, 400)

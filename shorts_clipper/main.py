@@ -127,7 +127,7 @@ def main() -> int:
     parser.add_argument("--live-minutes", type=float, default=None, help="If the link is live right now, record this many minutes (default: LIVE_RECORD_MINUTES or 20)")
     parser.add_argument("--full-download", action="store_true", help="YouTube: download the whole video first (default: audio first, then only the chosen clips)")
     parser.add_argument("--no-edit", action="store_true", help="Plain cut + crop only (no captions, hook, zoom, music)")
-    parser.add_argument("--crop", choices=["auto", "stack", "blur", "center", "face"], default=None, help="Layout: auto (default) = facecam on top + gameplay below if a webcam overlay is found, else blur; blur = full frame on blurred background; center; face = follow speaker")
+    parser.add_argument("--crop", choices=["auto", "stack", "blur", "center", "face", "face-clean"], default=None, help="Layout: auto (default) = facecam on top + gameplay below if a webcam overlay is found, else blur; blur = full frame on blurred background; center; face = follow speaker; face-clean = follow speaker, only captions, hook, zoom, sound and face effects (no keyword pop-ups, emoji, stickers or cards)")
     parser.add_argument("--watch", default=None, metavar="FOLDER", help="Watch a folder (OBS replay buffer / recordings) and make shorts from every new video")
     parser.add_argument("--watch-interval", type=float, default=3.0, help="Seconds between folder checks in --watch mode")
     parser.add_argument("--style", choices=["auto", "hype", "meme", "clean"], default=None, help="Editing style tadka: clean (default) | auto (Gemma picks per short) | hype | meme")
@@ -138,6 +138,9 @@ def main() -> int:
     parser.add_argument("--hook", default=None, help='Hook title for every short, e.g. "Today Livestream Analysis" (default: the highlight title, or one Gemma writes from the words)')
     parser.add_argument("--output-json", default=None, help="Write the full result JSON to this path")
     args = parser.parse_args()
+    if args.crop == "face-clean":
+        args.crop = "face"
+        os.environ["EDIT_LOOK"] = "clean"
     if args.style:
         os.environ["SHORTS_STYLE"] = args.style
     if args.broll is not None:

@@ -143,6 +143,7 @@
                 <select id="f-crop" class="field">
                   <option value="auto">🎮 Gaming (facecam)</option>
                   <option value="face">🗣️ Talking head / podcast</option>
+                  <option value="face-clean">✨ Talking head – clean (captions + effects)</option>
                   <option value="blur">🖼️ Full frame, blurred</option>
                 </select>
               </div>
@@ -430,7 +431,7 @@ function bar(percent) {
 }
 function sourceName(s) { return (s || "").split(/[\\/]/).pop() || s; }
 function ago(ts) { const s = Date.now() / 1000 - ts; return s < 90 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 86400 ? Math.round(s / 3600) + " h ago" : new Date(ts * 1000).toLocaleDateString(); }
-const KIND = { face: "Talking head", blur: "Full frame", auto: "Gaming" };
+const KIND = { face: "Talking head", "face-clean": "Talking head (clean)", blur: "Full frame", auto: "Gaming" };
 
 async function stopJob(job) {
   const running = job && job.state === "running";
@@ -585,7 +586,7 @@ document.querySelectorAll(".src-tab").forEach((b) => b.onclick = () => {
   show($("#f-linkbox"), src === "link"); show($("#f-secbox"), src === "link"); show($("#f-filebox"), src === "file");
   $("#f-go").textContent = src === "link" ? "Make shorts" : "Upload and make shorts";
 });
-$("#f-crop").onchange = () => show($("#f-brollbox"), $("#f-crop").value === "face");
+$("#f-crop").onchange = () => show($("#f-brollbox"), $("#f-crop").value.startsWith("face"));
 $("#f-brollon").onchange = () => { $("#f-broll").disabled = !$("#f-brollon").checked; };
 
 function note(text, bad) { const n = $("#f-note"); n.textContent = text; n.className = "hint !mt-0 text-center " + (bad ? "!text-bad" : ""); }

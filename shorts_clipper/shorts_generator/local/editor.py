@@ -1504,6 +1504,8 @@ def render_short(
                     game=pos["game"], caption_y=pos["caption_y"], channel=mark_text)
         applied["style"] = style
 
+        clean_look = os.getenv("EDIT_LOOK", "").strip().lower() == "clean"
+        applied["look"] = "clean" if clean_look else "full"
         props: Dict = {}
         motion_segs, moments = [], {"keywords": [], "emojis": [], "marks": []}
         fun: Dict[str, List[Dict]] = {"fx": [], "stickers": []}  # FUN_FX: screen effects + animated stickers
@@ -1514,7 +1516,9 @@ def render_short(
             if mg.available():
                 hook_end = min(HOOK_SECONDS, duration) + 0.3 if hook else 0.5
                 moments = mg.pick_motion_moments(words, duration, not_before=hook_end, meme_sfx=memes)
-                if fx_plan and vertical and not cam:  # talking head: effects are the big words, keywords would cover the face
+                if clean_look:
+                    moments = {"keywords": [], "emojis": [], "marks": []}
+                elif fx_plan and vertical and not cam:  # talking head: effects are the big words, keywords would cover the face
                     moments["keywords"] = []
                 elif fx_plan:  # gaming: one big word at a time
                     moments["keywords"] = [k for k in moments["keywords"]
@@ -1522,7 +1526,7 @@ def render_short(
                 if opus_items:  # one big thing at a time: no keyword pop-up while a style motion plays
                     moments["keywords"] = [k for k in moments["keywords"] if all(
                         not (i["start"] - 1.2 < k["t"] < i["start"] + i["frames"] / 30 + 0.6) for i in opus_items)]
-                if (os.getenv("FUN_FX") or FUN_FX) == "on" and cam and UI_CARDS == "on" and mg.available("remotion"):
+                if not clean_look and (os.getenv("FUN_FX") or FUN_FX) == "on" and cam and UI_CARDS == "on" and mg.available("remotion"):
                     from . import fun_pass
 
                     # fun layer (drawn with the cards later). A new sticker and an old emoji burst do the same job,
@@ -1660,7 +1664,7 @@ def render_short(
                                  for p in fx_plan]
 
         # 7. HTML/CSS UI cards (Remotion) on top, clear of the effects and keyword pop-ups
-        if UI_CARDS == "on" and props:
+        if UI_CARDS == "on" and props and not clean_look:
             from . import cards_pass, motion as mg
 
             if mg.available("remotion"):
