@@ -43,8 +43,14 @@ def _format_for(fmt: str) -> str:
 
 
 def _js_opts() -> Dict:
-    """Let yt-dlp solve YouTube's JS challenges (deno if installed, else Node.js); without it formats go missing."""
-    return {"js_runtimes": {"deno": {}, "node": {}}}
+    """Let yt-dlp solve YouTube's JS challenges (deno if installed, else Node.js); without it formats go missing.
+    YTDLP_COOKIES_BROWSER (firefox, or firefox:<profile name or folder>) sends that browser's YouTube login,
+    for the "not a bot" check."""
+    opts: Dict = {"js_runtimes": {"deno": {}, "node": {}}}
+    browser, _, profile = os.getenv("YTDLP_COOKIES_BROWSER", "").strip().partition(":")
+    if browser.strip():
+        opts["cookiesfrombrowser"] = (browser.strip().lower(), profile.strip() or None, None, None)
+    return opts
 
 
 # Highest resolution, then frame rate, then bitrate (YouTube's HLS renditions often carry 3x the bits).

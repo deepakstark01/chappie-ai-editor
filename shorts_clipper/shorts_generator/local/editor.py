@@ -1681,6 +1681,9 @@ def render_short(
                     if fun["fx"] or fun["stickers"]:
                         applied["fun"] = [f"{f['fx']}@{f['t']:.1f}s" for f in fun["fx"]] + \
                                          [f"{s['kind']} {s['label']}@{s['t']:.1f}s" for s in fun["stickers"]]
+            else:
+                print("[cards] Remotion not installed (npm install in shorts_clipper/motion): no cards, stickers "
+                      "or screen effects", flush=True)
 
         # 8. style tadka (Opus Motion Library) on top of everything
         if opus_items:
