@@ -201,7 +201,7 @@ class ShortsSkill:
         params = {
             "source": resolved,
             "num_clips": int(num_clips or self.defaults["num_clips"]),
-            "crop": crop if crop in ("auto", "stack", "blur", "center", "face") else self.defaults["crop"],
+            "crop": crop if crop in ("auto", "stack", "blur", "center", "face", "face-clean") else self.defaults["crop"],
             "language": language or self.defaults["language"],
             "live_minutes": float(live_minutes or self.defaults["live_minutes"]),
             "section": section_range.replace(" ", "") if section_range else None,

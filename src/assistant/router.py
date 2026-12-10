@@ -20,7 +20,7 @@ You control these actions. Pick exactly ONE per message:
                    or a full local file path if they gave one.
           num_clips (int, optional), section (optional, like "1:00:00-1:30:00" when they name a time range),
           live_minutes (optional number: how long to record if the stream is live now),
-          crop (optional: "auto" = facecam on top + gameplay below (default), "blur" = full gameplay with blurred background, "face" = follow face (podcast / talking head), "center")
+          crop (optional: "auto" = facecam on top + gameplay below (default), "blur" = full gameplay with blurred background, "face" = follow face (podcast / talking head), "face-clean" = talking head with only captions + face effects, no pop-ups / emoji / stickers / cards (when they ask for a clean / simple / sirf captions talking-head edit), "center")
           style (optional, only when they ask for it: "hype" = energetic / action tadka, "meme" = funny tadka, "auto" = you decide per short ("khud dekh lo"), "clean" = no extra tadka / simple)
           hook (optional: the exact hook title they want on screen, e.g. "Today Livestream Analysis")
           watermark (optional: channel handle when the video is someone else's, e.g. "@bishakhaplays")
