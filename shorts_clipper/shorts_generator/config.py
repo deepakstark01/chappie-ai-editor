@@ -216,6 +216,9 @@ _PROJECT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 LOCAL_OUTPUT_DIR = os.path.abspath(os.path.join(
     _PROJECT_DIR, os.path.expanduser(os.getenv("LOCAL_OUTPUT_DIR", "output").strip() or "output")
 ))
+# Downloaded clips/audio/sources and Chappie's temp folders older than this many days are deleted when a job
+# starts (transcripts, JSON, b-roll, assets and live recordings are kept). 0 = never delete.
+CACHE_KEEP_DAYS = float(os.getenv("CACHE_KEEP_DAYS", "7") or 0)
 # Finished shorts land here (next to the OBS recordings by default).
 SHORTS_DIR = os.path.abspath(os.path.expanduser(
     os.getenv("SHORTS_DIR", os.path.join("~", "Videos", "Shorts")).strip()

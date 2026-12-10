@@ -156,6 +156,13 @@ def main() -> int:
     if args.hook:
         os.environ["HOOK_TEXT"] = args.hook.strip()
 
+    try:  # old download cache / temp folders: never let cleanup stop a job
+        from shorts_generator.local.cache_cleanup import cleanup
+
+        cleanup()
+    except Exception as e:
+        print(f"[cache] cleanup skipped: {e}", flush=True)
+
     if args.no_edit:
         import shorts_generator.config as cfg
 
