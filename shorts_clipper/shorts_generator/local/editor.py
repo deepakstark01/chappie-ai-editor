@@ -1526,7 +1526,8 @@ def render_short(
                 if opus_items:  # one big thing at a time: no keyword pop-up while a style motion plays
                     moments["keywords"] = [k for k in moments["keywords"] if all(
                         not (i["start"] - 1.2 < k["t"] < i["start"] + i["frames"] / 30 + 0.6) for i in opus_items)]
-                if not clean_look and (os.getenv("FUN_FX") or FUN_FX) == "on" and cam and UI_CARDS == "on" and mg.available("remotion"):
+                # clean look keeps the gaming screen effects (impact, glitch, …) but no stickers / GIFs
+                if (os.getenv("FUN_FX") or FUN_FX) == "on" and cam and UI_CARDS == "on" and mg.available("remotion"):
                     from . import fun_pass
 
                     # fun layer (drawn with the cards later). A new sticker and an old emoji burst do the same job,
@@ -1537,6 +1538,8 @@ def render_short(
                     spans = [(p["start"], p["end"]) for p in fx_plan]
                     fun = fun_pass.plan(words, duration, not_before=hook_end, busy=[a + 0.5 for a, _ in spans],
                                         layout=lay, cards=[], spans=spans)
+                    if clean_look:
+                        fun["stickers"] = []
                     gone = [e for e in moments["emojis"]
                             if any(s["t"] - 1.6 < e["t"] < s["t"] + s["d"] + 0.2 for s in fun["stickers"])]
                     if gone:
@@ -1664,7 +1667,7 @@ def render_short(
                                  for p in fx_plan]
 
         # 7. HTML/CSS UI cards (Remotion) on top, clear of the effects and keyword pop-ups
-        if UI_CARDS == "on" and props and not clean_look:
+        if UI_CARDS == "on" and props and (not clean_look or fun["fx"]):
             from . import cards_pass, motion as mg
 
             if mg.available("remotion"):
@@ -1675,8 +1678,9 @@ def render_short(
                         # cards stay clear of the fun stickers (whole time on screen) and screen effects
                         + [s["t"] + s["d"] * k / 2 for s in fun["stickers"] for k in range(3)]
                         + [f["t"] for f in fun["fx"]])
-                cards = cards_pass.pick_cards(words, duration, not_before=(min(HOOK_SECONDS, duration) + 0.3)
-                                              if title else 0.5, busy=busy, gaming=bool(cam))
+                cards = [] if clean_look else cards_pass.pick_cards(
+                    words, duration, not_before=(min(HOOK_SECONDS, duration) + 0.3) if title else 0.5,
+                    busy=busy, gaming=bool(cam))
                 cards_out = os.path.join(work, "cards.mp4")
                 if (cards or fun["fx"] or fun["stickers"]) and cards_pass.render_cards(
                         os.path.abspath(out_path), props, cards, cards_out, work, fun=fun):

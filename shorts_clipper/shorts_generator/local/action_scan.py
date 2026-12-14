@@ -25,7 +25,7 @@ LABELS = ("fist_fight", "gunfight", "cutscene", "chase", "explore", "menu")
 VALUE = {"fist_fight": 10, "gunfight": 9, "cutscene": 6, "chase": 5, "explore": 0, "menu": -5}
 TITLES = {
     "fist_fight": "Brutal Hand Fight",
-    "gunfight": "John Wick Style Gunfight",
+    "gunfight": "Insane Gunfight",
     "cutscene": "Cinematic Moment",
     "chase": "Crazy Chase",
 }
