@@ -357,8 +357,27 @@ def prepare_source(
     }
 
     for ext in (".m4a", ".webm", ".opus", ".mp3"):
+        if os.path.exists(base + ext) and os.path.getsize(base + ext) < MIN_CLIP_BYTES:
+            os.remove(base + ext)  # an empty shell from a failed section download
         if os.path.exists(base + ext):
             print(f"[download/audio] reusing cached audio: {base + ext}", flush=True)
+            return {**result, "audio": base + ext}
+    if span:
+        # Live-stream archives give an empty file for a section download; cut it from the whole
+        # audio instead (already cached from an earlier run, or downloaded once now).
+        full = os.path.join(out_dir, f"source_{video_id}.audio")
+        whole = next((full + e for e in (".m4a", ".webm", ".opus", ".mp3") if _usable(full + e)), None)
+        if not whole and live_status == "post_live":
+            print("[download/audio] live archive: downloading the whole audio, then cutting the section", flush=True)
+            with yt_dlp.YoutubeDL({"format": "bestaudio[ext=m4a]/bestaudio", "outtmpl": full + ".%(ext)s",
+                                   "quiet": True, "no_warnings": True, "noplaylist": True, **_js_opts()}) as ydl:
+                ydl.download([video_url])
+            whole = next((full + e for e in (".m4a", ".webm", ".opus", ".mp3") if _usable(full + e)), None)
+        if whole:
+            ext = os.path.splitext(whole)[1]
+            subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-ss", str(span[0]), "-to", str(span[1]),
+                            "-i", whole, "-c", "copy", base + ext], check=True)
+            print(f"[download/audio] cut {section} from the cached whole audio", flush=True)
             return {**result, "audio": base + ext}
 
     what = f"{section} of " if span else ""

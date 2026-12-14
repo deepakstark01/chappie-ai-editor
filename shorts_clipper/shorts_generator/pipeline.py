@@ -115,6 +115,8 @@ def _run_local(
 
     # Short inputs (OBS replay-buffer saves, quick clips): the whole clip is the short.
     duration = _media_duration(media_path)
+    if os.getenv("SHORTS_PICK", "").strip().lower() == "action":
+        duration = 0  # action scan picks its own scenes, even from a short input
     if 0 < duration <= WHOLE_CLIP_MAX_SECONDS:
         print(
             f"[pipeline/local] input is {duration:.0f}s (≤ {WHOLE_CLIP_MAX_SECONDS:.0f}s) — "
@@ -136,6 +138,27 @@ def _run_local(
             "output_dir": run_dir,
             "transcript": None,
             "highlights": whole,
+            "shorts": shorts,
+        }
+
+    if os.getenv("SHORTS_PICK", "").strip().lower() == "action":
+        # Action scenes: Gemma watches the video for fights / gunfights / cutscenes; no transcript needed.
+        from .local.action_scan import find_action_scenes
+        from .local.downloader import parse_section
+
+        span = parse_section(section) if src["kind"] == "audio" else None
+        top = find_action_scenes(src, span, num_clips)
+        if not top:
+            raise RuntimeError("Gemma found no fight, gunfight or cutscene in this video.")
+        print(f"[pipeline/local] cropping {len(top)} action scene(s)", flush=True)
+        top = fetch_video_for(top)
+        shorts = crop_highlights_local(src.get("video"), top, aspect_ratio=aspect_ratio, out_dir=run_dir, crop_mode=crop_mode, language=language)
+        return {
+            "mode": "local",
+            "source_video_url": src.get("url") or media_path,
+            "output_dir": run_dir,
+            "transcript": None,
+            "highlights": top,
             "shorts": shorts,
         }
 

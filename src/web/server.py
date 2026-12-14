@@ -182,6 +182,7 @@ def footage_note(footage) -> str:
 
 # --------------------------------------------------------------------------- progress
 CLIP_RE = re.compile(r"\[clip/local\] (\d+)/(\d+)")
+ACTION_RE = re.compile(r"\[action\] Gemma is watching part (\d+)/(\d+)")
 CHUNK_RE = re.compile(r"\[highlights\] chunk (\d+)/(\d+)")
 
 
@@ -202,6 +203,12 @@ def parse_progress(text: str) -> Dict[str, Any]:
         return {"stage": "clip", "clip": i, "total": n, "percent": min(99, int(42 + 58 * (i - 1) / n))}
     if "[download/clips]" in text or "[pipeline/local]" in text:
         return {"stage": "cut", "percent": 40}
+    parts = ACTION_RE.findall(text)
+    if parts:
+        a, b = int(parts[-1][0]), max(1, int(parts[-1][1]))
+        return {"stage": "action", "percent": 10 + int(29 * (a - 1) / b)}
+    if "[action]" in text:
+        return {"stage": "action", "percent": 5}
     chunks = CHUNK_RE.findall(text)
     if chunks:
         a, b = int(chunks[-1][0]), max(1, int(chunks[-1][1]))
@@ -864,7 +871,7 @@ class Handler(BaseHTTPRequestHandler):
                     str(data.get("url", ""))[:300], num,
                     str(data.get("watermark", "")).strip()[:60],
                     str(data.get("section", "")).strip()[:30],
-                    crop if crop in ("auto", "face", "face-clean", "blur") else "",
+                    crop if crop in ("auto", "face", "face-clean", "blur", "action") else "",
                     footage_choice(data.get("broll_on"), str(data.get("broll", ""))[:3000]),
                     str(data.get("model", "")).strip()[:100])
             except ValueError as e:
@@ -910,7 +917,7 @@ class Handler(BaseHTTPRequestHandler):
         crop = arg("crop")
         try:
             reply = self.app.make_from_file(
-                target, num, crop if crop in ("auto", "face", "face-clean", "blur") else "", arg("watermark")[:60],
+                target, num, crop if crop in ("auto", "face", "face-clean", "blur", "action") else "", arg("watermark")[:60],
                 footage_choice(arg("broll_on"), arg("broll")[:3000]), arg("model")[:100])
         except ValueError as e:
             return self._json({"error": str(e)}, 400)

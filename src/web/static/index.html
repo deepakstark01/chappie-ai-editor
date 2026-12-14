@@ -142,6 +142,7 @@
                 <label class="label" for="f-crop">Video type</label>
                 <select id="f-crop" class="field">
                   <option value="auto">🎮 Gaming (facecam)</option>
+                  <option value="action">🔫 Gaming – action scenes (fights, gunfights, cutscenes)</option>
                   <option value="face">🗣️ Talking head / podcast</option>
                   <option value="face-clean">✨ Talking head – clean (captions + effects)</option>
                   <option value="blur">🖼️ Full frame, blurred</option>
@@ -421,7 +422,7 @@ $("#say").onsubmit = (e) => { e.preventDefault(); const t = $("#text"); say(t.va
 document.querySelectorAll("[data-say]").forEach((b) => b.onclick = () => say(b.dataset.say));
 
 // ---------------------------------------------------------------- jobs
-const STAGES = { download: "Downloading the video", transcribe: "Turning speech into text",
+const STAGES = { download: "Downloading the video", action: "Gemma is watching for action scenes", transcribe: "Turning speech into text",
                  highlights: "AI is picking the best moments", cut: "Preparing the chosen clips" };
 function mins(sec) { const m = Math.round(sec / 60); return m < 1 ? "under 1 min" : m < 60 ? m + " min" : Math.floor(m / 60) + " h " + (m % 60) + " min"; }
 function stageText(p) { return !p ? "Starting…" : p.stage === "clip" ? `Short ${p.clip} of ${p.total}` : STAGES[p.stage] || "Working"; }
@@ -431,7 +432,7 @@ function bar(percent) {
 }
 function sourceName(s) { return (s || "").split(/[\\/]/).pop() || s; }
 function ago(ts) { const s = Date.now() / 1000 - ts; return s < 90 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 86400 ? Math.round(s / 3600) + " h ago" : new Date(ts * 1000).toLocaleDateString(); }
-const KIND = { face: "Talking head", "face-clean": "Talking head (clean)", blur: "Full frame", auto: "Gaming" };
+const KIND = { face: "Talking head", "face-clean": "Talking head (clean)", blur: "Full frame", auto: "Gaming", action: "Gaming (action scenes)" };
 
 async function stopJob(job) {
   const running = job && job.state === "running";
