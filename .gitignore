@@ -23,3 +23,7 @@ night_logs/
 
 # downloaded stickers (Noto emoji, GIPHY): fetched on demand, not part of the repo
 shorts_clipper/assets/stickers/
+
+# meme cutaway clips (GIPHY): rebuilt by shorts_clipper/tools/fetch_memes.py from the committed manifest.json
+shorts_clipper/assets/memes/*.mp4
+shorts_clipper/assets/memes/_raw/

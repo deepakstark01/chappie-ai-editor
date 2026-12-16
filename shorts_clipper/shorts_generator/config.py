@@ -156,6 +156,9 @@ def video_encode_args(crf: str = "18", preset: str = "medium") -> list:
 # GIF when the moment clearly calls for it. Each short avoids the effects the last shorts used.
 FUN_FX = os.getenv("FUN_FX", "off").strip().lower()
 GIPHY_API_KEY = os.getenv("GIPHY_API_KEY", "").strip()
+# Meme cutaways (gaming shorts, fun / full look): Gemma picks 0-2 meme moments from the words and a 2 s
+# reaction meme from assets/memes (tools/fetch_memes.py) pops up over the gameplay: on / off
+MEME_CUTAWAYS = os.getenv("MEME_CUTAWAYS", "on").strip().lower()
 # Editing style (Opus Motion Library tadka): clean (default, off until tested) | auto (Gemma picks) | hype | meme
 SHORTS_STYLE = os.getenv("SHORTS_STYLE", "clean").strip().lower()
 # B-roll on talking-head shorts: footage of what the speaker names (found on YouTube), cut in over the voice: on / off

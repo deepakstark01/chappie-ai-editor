@@ -58,6 +58,7 @@ from ..config import (
     SHORTS_STYLE,
     UI_CARDS,
     FUN_FX,
+    MEME_CUTAWAYS,
     video_encode_args,
 )
 
@@ -1563,6 +1564,29 @@ def render_short(
             else:
                 print("[motion] Remotion not installed (npm install in shorts_clipper/motion); skipping", flush=True)
 
+        # 4c. meme cutaways (gaming, fun / full look): a 2 s reaction meme over the gameplay where the words call
+        # for it, on a free spot (not over captions, keyword pop-ups, emoji bursts, marks, stickers, face effects)
+        meme_items: List[Dict] = []
+        if (os.getenv("MEME_CUTAWAYS") or MEME_CUTAWAYS) == "on" and look in ("fun", "full") and not vertical and words:
+            from . import fun_pass, meme_pass
+
+            lay = props or {"width": OUT_W, "height": OUT_H, "gameTop": pos["game"][0],
+                            "gameHeight": pos["game"][1], "captionY": pos["caption_y"]}
+            occ = fun_pass._occupied(lay, [], [(p["start"], p["end"]) for p in fx_plan])
+            for st in fun["stickers"]:
+                if "x" in st:
+                    sh = int(st["size"] * (st.get("h") or 1) / (st.get("w") or 1)) if st["kind"] == "gif" else st["size"]
+                    occ.append((st["t"], st["t"] + st["d"], st["x"], st["y"], st["x"] + st["size"], st["y"] + sh,
+                                "sticker"))
+            from . import opus_pass
+
+            busy = ([s["t"] for s in fun["stickers"]] + [f["t"] for f in fun["fx"]] + [p["start"] for p in fx_plan]
+                    + [i["start"] + k * 0.5 for i in opus_items for k in range(int(i["frames"] / 15) + 1)])
+            meme_items = meme_pass.plan(words, duration, not_before=(min(HOOK_SECONDS, duration) + 0.3) if hook else 0.5,
+                                        layout=lay, occ=occ, busy=busy)
+            if meme_items:
+                applied["memes"] = [f"{m['label']} ({m['tag']})@{m['t']:.1f}s: {m['why']}" for m in meme_items]
+
         # 5. sound: whoosh into each punch-in, boom on the big hit, pop when the title lands
         sfx_path = None
         if SFX_ENABLED:
@@ -1574,7 +1598,8 @@ def render_short(
             meme_times = {round(t, 2) for t in memes["funny"] + memes["wait"]}  # these already have their sound
             pops = (([0.05] if hook else []) + [k["t"] for k in moments["keywords"]]
                     + [e["t"] for e in moments["emojis"] if e["t"] not in meme_times]
-                    + [m["t"] for m in moments["marks"]] + [s["t"] for s in fun["stickers"]])
+                    + [m["t"] for m in moments["marks"]] + [s["t"] for s in fun["stickers"]]
+                    + [m["t"] for m in meme_items])
             fx, used = build_sfx_track(duration, whooshes, hits, pops,
                                        funny=memes["funny"], wait=memes["wait"])
             write_wav(os.path.join(work, "sfx.wav"), fx)
@@ -1607,6 +1632,11 @@ def render_short(
         for b in broll_items:
             inputs += ["-i", b["file"]]
             broll_inputs.append((idx, b))
+            idx += 1
+        meme_inputs = []
+        for m in meme_items:
+            inputs += ["-i", m["path"]]
+            meme_inputs.append(idx)
             idx += 1
         inputs += ["-f", "lavfi", "-i", f"color=c=0xFFE500:s={OUT_W}x12:r={fps}:d={duration:.3f}"]
         bar_idx, idx = idx, idx + 1
@@ -1642,6 +1672,11 @@ def render_short(
             chain += (f";[{mi}:v]setpts=PTS+{start_s:.4f}/TB[mgs{n}]"
                       f";[{last}][mgs{n}]overlay=0:0:format=auto:eof_action=pass[mg{n}]")
             last = f"mg{n}"
+        if meme_items:  # over the graphics (they keep clear of each other), under the progress bar
+            from . import meme_pass
+
+            piece, last = meme_pass.filters(meme_items, meme_inputs, last)
+            chain += piece
         flash = "".join(f",eq=brightness=0.35:enable='between(t,{h:.2f},{h + 0.07:.2f})'" for h in hits)
         chain += (f";[{last}][{bar_idx}:v]overlay=x='-w+w*t/{duration:.3f}':y=H-12:shortest=1"
                   f"{flash},fade=in:st=0:d=0.25:color=white,format=yuv420p[v]")
@@ -1683,7 +1718,8 @@ def render_short(
                         + opus_pass.busy_times(opus_items)
                         # cards stay clear of the fun stickers (whole time on screen) and screen effects
                         + [s["t"] + s["d"] * k / 2 for s in fun["stickers"] for k in range(3)]
-                        + [f["t"] for f in fun["fx"]])
+                        + [f["t"] for f in fun["fx"]]
+                        + [m["t"] + m["d"] * k / 2 for m in meme_items for k in range(3)])
                 cards = [] if look != "full" else cards_pass.pick_cards(
                     words, duration, not_before=(min(HOOK_SECONDS, duration) + 0.3) if title else 0.5,
                     busy=busy, gaming=bool(cam))
