@@ -23,3 +23,7 @@ night_logs/
 
 # downloaded stickers (Noto emoji, GIPHY): fetched on demand, not part of the repo
 shorts_clipper/assets/stickers/
+
+# per-emotion SFX pack: audio fetched by shorts_clipper/tools/fetch_sfx.py (manifest is committed)
+shorts_clipper/assets/sfx_pack/*
+!shorts_clipper/assets/sfx_pack/manifest.json

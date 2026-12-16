@@ -51,6 +51,7 @@ from ..config import (
     VIDEO_CRF,
     VIDEO_PRESET,
     SFX_ENABLED,
+    SFX_PACK,
     WATERMARK_OPACITY,
     WATERMARK_TEXT,
     FX_EFFECTS,
@@ -60,6 +61,7 @@ from ..config import (
     FUN_FX,
     video_encode_args,
 )
+from . import sound
 
 OUT_W, OUT_H = 1080, 1920
 FONT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "assets", "fonts"))
@@ -923,11 +925,36 @@ def _pop(length: float = 0.16) -> np.ndarray:
 
 
 def build_sfx_track(duration: float, whooshes: List[float], booms: List[float], pops: List[float],
-                    funny: List[float] = (), wait: List[float] = (), outro: bool = True) -> Tuple[np.ndarray, List[str]]:
+                    funny: List[float] = (), wait: List[float] = (), outro: bool = True,
+                    events: Optional[List[Dict]] = None,
+                    pack: Optional["sound.SfxPack"] = None) -> Tuple[np.ndarray, List[str]]:
     """Sound-effect layer. Your files in assets/sfx (boom*, whoosh*, pop*, funny*, meme*, outro*)
-    win over the synthesized ones. Returns (track, list of sounds used)."""
+    win over the pack and the synthesized ones. With the per-emotion pack, `events` ([{t, kind}] from
+    sound.plan_events) replace `pops`: each lands with the sound of its emotion, the sound's own "hit"
+    (the top of a riser, the middle of a whoosh) on the moment. Returns (track, list of sounds used)."""
     track = np.zeros(int(SR * duration) + SR, dtype=np.float32)
     used: List[str] = []
+
+    def put(clip: np.ndarray, t: float, gain: float, lead: float) -> None:
+        i = int((t - lead) * SR)
+        if i < 0:  # the lead-in would start before the short: drop its head
+            clip, i = clip[-i:], 0
+        seg = clip[: max(0, len(track) - i)]
+        track[i:i + len(seg)] += gain * seg
+
+    pack = pack if pack else None
+    if pack is not None and events:
+        log = []
+        for ev in events:
+            item = pack.pick(ev["kind"]) or pack.pick("pop")
+            clip = pack.audio(item) if item else None
+            if clip is None:
+                continue
+            put(clip, ev["t"], sound.KIND_GAIN.get(ev["kind"], 0.4), float(item.get("hit", 0.0)))
+            ev["file"] = item["file"]
+            log.append(f"{ev['kind']}:{item['file'].rsplit('.', 1)[0]}@{ev['t']:.2f}")
+        used.append(f"{len(log)} emotion ({', '.join(log)})")
+        pops = []
     # kind: (user-file prefix, max seconds, synth fallback, gain, lead-in seconds, times)
     plan = [
         ("whoosh", 1.0, _whoosh, WHOOSH_VOLUME, 0.30, whooshes),
@@ -940,14 +967,22 @@ def build_sfx_track(duration: float, whooshes: List[float], booms: List[float], 
         if not times:
             continue
         clip = _user_sfx(kind, max_len)
+        if clip is None and pack is not None and kind == "whoosh" and pack.has("whoosh"):
+            names = []
+            for t in times:  # a different whoosh each time
+                item = pack.pick("whoosh")
+                w = pack.audio(item)
+                if w is not None:
+                    put(w, t, sound.KIND_GAIN["whoosh"] * WHOOSH_VOLUME / 0.09, float(item.get("hit", 0.0)))
+                    names.append(f"{item['file'].rsplit('.', 1)[0]}@{t:.2f}")
+            used.append(f"{len(names)} whoosh ({', '.join(names)})")
+            continue
         if clip is None:
             if synth is None:
                 continue
             clip = synth()
         for t in times:
-            i = max(0, int((t - lead) * SR))
-            seg = clip[: max(0, len(track) - i)]
-            track[i:i + len(seg)] += gain * seg
+            put(clip, t, gain, lead)
         used.append(f"{len(times)} {kind}")
     if outro:
         clip = _user_sfx("outro", 2.0)
@@ -1328,8 +1363,9 @@ def audio_filter(voice: str, music: Optional[str], sfx: Optional[str], music_vol
         others.append(("bgm", "threshold=0.03:ratio=10:attack=15:release=350"))
     if sfx:
         g += f";{sfx}{fmt},volume={SFX_VOLUME}[fx]"
-        # Softer than the music duck: effects dip ~6-9 dB under speech, stay punchy in the gaps.
-        others.append(("fx", "threshold=0.04:ratio=4:attack=5:release=250"))
+        # Effects dip only a little under speech (~3-5 dB): an emoji's sound lands while the line is
+        # said, it must still be heard (per-emotion levels in sound.KIND_GAIN keep them under the voice).
+        others.append(("fx", "threshold=0.05:ratio=2.5:attack=5:release=200"))
     if not others:
         return g + ";[voc]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[aout]"
     g += f";[voc]asplit={len(others) + 1}[voc_mix]" + "".join(f"[sc{i}]" for i in range(len(others)))
@@ -1563,7 +1599,8 @@ def render_short(
             else:
                 print("[motion] Remotion not installed (npm install in shorts_clipper/motion); skipping", flush=True)
 
-        # 5. sound: whoosh into each punch-in, boom on the big hit, pop when the title lands
+        # 5. sound: whoosh into each punch-in, boom on the big hit, the emotion's sound on each emoji /
+        # sticker / mark, an impact on each keyword
         sfx_path = None
         if SFX_ENABLED:
             whooshes = []  # punch-ins first, then cuts; spaced out so it doesn't whoosh every second
@@ -1572,14 +1609,24 @@ def render_short(
                     whooshes.append(t)
             whooshes.sort()
             meme_times = {round(t, 2) for t in memes["funny"] + memes["wait"]}  # these already have their sound
+            pack = sound.SfxPack() if SFX_PACK else None
+            events = None
+            if pack:
+                events = sound.plan_events(moments, fun["stickers"], bool(hook), skip_times=sorted(meme_times))
             pops = (([0.05] if hook else []) + [k["t"] for k in moments["keywords"]]
                     + [e["t"] for e in moments["emojis"] if e["t"] not in meme_times]
                     + [m["t"] for m in moments["marks"]] + [s["t"] for s in fun["stickers"]])
             fx, used = build_sfx_track(duration, whooshes, hits, pops,
-                                       funny=memes["funny"], wait=memes["wait"])
+                                       funny=memes["funny"], wait=memes["wait"], events=events, pack=pack)
             write_wav(os.path.join(work, "sfx.wav"), fx)
             sfx_path = "sfx.wav"
             applied["sfx"] = ", ".join(used)
+            if events:
+                applied["sfx_events"] = [f"{e['kind']}:{e.get('file', '-')}@{e['t']:.2f}s ({e['why']})"
+                                         for e in events]
+            if pack:
+                pack.remember()
+            print(f"[sound] sfx: {applied['sfx']}", flush=True)
         track = pick_bgm() if music else None
         if music and track is None and BGM_SYNTH:
             write_wav(os.path.join(work, "bed.wav"), synth_music_bed(duration))
