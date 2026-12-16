@@ -143,6 +143,11 @@ def main() -> int:
     gaming = args.crop in ("auto", "action") or (args.crop is None and os.getenv("CROP_MODE", "auto").strip().lower() == "auto")
     if gaming and not os.getenv("EDIT_LOOK"):
         os.environ["EDIT_LOOK"] = "fun"
+    # Retention edits for gaming / action shorts (COLD_OPEN=off / LOOP_END=off in the environment wins):
+    # the biggest moment first with a rewind back to the start, and an ending that flows into the first frame.
+    if gaming or args.crop in ("auto-full", "auto-clean"):
+        os.environ.setdefault("COLD_OPEN", "on")
+        os.environ.setdefault("LOOP_END", "on")
     if args.crop in ("auto-full", "auto-clean"):
         os.environ["EDIT_LOOK"] = "full" if args.crop == "auto-full" else "clean"
         args.crop = "auto"

@@ -182,6 +182,18 @@ CAPTION_PRESET = os.getenv("CAPTION_PRESET", "default").strip().lower()  # defau
 CAPTION_COLORS = os.getenv("CAPTION_COLORS", "rotate").strip().lower()
 CAPTION_SCRIPT = os.getenv("CAPTION_SCRIPT", "roman").strip().lower()    # roman (Hinglish) | devanagari
 HOOK_SECONDS = float(os.getenv("HOOK_SECONDS", "3"))
+# Cold open: the clip's biggest moment (loudest peak, a reaction line) plays first for COLD_OPEN_SECONDS,
+# a quick rewind (reverse scrub + rewind sound) runs back to the start, then the short plays as usual
+# (hook title included). COLD_OPEN=on / off; read per render (main.py turns it on for gaming crops:
+# auto, auto-full, auto-clean, action). Skipped when the short is under COLD_OPEN_MIN_CLIP seconds or no
+# moment stands COLD_OPEN_MIN_PEAK times louder than the clip's typical level.
+COLD_OPEN_SECONDS = float(os.getenv("COLD_OPEN_SECONDS", "1.3"))
+COLD_OPEN_MIN_CLIP = float(os.getenv("COLD_OPEN_MIN_CLIP", "12"))
+COLD_OPEN_MIN_PEAK = float(os.getenv("COLD_OPEN_MIN_PEAK", "1.8"))
+REWIND_SECONDS = float(os.getenv("REWIND_SECONDS", "0.45"))
+# Loop ending: the last LOOP_SECONDS crossfade into the short's first frame so it replays seamlessly; the
+# follow card leaves before the seam and the outro sound is dropped. LOOP_END=on / off (main.py: on for gaming).
+LOOP_SECONDS = float(os.getenv("LOOP_SECONDS", "0.5"))
 PUNCH_IN = os.getenv("PUNCH_IN", "true").strip().lower() != "false"
 # Background music: drop royalty-free tracks (mp3/m4a/wav) into this folder; empty = no music.
 BGM_DIR = os.path.abspath(os.path.expanduser(

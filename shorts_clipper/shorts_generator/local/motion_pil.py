@@ -16,7 +16,7 @@ import os
 import subprocess
 import sys
 from functools import lru_cache
-from typing import Dict, List
+from typing import Dict, List, Tuple
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
@@ -342,13 +342,22 @@ def end_card_parts(text: str):
     return im, bell, bell_c
 
 
+def end_card_window(props: Dict) -> Tuple[float, float]:
+    """(start, seconds) of the follow card: the last seconds, or endCardAt / endCardLen when the short loops."""
+    if props.get("endCardAt") is not None:
+        return float(props["endCardAt"]), float(props.get("endCardLen") or TIMING["endCard"])
+    return props["duration"] - TIMING["endCard"], TIMING["endCard"]
+
+
 def _end_pill(c: Image.Image, frame: int, text: str) -> None:
     fps, height, width = P["fps"], P["height"], P["width"]
-    duration_frames = round(P["duration"] * fps)
-    f = frame - (duration_frames - round(TIMING["endCard"] * fps))
-    if not text or f < 0:
+    start, length = end_card_window(P)
+    f = frame - round(start * fps)
+    if not text or f < 0 or f > round(length * fps):
         return
     s = spring(f / fps, damping=11, stiffness=170)
+    if P.get("endCardAt") is not None:  # looping short: the card leaves before the loop seam (slides down)
+        s *= clamp01((length * fps - f) / (0.25 * fps))
     bell_rot = math.sin(f / fps * 22) * 18 * max(0.0, 1 - f / (1.2 * fps))
     press = 0.94 if 0.9 * fps < f < 1.1 * fps else 1.0
     pill, bell, (bx, by) = end_card_parts(text)
@@ -920,13 +929,15 @@ def end_card(c: Image.Image, frame: int, text: str, variant: str = "") -> None:
     if v == "pill":
         return _end_pill(c, frame, text)
     fps, height, width = P["fps"], P["height"], P["width"]
-    f = frame - (round(P["duration"] * fps) - round(TIMING["endCard"] * fps))
-    if not text or f < 0:
+    start, length = end_card_window(P)
+    f = frame - round(start * fps)
+    if not text or f < 0 or f > round(length * fps):
         return
+    leave = clamp01((length * fps - f) / (0.25 * fps)) if P.get("endCardAt") is not None else 1.0
     bell_rot = math.sin(f / fps * 22) * 18 * max(0.0, 1 - f / (1.2 * fps))
     press = 0.94 if 0.9 * fps < f < 1.1 * fps else 1.0
     if v == "tag":
-        s = spring(f / fps, damping=11, stiffness=170)
+        s = spring(f / fps, damping=11, stiffness=170) * leave
         im, bell, (bx, by), (ax, ay) = end_tag_parts(text)
         card = im.copy()
         paste_center(card, bell, bx, by, angle=bell_rot)
@@ -934,7 +945,7 @@ def end_card(c: Image.Image, frame: int, text: str, variant: str = "") -> None:
         ImageDraw.Draw(card).polygon([(ax + dx, ay - 26), (ax + dx + 40, ay), (ax + dx, ay + 26)], fill=(255, 45, 45, 255))
         paste_center(c, card, width / 2 + (1 - s) * -width, height - 350 + card.height / 2 - 40, scale=press)
     else:  # neon
-        pop = spring(f / fps, damping=10, stiffness=220, mass=0.6)
+        pop = spring(f / fps, damping=10, stiffness=220, mass=0.6) * leave
         bright = not (f < 0.35 * fps and rnd(f"neon-{f // 2}") <= 0.35)
         im, bell, (bx, by) = end_neon_parts(text, bright)
         card = im.copy()
@@ -952,7 +963,7 @@ def frame_ranges(props: Dict) -> List[List[int]]:
             [(m["t"], m["t"] + TIMING["markBurst"]) for m in props.get("marks") or []] +
             [(c - TIMING["cutLead"], c - TIMING["cutLead"] + TIMING["cutLen"]) for c in props["cuts"]] +
             [(h, h + TIMING["shockLen"]) for h in props["hits"]] +
-            ([(props["duration"] - TIMING["endCard"], props["duration"])] if props["endCard"] else []))
+            ([(end_card_window(props)[0], sum(end_card_window(props)))] if props["endCard"] else []))
     frs = sorted([max(0, math.floor(a * fps) - 2), min(last, math.ceil(b * fps) + 2)] for a, b in wins)
     out: List[List[int]] = []
     for a, b in frs:

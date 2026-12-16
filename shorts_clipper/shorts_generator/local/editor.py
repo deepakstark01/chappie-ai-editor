@@ -1432,6 +1432,14 @@ def render_short(
         applied["punch_ins"] = beats
         applied["shake"] = hits
 
+        # 4'. retention: cold open on the biggest moment (added in front at the very end, so nothing here
+        # moves) and a loop ending (no outro sound, follow card leaves before the seam, no white flash in)
+        loop_on = os.getenv("LOOP_END", "off").strip().lower() == "on"
+        cold = None
+        if os.getenv("COLD_OPEN", "off").strip().lower() == "on":
+            cold = pick_cold_open(clip_src, clip_start, duration, words, beats,
+                                  not_before=(min(HOOK_SECONDS, duration) + 0.2) if title else 0.5)
+
         if vertical:
             graph, pos = vertical_layout(motion)
             applied["layout"] = "vertical"
@@ -1554,6 +1562,8 @@ def render_short(
                             + [s["label"] for s in fun["stickers"] if s.get("kind") == "lottie"])
                 props = mg.build_props(fps, duration, pos["game"], pos["caption_y"], moments,
                                        [a for a, _ in segments[1:]], hits, (OUT_W, OUT_H), theme=theme)
+                if loop_on and props.get("endCard"):  # lighter: shorter, and gone before the loop seam
+                    props.update(endCardAt=round(duration - 0.8 - 1.8, 3), endCardLen=1.8)
                 motion_segs = mg.render_overlay(props, os.path.join(work, "motion"))
                 if motion_segs:
                     mg.remember_theme(theme)
@@ -1581,7 +1591,7 @@ def render_short(
                     + [e["t"] for e in moments["emojis"] if e["t"] not in meme_times]
                     + [m["t"] for m in moments["marks"]] + [s["t"] for s in fun["stickers"]])
             fx, used = build_sfx_track(duration, whooshes, hits, pops,
-                                       funny=memes["funny"], wait=memes["wait"])
+                                       funny=memes["funny"], wait=memes["wait"], outro=not loop_on)
             write_wav(os.path.join(work, "sfx.wav"), fx)
             sfx_path = "sfx.wav"
             applied["sfx"] = ", ".join(used)
@@ -1648,8 +1658,10 @@ def render_short(
                       f";[{last}][mgs{n}]overlay=0:0:format=auto:eof_action=pass[mg{n}]")
             last = f"mg{n}"
         flash = "".join(f",eq=brightness=0.35:enable='between(t,{h:.2f},{h + 0.07:.2f})'" for h in hits)
+        # white flash in; a looping short without a cold open starts on a real frame (it is the loop seam)
+        flash_in = "" if loop_on and not cold else ",fade=in:st=0:d=0.25:color=white"
         chain += (f";[{last}][{bar_idx}:v]overlay=x='-w+w*t/{duration:.3f}':y=H-12:shortest=1"
-                  f"{flash},fade=in:st=0:d=0.25:color=white,format=yuv420p[v]")
+                  f"{flash}{flash_in},format=yuv420p[v]")
         chain += ";" + audio_filter(
             "[0:a]",
             f"[{music_idx}:a]" if music_idx is not None else None,
@@ -1713,6 +1725,18 @@ def render_short(
                                 (OUT_W, OUT_H)):
                 shutil.move(opus_out, os.path.abspath(out_path))
                 applied["opus"] = [f"{i['label']}@{i['start']:.1f}s" for i in opus_items]
+
+        # 9. cold open in front + loop ending (the short itself plays unchanged after the cold open, so
+        # captions, effects and sounds keep their sync; everything is shifted by applied["timeline_shift"])
+        if cold or loop_on:
+            done = hook_loop_pass(os.path.abspath(out_path), work, fps, cold, loop_on)
+            if done:
+                if cold:
+                    applied["cold_open"] = (f"peak {cold['peak']:.1f}s ({cold['score']}x typical), "
+                                            f"{cold['start']:.2f}-{cold['end']:.2f}s + rewind")
+                applied["timeline_shift"] = done["shift"]
+                applied["loop"] = loop_on
+                applied["duration"] = done["duration"]
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return applied
@@ -1785,6 +1809,199 @@ def _hook_frames(png: str, pattern: str, seconds: float, fps: int = 30) -> int:
             cache[key] = frame
         cache[key].save(pattern % k, compress_level=1)
     return n
+
+
+# ---------------------------------------------------------------------------
+# Cold open (biggest moment first, rewind to the start) and loop ending
+# ---------------------------------------------------------------------------
+# Words that mark a reaction worth opening on ("bhai ye kya hua", "oh no", "headshot").
+REACTION_WORDS = {
+    "bhai", "bro", "kya", "kyaa", "oh", "ohh", "ooh", "arre", "arey", "abe", "oye", "nahi", "nahin", "no", "what",
+    "wow", "omg", "bc", "gaya", "gaye", "mar", "maar", "mara", "maara", "mardiya", "headshot", "kill", "killed",
+    "clutch", "bhaag", "bachao", "dekh", "dekho", "hua", "yes", "yesss", "lets", "go", "wtf", "kaise", "pagal",
+}
+COLD_OPEN_PRE = 0.4    # the cold open starts this long before the peak (the build-up)
+COLD_OPEN_TAIL = 2.9   # ... and ends before the follow card / loop seam
+
+
+def pick_cold_open(source: str, start: float, duration: float, words: List[Dict], beats: List[float],
+                   not_before: float) -> Optional[Dict]:
+    """The clip's single biggest moment for the cold open, from what is already known: the loudness peaks
+    (`beats`, plus the envelope's own maxima) scored by how far they stand above the clip's typical level,
+    a bit more when a reaction line is said there. None when the short is too short or nothing stands out.
+    Returns {"peak", "start", "end", "score"} in short time."""
+    from ..config import COLD_OPEN_MIN_CLIP, COLD_OPEN_MIN_PEAK, COLD_OPEN_SECONDS
+
+    if duration < COLD_OPEN_MIN_CLIP:
+        return None
+    lo, hi = not_before + COLD_OPEN_PRE, duration - COLD_OPEN_TAIL - (COLD_OPEN_SECONDS - COLD_OPEN_PRE)
+    if hi <= lo:
+        return None
+    try:
+        raw = subprocess.run(
+            ["ffmpeg", "-v", "error", "-ss", f"{start:.3f}", "-i", source, "-t", f"{duration:.3f}",
+             "-vn", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"], capture_output=True, check=True).stdout
+    except subprocess.CalledProcessError:
+        return None
+    pcm = np.frombuffer(raw, dtype=np.int16).astype(np.float32)
+    n = len(pcm) // 800  # 0.1 s windows
+    if n < 20:
+        return None
+    rms = np.sqrt((pcm[: n * 800].reshape(n, 800) ** 2).mean(axis=1))
+    typical = max(1.0, float(np.median(rms)))
+
+    def level(t: float) -> float:
+        i = int(t * 10)
+        seg = rms[i:i + 5]  # the half second from the peak on
+        return float(seg.mean()) if len(seg) else 0.0
+
+    cands = {round(b, 1) for b in beats}
+    smooth = np.convolve(rms, np.ones(3) / 3, mode="same")
+    for i in np.argsort(smooth)[::-1][:40]:  # the envelope's own loudest spots (beats need PUNCH_IN on)
+        t = round(i / 10.0, 1)
+        if all(abs(t - c) >= 1.0 for c in cands):
+            cands.add(t)
+    best = None
+    for t in sorted(cands):
+        if not lo <= t <= hi:
+            continue
+        score = level(t) / typical
+        said = [re.sub(r"[^\w]", "", str(w["word"]).lower()) for w in words if t - 0.6 <= w["start"] <= t + 1.0]
+        if any(s in REACTION_WORDS for s in said) or any(str(w["word"]).endswith(("!", "?")) for w in words
+                                                         if t - 0.6 <= w["start"] <= t + 1.0):
+            score *= 1.25
+        if best is None or score > best[1]:
+            best = (t, score)
+    if best is None or best[1] < COLD_OPEN_MIN_PEAK:
+        print(f"[edit] cold open: no clear peak "
+              f"({'none in range' if best is None else f'best {best[1]:.1f}x at {best[0]:.1f}s'}); skipped", flush=True)
+        return None
+    peak = float(best[0])
+    a = round(peak - COLD_OPEN_PRE, 3)
+    return {"peak": peak, "start": a, "end": round(a + COLD_OPEN_SECONDS, 3), "score": round(float(best[1]), 2)}
+
+
+def _rewind_sound(length: float) -> np.ndarray:
+    """Tape rewind: a warbling chirp climbing in pitch over hiss (or your assets/sfx/rewind* file)."""
+    n = int(SR * length)
+    clip = _user_sfx("rewind", length)
+    if clip is not None:
+        out = np.zeros(n, dtype=np.float32)
+        out[: min(n, len(clip))] = clip[:n]
+        return out * 0.6
+    t = np.arange(n, dtype=np.float32) / SR
+    u = t / max(length, 1e-3)
+    freq = (380 + 2400 * u ** 1.5) * (1 + 0.22 * np.sin(2 * np.pi * 26 * t))
+    tone = np.tanh(2.5 * np.sin(2 * np.pi * np.cumsum(freq) / SR))
+    hiss = np.diff(np.random.default_rng(5).standard_normal(n + 1).astype(np.float32))
+    env = np.minimum(1, t / 0.03) * np.minimum(1, (length - t) / 0.06).clip(0, 1)
+    out = (0.55 * tone + 0.25 * hiss) * env
+    return (0.6 * out / (np.abs(out).max() + 1e-6)).astype(np.float32)
+
+
+def _rewind_icon(path: str) -> None:
+    """◀◀ REWIND badge for the reverse scrub."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    im = Image.new("RGBA", (360, 230), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    for dx in (0, 110):
+        tri = [(70 + dx, 80), (170 + dx, 20), (170 + dx, 140)]
+        d.polygon([(x + 5, y + 6) for x, y in tri], fill=(0, 0, 0, 150))
+        d.polygon(tri, fill=(255, 255, 255, 245))
+    font = ImageFont.truetype(os.path.join(FONT_DIR, "Montserrat-ExtraBold.ttf"), 46)
+    l, _, r, _ = font.getbbox("REWIND")
+    d.text(((360 - (r - l)) / 2 - l, 160), "REWIND", font=font, fill=(255, 255, 255, 245),
+           stroke_width=3, stroke_fill=(0, 0, 0, 200))
+    im.save(path)
+
+
+def _frame_count(path: str, fps: int) -> int:
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                              "stream=nb_frames,duration", "-of", "json", path],
+                             capture_output=True, text=True, check=True).stdout
+        s = json.loads(out)["streams"][0]
+        if str(s.get("nb_frames", "")).isdigit():
+            return int(s["nb_frames"])
+        return int(round(float(s["duration"]) * fps))
+    except Exception:
+        return 0
+
+
+def hook_loop_pass(path: str, work: str, fps: int, cold: Optional[Dict], loop: bool) -> Optional[Dict]:
+    """On the finished short: put the cold open + rewind in front (everything of the short itself, captions
+    and effects included, plays unchanged after it) and/or crossfade the last LOOP_SECONDS into the first
+    frame so the Short loops. Returns {"duration", "shift"} or None when ffmpeg failed (short left as is)."""
+    from ..config import COLD_OPEN_SECONDS, LOOP_SECONDS, REWIND_SECONDS
+
+    src = os.path.abspath(path)
+    main_frames = _frame_count(src, fps)
+    if main_frames < fps * 2:
+        return None
+    inputs, fc = [], []
+    first = 0  # frame of the short the finished video opens on
+    if cold:
+        a = int(round(cold["start"] * fps))
+        b = a + int(round(COLD_OPEN_SECONDS * fps))
+        n = max(6, int(round(REWIND_SECONDS * fps)))
+        # reverse scrub from the end of the cold open back to frame 0: slow at first, then racing back
+        picks = sorted({int(round((b - 1) * (1 - (k / (n - 1)) ** 1.6))) for k in range(n)})
+        rw_len = len(picks) / fps
+        write_wav(os.path.join(work, "rewind.wav"), _rewind_sound(rw_len))
+        _rewind_icon(os.path.join(work, "rewind.png"))
+        inputs += ["-ss", f"{a / fps:.4f}", "-t", f"{(b - a) / fps + 0.5:.4f}", "-i", src,   # 0 cold open
+                   "-t", f"{b / fps + 0.5:.4f}", "-i", src,                                  # 1 scrub source
+                   "-loop", "1", "-framerate", str(fps), "-i", "rewind.png",                 # 2
+                   "-i", "rewind.wav",                                                       # 3
+                   "-i", src]                                                                # 4 the short
+        sel = "+".join(f"eq(n\\,{p})" for p in picks)
+        fmt = "aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo"
+        fc += [
+            f"[0:v]trim=end_frame={b - a},setpts=PTS-STARTPTS[co]",
+            f"[0:a]{fmt},atrim=end={(b - a) / fps:.4f},asetpts=PTS-STARTPTS,"
+            f"afade=t=out:st={(b - a) / fps - 0.08:.4f}:d=0.08[coa]",
+            f"[1:v]select='{sel}',reverse,setpts=N/{fps}/TB,eq=saturation=0.35:contrast=1.2:brightness=0.03,"
+            f"rgbashift=rh=-10:bh=10,noise=alls=22:allf=t[rw0]",
+            f"[2:v]format=rgba[ic]",
+            f"[rw0][ic]overlay=x=(W-w)/2:y=H*0.40-h/2:shortest=1,trim=end_frame={len(picks)}[rw]",
+            f"[3:a]{fmt},apad,atrim=end={rw_len:.4f}[rwa]",
+            "[4:v]setpts=PTS-STARTPTS[mn]",
+            f"[4:a]{fmt},asetpts=PTS-STARTPTS[mna]",
+        ]
+        fc.append("[co][coa][rw][rwa][mn][mna]concat=n=3:v=1:a=1[cv][ca]")
+        first, total = a, (b - a) + len(picks) + main_frames
+        shift = (b - a + len(picks)) / fps
+    else:
+        inputs += ["-i", src]
+        fc += ["[0:v]null[cv]", "[0:a]anull[ca]"]
+        total, shift = main_frames, 0.0
+    t_total = total / fps
+    if loop:
+        lf = max(2, int(round(LOOP_SECONDS * fps)))
+        lsec = lf / fps
+        still = len([x for x in inputs if x == "-i"])
+        inputs += ["-ss", f"{first / fps:.4f}", "-t", "1", "-i", src]
+        fc += [
+            f"[{still}:v]trim=end_frame=1,setpts=PTS-STARTPTS,loop=loop={lf + 2}:size=1:start=0,"
+            f"setpts=N/{fps}/TB,fps={fps},format=yuv420p,settb=AVTB[still]",
+            f"[cv]fps={fps},format=yuv420p,settb=AVTB[cvf]",
+            f"[cvf][still]xfade=transition=fade:duration={lsec:.4f}:offset={t_total - lsec:.4f},"
+            f"trim=end_frame={total}[v]",
+            f"[ca]afade=t=out:st={max(0.0, t_total - 0.4):.4f}:d=0.4,atrim=end={t_total:.4f}[a]",
+        ]
+    else:
+        fc += [f"[cv]format=yuv420p[v]", "[ca]anull[a]"]
+    out = os.path.join(work, "hookloop.mp4")
+    cmd = (["ffmpeg", "-y", "-loglevel", "error"] + inputs + ["-filter_complex", ";".join(fc),
+           "-map", "[v]", "-map", "[a]", "-r", str(fps)] + video_encode_args(VIDEO_CRF, VIDEO_PRESET) +
+           ["-c:a", "aac", "-b:a", AUDIO_BITRATE, "-ar", "48000", "-movflags", "+faststart", out])
+    proc = subprocess.run(cmd, cwd=work, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if proc.returncode != 0 or not os.path.isfile(out) or os.path.getsize(out) < 50_000:
+        print(f"[edit] cold open / loop pass failed: {proc.stderr.strip()[-600:]}", flush=True)
+        return None
+    shutil.move(out, src)
+    return {"duration": round(t_total, 3), "shift": round(shift, 3)}
 
 
 def _loudest(source: str, start: float, duration: float, beats: List[float]) -> Optional[float]:

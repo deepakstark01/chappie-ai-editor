@@ -619,14 +619,17 @@ const Shockwave: React.FC<{ t: number; cx: number; cy: number; variant?: string 
 // ---------------------------------------------------------------------------
 const END_LEN = timing.endCard;
 
-const EndCard: React.FC<{ text: string; variant?: string }> = ({ text, variant }) => {
+const EndCard: React.FC<{ text: string; variant?: string; at?: number; len?: number }> = ({ text, variant, at, len }) => {
   const { fps, durationInFrames, height, width } = useVideoConfig();
   const frame = useCurrentFrame();
-  const start = durationInFrames - Math.round(END_LEN * fps);
+  const total = Math.round((len || END_LEN) * fps);
+  const start = at != null ? Math.round(at * fps) : durationInFrames - Math.round(END_LEN * fps);
   const f = frame - start;
-  if (!text || f < 0) return null;
+  if (!text || f < 0 || f > total) return null;
   const v = pick<EndVariant>(variant, styles.end, "pill");
-  const s = spring({ frame: f, fps, config: { damping: 11, stiffness: 170 } });
+  // looping short: the card slides away before the loop seam
+  const leave = at != null ? Math.min(1, Math.max(0, (total - f) / (0.25 * fps))) : 1;
+  const s = spring({ frame: f, fps, config: { damping: 11, stiffness: 170 } }) * leave;
   const bell = Math.sin(f / fps * 22) * 18 * Math.max(0, 1 - f / (1.2 * fps));
   const press = f > 0.9 * fps && f < 1.1 * fps ? 0.94 : 1;
   const bellEl = (size: number) => (
@@ -725,7 +728,7 @@ export const Overlay: React.FC<OverlayProps> = (p) => {
       {p.look === "venom" ? (
         p.endCard ? <SubscribeEnd L={p} seconds={timing.endCard} duration={p.duration} /> : null
       ) : (
-        <EndCard text={p.endCard} variant={p.endVariant} />
+        <EndCard text={p.endCard} variant={p.endVariant} at={p.endCardAt} len={p.endCardLen} />
       )}
     </AbsoluteFill>
   );
