@@ -1504,8 +1504,11 @@ def render_short(
                     game=pos["game"], caption_y=pos["caption_y"], channel=mark_text)
         applied["style"] = style
 
-        clean_look = os.getenv("EDIT_LOOK", "").strip().lower() == "clean"
-        applied["look"] = "clean" if clean_look else "full"
+        # looks: clean = captions + effects; fun = + keyword pop-ups, emoji bursts, stickers (no cards); full = + cards
+        look = os.getenv("EDIT_LOOK", "").strip().lower()
+        look = look if look in ("clean", "fun") else "full"
+        clean_look = look == "clean"
+        applied["look"] = look
         props: Dict = {}
         motion_segs, moments = [], {"keywords": [], "emojis": [], "marks": []}
         fun: Dict[str, List[Dict]] = {"fx": [], "stickers": []}  # FUN_FX: screen effects + animated stickers
@@ -1537,7 +1540,8 @@ def render_short(
                                          [], hits, (OUT_W, OUT_H))
                     spans = [(p["start"], p["end"]) for p in fx_plan]
                     fun = fun_pass.plan(words, duration, not_before=hook_end, busy=[a + 0.5 for a, _ in spans],
-                                        layout=lay, cards=[], spans=spans)
+                                        layout=lay, cards=[], spans=spans,
+                                        avoid=[e["emoji"] for e in moments["emojis"]])
                     if clean_look:
                         fun["stickers"] = []
                     gone = [e for e in moments["emojis"]
@@ -1545,6 +1549,8 @@ def render_short(
                     if gone:
                         moments["emojis"] = [e for e in moments["emojis"] if e not in gone]
                         print(f"[fun] stickers replace emoji bursts {[e['emoji'] for e in gone]}", flush=True)
+                mg.remember([e["emoji"] for e in moments["emojis"]]
+                            + [s["label"] for s in fun["stickers"] if s.get("kind") == "lottie"])
                 props = mg.build_props(fps, duration, pos["game"], pos["caption_y"], moments,
                                        [a for a, _ in segments[1:]], hits, (OUT_W, OUT_H))
                 motion_segs = mg.render_overlay(props, os.path.join(work, "motion"))
@@ -1678,7 +1684,7 @@ def render_short(
                         # cards stay clear of the fun stickers (whole time on screen) and screen effects
                         + [s["t"] + s["d"] * k / 2 for s in fun["stickers"] for k in range(3)]
                         + [f["t"] for f in fun["fx"]])
-                cards = [] if clean_look else cards_pass.pick_cards(
+                cards = [] if look != "full" else cards_pass.pick_cards(
                     words, duration, not_before=(min(HOOK_SECONDS, duration) + 0.3) if title else 0.5,
                     busy=busy, gaming=bool(cam))
                 cards_out = os.path.join(work, "cards.mp4")

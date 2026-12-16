@@ -871,7 +871,7 @@ class Handler(BaseHTTPRequestHandler):
                     str(data.get("url", ""))[:300], num,
                     str(data.get("watermark", "")).strip()[:60],
                     str(data.get("section", "")).strip()[:30],
-                    crop if crop in ("auto", "auto-full", "face", "face-clean", "blur", "action") else "",
+                    crop if crop in ("auto", "auto-full", "auto-clean", "face", "face-clean", "blur", "action") else "",
                     footage_choice(data.get("broll_on"), str(data.get("broll", ""))[:3000]),
                     str(data.get("model", "")).strip()[:100])
             except ValueError as e:
@@ -917,7 +917,7 @@ class Handler(BaseHTTPRequestHandler):
         crop = arg("crop")
         try:
             reply = self.app.make_from_file(
-                target, num, crop if crop in ("auto", "auto-full", "face", "face-clean", "blur", "action") else "", arg("watermark")[:60],
+                target, num, crop if crop in ("auto", "auto-full", "auto-clean", "face", "face-clean", "blur", "action") else "", arg("watermark")[:60],
                 footage_choice(arg("broll_on"), arg("broll")[:3000]), arg("model")[:100])
         except ValueError as e:
             return self._json({"error": str(e)}, 400)

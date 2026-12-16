@@ -36,7 +36,11 @@ Add a little fun on top, only where the moment clearly calls for it (a joke, a f
 line). Fewer, well-placed beats more. Nothing before {not_before:.1f}s or after {last:.1f}s.
 - "fx": 0-2 screen effects, each a different one, from:
 {fx_list}
-- "stickers": 0-2 animated emoji stickers (one emoji each, from: {emoji}) on a clear emotion.
+- "stickers": 0-2 animated emoji stickers (one emoji each, from: {emoji}), only on a clear emotion in the words
+  right then, matching that exact feeling (laugh 😂, fail 💀, shock 😱, win 🔥, anger 😡, thinking 🤔, cute 😍,
+  sad 😭, flex 😎, mind blown 🤯, noticing 👀, nervous 😅, annoyed 🙄, facepalm 🤦, salute 🫡, chef's kiss 🤌, …).
+  "why" = the exact words from the line that show it (copy them). Two stickers are two different emoji.
+  Already on screen in this short as emoji bursts, so NOT these: {avoid}
 {gif_rule}
 Recently used in the last shorts (pick OTHER ones unless nothing else fits): {recent}
 Keep every item at least 2.5 s from the others.
@@ -44,7 +48,7 @@ Keep every item at least 2.5 s from the others.
 Lines:
 {lines}
 
-Return JSON: {{"fx": [{{"t": seconds, "fx": "impact"}}], "stickers": [{{"t": seconds, "emoji": "😂"}}]{gif_json}}}"""
+Return JSON: {{"fx": [{{"t": seconds, "fx": "impact"}}], "stickers": [{{"t": seconds, "emoji": "😂", "why": "exact words"}}]{gif_json}}}"""
 
 GIF_RULE = """- "gif": 0 or 1 reaction GIF, ONLY for the single funniest / most meme-able moment, else leave it out.
   "query" is 2-4 English words for a GIPHY search of a reaction (e.g. "shocked cat", "facepalm", "mind blown")."""
@@ -235,12 +239,12 @@ def _spot(t: float, d: float, w: int, h: int, layout: Dict, occ: List[tuple], pr
 
 def plan(words: List[Dict], duration: float, not_before: float, busy: List[float], end_card: float = 2.4,
          layout: Optional[Dict] = None, cards: Optional[List[Dict]] = None,
-         spans: Optional[List[tuple]] = None) -> Dict:
+         spans: Optional[List[tuple]] = None, avoid: Optional[List[str]] = None) -> Dict:
     """{"fx": [{t, fx, d}], "stickers": [{t, d, kind, src, w, h, x, y, size}]} — empty lists when nothing fits.
     With `layout` (the overlay props: captions, keywords, emoji bursts, marks), `cards` and `spans` (face
     effects), every sticker gets a screen place where it touches nothing else."""
     from .llm import call_local_llm
-    from .motion import _lines
+    from .motion import _lines, grounded, history as emoji_history
 
     out: Dict[str, List[Dict]] = {"fx": [], "stickers": []}
     last = duration - end_card - 0.6
@@ -248,11 +252,11 @@ def plan(words: List[Dict], duration: float, not_before: float, busy: List[float
         return out
     hist = _history()
     recent_fx = [f for h in hist for f in h.get("fx", [])]
-    recent = ", ".join(dict.fromkeys(recent_fx + [e for h in hist for e in h.get("emoji", [])]
+    recent = ", ".join(dict.fromkeys(recent_fx + [e for h in hist for e in h.get("emoji", [])] + emoji_history()
                                      + [q for h in hist for q in h.get("gif", [])])) or "nothing yet"
     prompt = PROMPT.format(
         duration=duration, not_before=not_before, last=last, lines=_lines(words), emoji=" ".join(EMOJI),
-        fx_list="\n".join(f'  "{k}": {v}' for k, v in FX.items()), recent=recent,
+        fx_list="\n".join(f'  "{k}": {v}' for k, v in FX.items()), recent=recent, avoid=" ".join(avoid or []) or "none",
         gif_rule=GIF_RULE if GIPHY_API_KEY else "", gif_json=', "gif": {"t": seconds, "query": "..."}' if GIPHY_API_KEY else "")
     try:
         data = json.loads(call_local_llm(prompt))
@@ -353,8 +357,15 @@ def plan(words: List[Dict], duration: float, not_before: float, busy: List[float
         emo = str(item.get("emoji") or "").replace("️", "").strip()
         if not (emo and emo in EMOJI) or len(out["stickers"]) >= MAX_STICKERS:
             continue
+        # the sticker must fit what is said right then, and not repeat a burst or another sticker
+        at = grounded(words, item.get("t"), item.get("why"))
+        if at is None or emo in (avoid or []) or any(s.get("label") == emo for s in out["stickers"]):
+            print(f"[fun] dropped {emo}@{item.get('t')}: "
+                  f"{'words do not match the moment' if at is None else 'same emoji already in this short'}"
+                  f" (why: {str(item.get('why') or '')[:40]!r})", flush=True)
+            continue
         why = []
-        where = place(item.get("t"), STICKER_LEN, LOTTIE_SIZE, LOTTIE_SIZE, why)
+        where = place(at, STICKER_LEN, LOTTIE_SIZE, LOTTIE_SIZE, why)
         src = emoji_lottie(emo) if where else None
         if src:
             keep({"t": where[0], "d": STICKER_LEN, "kind": "lottie", "src": src, "label": emo, **where[1]})

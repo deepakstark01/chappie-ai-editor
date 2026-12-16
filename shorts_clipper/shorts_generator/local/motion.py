@@ -13,7 +13,7 @@ from typing import Dict, List, Optional, Tuple
 
 import sys
 
-from ..config import END_CARD_TEXT, MOTION_DIR, MOTION_ENGINE
+from ..config import END_CARD_TEXT, LOCAL_OUTPUT_DIR, MOTION_DIR, MOTION_ENGINE
 
 MOTION_PROMPT = """You add motion graphics to a short gaming clip (Hindi/Hinglish streamer).
 Below are the spoken lines with their start time in seconds (clip length {duration:.1f}s).
@@ -23,9 +23,16 @@ fails, wins, questions, confusion and strong words.
 - "keywords": 2-5 big pop-up texts. Each is 1-3 words in CAPS Hinglish (Roman script), punchy,
   taken from or summing up what is said right then, e.g. "BHAAG!", "YE KYA THA?!", "GAYA KAAM SE".
   Optional "color": "#FF3B3B" for danger/shock, "#3BFF6E" for wins, otherwise leave it out.
-- "emojis": 1-4 emoji bursts on emotions: laughing 😂, dead/fail 💀, shock 😱, fire/win 🔥,
-  anger 😡, confusion 🤔, love 😍, cry 😭, cool 😎, mind blown 🤯, look 👀, awkward 😅, embarrassed 😳.
-  One emoji each.
+- "emojis": 1-4 emoji bursts, ONLY where the streamer clearly shows that emotion in the words right then.
+  Match the emoji to the exact feeling: real laugh / joke 😂 or 🤣, died / failed / "gaya" 💀, shock / scare 😱,
+  win / great play 🔥 or 💯, anger / frustration 😡 or 😤, thinking / "kya karu" 🤔, love / cute 😍,
+  sad / lost 😭, flex / cool 😎, mind blown 🤯, "dekho" / noticing 👀, awkward / nervous 😅, embarrassed 😳,
+  eye roll / annoyed 🙄, facepalm / stupid mistake 🤦, cold / scary calm 🥶, clown / dumb move 🤡,
+  smug / teasing 😏, ok / nice 👍.
+  One emoji each, never the same emoji twice. "why" = the exact words from the line that show it
+  (copy them). No emotion in the words = no emoji there. Do not default to 😂 or 💀: only a real laugh or
+  a real fail gets those.
+  Recently used in the last shorts (pick OTHER ones unless they are the only exact fit): {recent}
 - "marks": 0-3 question/exclamation bursts. "?" when the streamer asks something, is confused or
   lost ("ye kya hai?", "kahan jaun?", "kya hua?"); "!" on a sudden surprise or jump scare.
 Keyword text is letters only: no emoji inside it (emojis go in "emojis").
@@ -35,8 +42,9 @@ Use the time of the line where it happens.
 Lines:
 {lines}
 
-Return JSON: {{"keywords": [{{"t": seconds, "text": "...", "color": "#RRGGBB"}}], "emojis": [{{"t": seconds, "emoji": "😂"}}], "marks": [{{"t": seconds, "mark": "?"}}]}}"""
+Return JSON: {{"keywords": [{{"t": seconds, "text": "...", "color": "#RRGGBB"}}], "emojis": [{{"t": seconds, "emoji": "😂", "why": "exact words"}}], "marks": [{{"t": seconds, "mark": "?"}}]}}"""
 
+HISTORY = os.path.join(LOCAL_OUTPUT_DIR, "motion_history.json")
 ALLOWED_EMOJI = set("😂🤣💀😱🔥😡🤔😍😭😎🤯👀💯😤🥶🤡⏳😅😳🙄🤦👍😏")
 MAX_KEYWORDS, MAX_EMOJIS, MAX_MARKS = 5, 5, 3
 EMOJI_CHARS = re.compile("[🀀-🫿☀-➿⬀-⯿][️‍]*")
@@ -54,6 +62,82 @@ def _lines(words: List[Dict]) -> str:
     if cur:
         lines.append(f"{cur_t:.1f}: {' '.join(cur)}")
     return "\n".join(lines)
+
+
+_DEVA = dict(zip("कखगघङचछजझञटठडढणतथदधनपफबभमयरलवशषसहळ",
+                 "kkggncccjnttddnttddnppbbmyrlvsssh" + "l"))
+_DEVA.update({"ं": "n", "ँ": "n", "ड़": "r", "ढ़": "r", "क़": "k", "ख़": "k", "ग़": "g", "ज़": "j", "फ़": "f"})
+_ROMAN = (("ch", "c"), ("sh", "s"), ("kh", "k"), ("gh", "g"), ("th", "t"), ("dh", "d"), ("ph", "f"),
+          ("bh", "b"), ("jh", "j"), ("w", "v"), ("z", "j"), ("q", "k"), ("x", "ks"))
+
+
+def _skeleton(word: str) -> str:
+    """Consonant outline of a word, the same for Roman and Devanagari spellings ("saari" = "सारी" = "sr"),
+    so Gemma's Romanised "why" can be checked against a Devanagari transcript."""
+    w = word.lower()
+    if any("\u0900" <= c <= "\u097f" for c in w):
+        w = w.replace("\u093c", "")  # nukta
+        out = "".join(_DEVA.get(c, "") for c in w)
+    else:
+        for a, b in _ROMAN:
+            w = w.replace(a, b)
+        w = re.sub(r"(?<=[bcdfgjklmnpqrstvx])h", "", w)  # "chhupo", "bhaag": aspiration is not a letter there
+        out = "".join(c for c in w if c.isalpha() and c not in "aeiou")
+    return re.sub(r"(.)\1+", r"\1", out.replace("f", "p"))
+
+
+def _tokens(text: str) -> List[str]:
+    # \w alone splits Devanagari words at the vowel signs (ा ी …): keep the whole block together
+    return [k for k in (_skeleton(w) for w in re.findall(r"[\w\u0900-\u097f]+", str(text))) if len(k) >= 2]
+
+
+def _same(a: str, b: str) -> bool:
+    from difflib import SequenceMatcher
+
+    return a == b or (min(len(a), len(b)) >= 3 and SequenceMatcher(None, a, b).ratio() >= 0.75)
+
+
+def grounded(words: List[Dict], t, why, window: float = 3.0) -> Optional[float]:
+    """Time of the spoken words `why` near `t` (Gemma's reason for an emoji / sticker), or None when
+    those words are not said around then: the emoji must match what is being said at that moment.
+    Roman and Devanagari spellings match each other. The time snaps to the nearest matching word."""
+    try:
+        t = float(t)
+    except (TypeError, ValueError):
+        return None
+    want = _tokens(why)
+    if not want:
+        return None
+    near = [w for w in words if abs(float(w["start"]) - t) <= window]
+    said = [(w, k) for w in near for k in _tokens(w["word"])]
+    hits = [x for x in want if any(_same(x, k) for _, k in said)]
+    if len(hits) < max(1, (len(want) + 1) // 2):
+        return None
+    match = [w for w, k in said if any(_same(x, k) for x in hits)]
+    return round(float(min(match, key=lambda w: abs(float(w["start"]) - t))["start"]), 2)
+
+
+def history() -> List[str]:
+    """Emoji used by the last few shorts (bursts and stickers), newest last."""
+    try:
+        with open(HISTORY, encoding="utf-8") as f:
+            return [e for h in json.load(f)[-4:] for e in h]
+    except (OSError, ValueError, TypeError):
+        return []
+
+
+def remember(emojis: List[str]) -> None:
+    try:
+        with open(HISTORY, encoding="utf-8") as f:
+            old = json.load(f)
+    except (OSError, ValueError):
+        old = []
+    try:
+        os.makedirs(os.path.dirname(HISTORY), exist_ok=True)
+        with open(HISTORY, "w", encoding="utf-8") as f:
+            json.dump((old + [emojis])[-4:], f, ensure_ascii=False)
+    except OSError:
+        pass
 
 
 def _spaced(items: List[Dict], taken: List[float], gap: float) -> List[Dict]:
@@ -76,7 +160,8 @@ def pick_motion_moments(words: List[Dict], duration: float, not_before: float = 
     try:
         from .llm import call_local_llm
 
-        data = json.loads(call_local_llm(MOTION_PROMPT.format(duration=duration, lines=_lines(words))))
+        recent = " ".join(dict.fromkeys(history())) or "nothing yet"
+        data = json.loads(call_local_llm(MOTION_PROMPT.format(duration=duration, lines=_lines(words), recent=recent)))
     except Exception as e:
         print(f"[motion] Gemma pick failed: {e}", flush=True)
         return empty
@@ -114,9 +199,15 @@ def pick_motion_moments(words: List[Dict], duration: float, not_before: float = 
     for e in data.get("emojis") or []:
         if not isinstance(e, dict):
             continue
-        t, emo = times_ok(e.get("t"), 0.5), str(e.get("emoji") or "").strip().replace("️", "")
+        emo = str(e.get("emoji") or "").strip().replace("️", "")
+        at = grounded(words, e.get("t"), e.get("why"))
+        t = times_ok(at, 0.5) if at is not None else None
         if t is not None and emo in ALLOWED_EMOJI:
             emojis.append({"t": t, "emoji": emo})
+        else:
+            print(f"[motion] dropped {emo or '?'}@{e.get('t')}: "
+                  f"{'not in the allowed set' if emo not in ALLOWED_EMOJI else 'words do not match the moment'}"
+                  f" (why: {str(e.get('why') or '')[:40]!r})", flush=True)
 
     marks = []
     for m in data.get("marks") or []:
@@ -142,7 +233,12 @@ def pick_motion_moments(words: List[Dict], duration: float, not_before: float = 
     # an emoji that came inside a keyword lands with that keyword (top vs caption line: no clash)
     em_taken = [e["t"] for e in emojis]
     kw_times = {k["t"] for k in keywords}
-    emojis = (emojis + _spaced([e for e in emojis_from_text if e["t"] in kw_times], em_taken, 1.6))[:MAX_EMOJIS]
+    emojis = emojis + _spaced([e for e in emojis_from_text if e["t"] in kw_times], em_taken, 1.6)
+    once: List[Dict] = []  # each emoji at most once per short: the same burst again reads as a loop
+    for e in emojis:
+        if all(o["emoji"] != e["emoji"] for o in once):
+            once.append(e)
+    emojis = once[:MAX_EMOJIS]
     emojis.sort(key=lambda e: e["t"])
     return {"keywords": keywords, "emojis": emojis, "marks": marks}
 
