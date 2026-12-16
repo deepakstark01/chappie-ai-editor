@@ -217,6 +217,9 @@ WHOOSH_GAP = float(os.getenv("WHOOSH_GAP", "4.0"))
 WHOOSH_MAX = int(os.getenv("WHOOSH_MAX", "4"))
 # Meme sounds (assets/sfx/funny*, meme*) placed where Gemma thinks they fit.
 MEME_SFX = os.getenv("MEME_SFX", "true").strip().lower() != "false"
+# Per-emotion sound pack (assets/sfx_pack, built by tools/fetch_sfx.py): each emoji / sticker / mark gets the
+# sound of its emotion, keywords an impact. off = the old single "pop" for everything.
+SFX_PACK = os.getenv("SFX_PACK", "on").strip().lower() != "off"
 FACE_MODEL_PATH = os.path.expanduser(
     os.getenv("FACE_MODEL_PATH", r"~/tools/models/face_detection_yunet_2023mar.onnx").strip()
 )

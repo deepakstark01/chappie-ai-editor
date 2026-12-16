@@ -1,0 +1,1193 @@
+{
+ "about": "Chappie per-emotion sound effects. Rebuild: python tools/fetch_sfx.py",
+ "items": [
+  {
+   "file": "own_bruh.mp3",
+   "emotions": [
+    "fail"
+   ],
+   "title": "BRUH - Sound - SR",
+   "duration": 0.46,
+   "hit": 0.05,
+   "source": "owner's pack",
+   "original": "BRUH - Sound - SR.mp3",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0,
+   "note": "meme sound from a game / brand / TV: may get a Content ID claim"
+  },
+  {
+   "file": "own_big_disappointment.mp3",
+   "emotions": [
+    "fail"
+   ],
+   "title": "Big Disappointment",
+   "duration": 2.5,
+   "hit": 0.05,
+   "source": "owner's pack",
+   "original": "Big Disappointment.mp3",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0
+  },
+  {
+   "file": "own_downer_1.mp3",
+   "emotions": [
+    "fail"
+   ],
+   "title": "NGTVST - Downer 1",
+   "duration": 2.0,
+   "hit": 0.05,
+   "source": "owner's pack",
+   "original": "NGTVST - Downer 1.wav",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0
+  },
+  {
+   "file": "own_downer_2.mp3",
+   "emotions": [
+    "fail"
+   ],
+   "title": "NGTVST - Downer 2",
+   "duration": 2.0,
+   "hit": 0.05,
+   "source": "owner's pack",
+   "original": "NGTVST - Downer 2.wav",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0
+  },
+  {
+   "file": "own_downer_3.mp3",
+   "emotions": [
+    "fail"
+   ],
+   "title": "NGTVST - Downer 3",
+   "duration": 2.0,
+   "hit": 0.1,
+   "source": "owner's pack",
+   "original": "NGTVST - Downer 3.wav",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0
+  },
+  {
+   "file": "own_gta_wasted.mp3",
+   "emotions": [
+    "dead"
+   ],
+   "title": "GTA V Wasted - Sound - SR",
+   "duration": 3.0,
+   "hit": 0.0,
+   "source": "owner's pack",
+   "original": "GTA V Wasted - Sound - SR.mp3",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0,
+   "note": "meme sound from a game / brand / TV: may get a Content ID claim"
+  },
+  {
+   "file": "own_boom_1.mp3",
+   "emotions": [
+    "dead",
+    "impact"
+   ],
+   "title": "NGTVST - Boom 1",
+   "duration": 2.0,
+   "hit": 0.0,
+   "source": "owner's pack",
+   "original": "NGTVST - Boom 1.wav",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0
+  },
+  {
+   "file": "own_anime_wow.mp3",
+   "emotions": [
+    "shock"
+   ],
+   "title": "Anime wow sound effect",
+   "duration": 2.0,
+   "hit": 0.15,
+   "source": "owner's pack",
+   "original": "Anime wow sound effect.mp3",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0,
+   "note": "meme sound from a game / brand / TV: may get a Content ID claim"
+  },
+  {
+   "file": "own_ascending.mp3",
+   "emotions": [
+    "shock"
+   ],
+   "title": "Ascending sound effect",
+   "duration": 2.5,
+   "hit": 1.3,
+   "source": "owner's pack",
+   "original": "Ascending sound effect.mp3",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0
+  },
+  {
+   "file": "own_riser_1.mp3",
+   "emotions": [
+    "shock"
+   ],
+   "title": "NGTVST - Riser 1",
+   "duration": 2.6,
+   "hit": 1.3,
+   "source": "owner's pack",
+   "original": "NGTVST - Riser 1.wav",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0
+  },
+  {
+   "file": "own_riser_2.mp3",
+   "emotions": [
+    "shock"
+   ],
+   "title": "NGTVST - Riser 2",
+   "duration": 2.6,
+   "hit": 1.75,
+   "source": "owner's pack",
+   "original": "NGTVST - Riser 2.wav",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0
+  },
+  {
+   "file": "own_riser_3.mp3",
+   "emotions": [
+    "shock"
+   ],
+   "title": "NGTVST - Riser 3",
+   "duration": 2.6,
+   "hit": 1.6,
+   "source": "owner's pack",
+   "original": "NGTVST - Riser 3.wav",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0
+  },
+  {
+   "file": "own_riser_4.mp3",
+   "emotions": [
+    "shock"
+   ],
+   "title": "NGTVST - Riser 4",
+   "duration": 2.6,
+   "hit": 1.45,
+   "source": "owner's pack",
+   "original": "NGTVST - Riser 4.wav",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0
+  },
+  {
+   "file": "own_bone_crack.mp3",
+   "emotions": [
+    "impact",
+    "angry"
+   ],
+   "title": "Bone Crack Sound Effect",
+   "duration": 0.748,
+   "hit": 0.0,
+   "source": "owner's pack",
+   "original": "Bone Crack Sound Effect.mp3",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0
+  },
+  {
+   "file": "own_bamboo_hit.mp3",
+   "emotions": [
+    "impact"
+   ],
+   "title": "Bamboo Hit",
+   "duration": 0.376,
+   "hit": 0.0,
+   "source": "owner's pack",
+   "original": "Bamboo Hit.mp3",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0
+  },
+  {
+   "file": "own_evo_gaaa.mp3",
+   "emotions": [
+    "angry"
+   ],
+   "title": "EVO GAAAAAA",
+   "duration": 0.174,
+   "hit": 0.05,
+   "source": "owner's pack",
+   "original": "EVO GAAAAAA.mp3",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0,
+   "note": "meme sound from a game / brand / TV: may get a Content ID claim"
+  },
+  {
+   "file": "own_awww.mp3",
+   "emotions": [
+    "love"
+   ],
+   "title": "awww",
+   "duration": 1.501,
+   "hit": 0.25,
+   "source": "owner's pack",
+   "original": "awww.mp3",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0
+  },
+  {
+   "file": "own_blushing.mp3",
+   "emotions": [
+    "love"
+   ],
+   "title": "Blushing",
+   "duration": 0.816,
+   "hit": 0.2,
+   "source": "owner's pack",
+   "original": "Blushing .mp3",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0
+  },
+  {
+   "file": "own_heavenly.mp3",
+   "emotions": [
+    "love",
+    "win"
+   ],
+   "title": "Heavenly Music - Sound - SRmp3",
+   "duration": 2.0,
+   "hit": 1.15,
+   "source": "owner's pack",
+   "original": "Heavenly Music - Sound - SRmp3.mp3",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0
+  },
+  {
+   "file": "own_duck_quack.mp3",
+   "emotions": [
+    "laugh"
+   ],
+   "title": "Comical Duck Quack",
+   "duration": 1.5,
+   "hit": 0.1,
+   "source": "owner's pack",
+   "original": "Comical Duck Quack.mp3",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0
+  },
+  {
+   "file": "own_taco_bell.mp3",
+   "emotions": [
+    "laugh"
+   ],
+   "title": "Taco Bell - Sound - SR",
+   "duration": 1.783,
+   "hit": 0.0,
+   "source": "owner's pack",
+   "original": "Taco Bell - Sound - SR.mp3",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0,
+   "note": "meme sound from a game / brand / TV: may get a Content ID claim"
+  },
+  {
+   "file": "own_cartoon_running.mp3",
+   "emotions": [
+    "laugh"
+   ],
+   "title": "Cartoon Running - Sound - SR",
+   "duration": 2.0,
+   "hit": 0.05,
+   "source": "owner's pack",
+   "original": "Cartoon Running - Sound - SR.mp3",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0
+  },
+  {
+   "file": "own_windows_error.mp3",
+   "emotions": [
+    "question",
+    "glitch"
+   ],
+   "title": "Windows Error - Sound - SR",
+   "duration": 0.79,
+   "hit": 0.05,
+   "source": "owner's pack",
+   "original": "Windows Error - Sound - SR.mp3",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0,
+   "note": "meme sound from a game / brand / TV: may get a Content ID claim"
+  },
+  {
+   "file": "own_glitch_1.mp3",
+   "emotions": [
+    "glitch"
+   ],
+   "title": "Fast Glitch 1",
+   "duration": 0.359,
+   "hit": 0.2,
+   "source": "owner's pack",
+   "original": "Fast Glitch 1.mp3",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0
+  },
+  {
+   "file": "own_glitch_2.mp3",
+   "emotions": [
+    "glitch"
+   ],
+   "title": "Fast Glitch 2",
+   "duration": 0.449,
+   "hit": 0.25,
+   "source": "owner's pack",
+   "original": "Fast Glitch 2.mp3",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0
+  },
+  {
+   "file": "own_glitch_3.mp3",
+   "emotions": [
+    "glitch"
+   ],
+   "title": "Fast Glitch 3",
+   "duration": 0.511,
+   "hit": 0.0,
+   "source": "owner's pack",
+   "original": "Fast Glitch 3.mp3",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0
+  },
+  {
+   "file": "own_glitch_4.mp3",
+   "emotions": [
+    "glitch"
+   ],
+   "title": "Fast Glitch 4",
+   "duration": 0.566,
+   "hit": 0.1,
+   "source": "owner's pack",
+   "original": "Fast Glitch 4.mp3",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0
+  },
+  {
+   "file": "own_tv_glitch.mp3",
+   "emotions": [
+    "glitch",
+    "question"
+   ],
+   "title": "Digital TV Glitch 3",
+   "duration": 0.721,
+   "hit": 0.2,
+   "source": "owner's pack",
+   "original": "Digital TV Glitch 3.mp3",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0
+  },
+  {
+   "file": "own_typing.mp3",
+   "emotions": [
+    "question"
+   ],
+   "title": "Typing on Keyboard - Sound - SR",
+   "duration": 1.5,
+   "hit": 0.0,
+   "source": "owner's pack",
+   "original": "Typing on Keyboard - Sound - SR.mp3",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0
+  },
+  {
+   "file": "own_ui_loading.mp3",
+   "emotions": [
+    "question"
+   ],
+   "title": "UI Data Loading Sound Effect",
+   "duration": 1.5,
+   "hit": 0.05,
+   "source": "owner's pack",
+   "original": "UI Data Loading Sound Effect.mp3",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0
+  },
+  {
+   "file": "own_kaching.mp3",
+   "emotions": [
+    "win"
+   ],
+   "title": "Cash Register (Kaching) - Sound Effect (HD)",
+   "duration": 1.075,
+   "hit": 0.15,
+   "source": "owner's pack",
+   "original": "Cash Register (Kaching) - Sound Effect (HD).mp3",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0
+  },
+  {
+   "file": "own_done_bell.mp3",
+   "emotions": [
+    "win"
+   ],
+   "title": "Done Bell",
+   "duration": 1.8,
+   "hit": 0.0,
+   "source": "owner's pack",
+   "original": "Done Bell.mp3",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0
+  },
+  {
+   "file": "own_fire.mp3",
+   "emotions": [
+    "win"
+   ],
+   "title": "Fire Burning - Sound - SR",
+   "duration": 1.5,
+   "hit": 0.0,
+   "source": "owner's pack",
+   "original": "Fire Burning - Sound - SR.mp3",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0
+  },
+  {
+   "file": "own_drumroll.mp3",
+   "emotions": [
+    "sus"
+   ],
+   "title": "Drumroll - Sound - SR",
+   "duration": 2.5,
+   "hit": 0.0,
+   "source": "owner's pack",
+   "original": "Drumroll - Sound - SR.mp3",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0
+  },
+  {
+   "file": "own_heartbeat.mp3",
+   "emotions": [
+    "sus"
+   ],
+   "title": "NGTVST - Heartbeat 1",
+   "duration": 2.0,
+   "hit": 0.0,
+   "source": "owner's pack",
+   "original": "NGTVST - Heartbeat 1.wav",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0
+  },
+  {
+   "file": "own_pulse.mp3",
+   "emotions": [
+    "sus"
+   ],
+   "title": "NGTVST - Pulse",
+   "duration": 2.0,
+   "hit": 0.0,
+   "source": "owner's pack",
+   "original": "NGTVST - Pulse.wav",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0
+  },
+  {
+   "file": "own_windows_startup.mp3",
+   "emotions": [
+    "wait"
+   ],
+   "title": "Windows Startup - Sound - SR",
+   "duration": 2.5,
+   "hit": 0.85,
+   "source": "owner's pack",
+   "original": "Windows Startup - Sound - SR.mp3",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0,
+   "note": "meme sound from a game / brand / TV: may get a Content ID claim"
+  },
+  {
+   "file": "own_pop.mp3",
+   "emotions": [
+    "pop"
+   ],
+   "title": "pop",
+   "duration": 0.249,
+   "hit": 0.0,
+   "source": "owner's pack",
+   "original": "pop.mp3",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0
+  },
+  {
+   "file": "own_shutter_click.mp3",
+   "emotions": [
+    "pop"
+   ],
+   "title": "Shutter Click sound effect (no copyright )",
+   "duration": 0.255,
+   "hit": 0.05,
+   "source": "owner's pack",
+   "original": "Shutter Click sound effect (no copyright ).mp3",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0
+  },
+  {
+   "file": "own_pokemon_ball.mp3",
+   "emotions": [
+    "pop"
+   ],
+   "title": "pokemon ball sound",
+   "duration": 1.366,
+   "hit": 0.0,
+   "source": "owner's pack",
+   "original": "pokemon ball sound.mp3",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0,
+   "note": "meme sound from a game / brand / TV: may get a Content ID claim"
+  },
+  {
+   "file": "own_swipe.mp3",
+   "emotions": [
+    "whoosh"
+   ],
+   "title": "swipes",
+   "duration": 0.8,
+   "hit": 0.05,
+   "source": "owner's pack",
+   "original": "swipes.mp3",
+   "licence": "owner's own library",
+   "attribution_required": false,
+   "priority": 0
+  },
+  {
+   "file": "dead_drama_boom.mp3",
+   "emotions": [
+    "dead"
+   ],
+   "title": "Drama Boom 02",
+   "duration": 2.2,
+   "hit": 0.0,
+   "source": "Freesound",
+   "url": "https://cdn.freesound.org/previews/802/802074_15956618-hq.mp3",
+   "page": "https://freesound.org/people/modusmogulus/sounds/802074/",
+   "licence": "CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "dead_low_bass_hit.mp3",
+   "emotions": [
+    "dead",
+    "impact"
+   ],
+   "title": "super low bass hit kick drum",
+   "duration": 0.33,
+   "hit": 0.0,
+   "source": "Freesound",
+   "url": "https://cdn.freesound.org/previews/339/339437_2908654-hq.mp3",
+   "page": "https://freesound.org/people/phluidbox/sounds/339437/",
+   "licence": "CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "dead_short_bass_hit.mp3",
+   "emotions": [
+    "dead"
+   ],
+   "title": "Short bass hit",
+   "duration": 0.584,
+   "hit": 0.0,
+   "source": "Mixkit",
+   "url": "https://assets.mixkit.co/active_storage/sfx/2299/2299.wav",
+   "page": "https://mixkit.co/free-sound-effects/download/2299/",
+   "licence": "Mixkit Sound Effects Free License (https://mixkit.co/license/#sfxFree)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "fail_trombone.mp3",
+   "emotions": [
+    "fail"
+   ],
+   "title": "Trombone disappoint",
+   "duration": 2.2,
+   "hit": 0.05,
+   "source": "Mixkit",
+   "url": "https://assets.mixkit.co/active_storage/sfx/744/744.wav",
+   "page": "https://mixkit.co/free-sound-effects/download/744/",
+   "licence": "Mixkit Sound Effects Free License (https://mixkit.co/license/#sfxFree)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "fail_low_tone.mp3",
+   "emotions": [
+    "fail"
+   ],
+   "title": "Funny fail low tone",
+   "duration": 0.99,
+   "hit": 0.05,
+   "source": "Mixkit",
+   "url": "https://assets.mixkit.co/active_storage/sfx/2876/2876.wav",
+   "page": "https://mixkit.co/free-sound-effects/download/2876/",
+   "licence": "Mixkit Sound Effects Free License (https://mixkit.co/license/#sfxFree)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "fail_piano.mp3",
+   "emotions": [
+    "fail"
+   ],
+   "title": "Cartoon failure piano",
+   "duration": 1.781,
+   "hit": 0.0,
+   "source": "Mixkit",
+   "url": "https://assets.mixkit.co/active_storage/sfx/473/473.wav",
+   "page": "https://mixkit.co/free-sound-effects/download/473/",
+   "licence": "Mixkit Sound Effects Free License (https://mixkit.co/license/#sfxFree)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "shock_riser_hit.mp3",
+   "emotions": [
+    "shock"
+   ],
+   "title": "Riser Hit sfx 032",
+   "duration": 1.524,
+   "hit": 0.35,
+   "source": "Freesound",
+   "url": "https://cdn.freesound.org/previews/645/645511_8698658-hq.mp3",
+   "page": "https://freesound.org/people/AudioPapkin/sounds/645511/",
+   "licence": "CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "shock_stab.mp3",
+   "emotions": [
+    "shock"
+   ],
+   "title": "Shock Stab 12",
+   "duration": 2.0,
+   "hit": 0.05,
+   "source": "Freesound",
+   "url": "https://cdn.freesound.org/previews/578/578382_10522382-hq.mp3",
+   "page": "https://freesound.org/people/nomiqbomi/sounds/578382/",
+   "licence": "CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "shock_horror_impact.mp3",
+   "emotions": [
+    "shock"
+   ],
+   "title": "Horror impact",
+   "duration": 1.827,
+   "hit": 0.05,
+   "source": "Mixkit",
+   "url": "https://assets.mixkit.co/active_storage/sfx/773/773.wav",
+   "page": "https://mixkit.co/free-sound-effects/download/773/",
+   "licence": "Mixkit Sound Effects Free License (https://mixkit.co/license/#sfxFree)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "win_dj_airhorn.mp3",
+   "emotions": [
+    "win"
+   ],
+   "title": "DJ Airhorn",
+   "duration": 2.0,
+   "hit": 0.0,
+   "source": "Freesound",
+   "url": "https://cdn.freesound.org/previews/547/547020_7295304-hq.mp3",
+   "page": "https://freesound.org/people/neopolitansixth/sounds/547020/",
+   "licence": "CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "win_dj_airhorn_2.mp3",
+   "emotions": [
+    "win"
+   ],
+   "title": "DJ airhorn sound",
+   "duration": 2.0,
+   "hit": 0.0,
+   "source": "Freesound",
+   "url": "https://cdn.freesound.org/previews/528/528807_3482490-hq.mp3",
+   "page": "https://freesound.org/people/pfranzen/sounds/528807/",
+   "licence": "CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "win_horns_fanfare.mp3",
+   "emotions": [
+    "win"
+   ],
+   "title": "Successful horns fanfare",
+   "duration": 2.367,
+   "hit": 0.2,
+   "source": "Mixkit",
+   "url": "https://assets.mixkit.co/active_storage/sfx/722/722.wav",
+   "page": "https://mixkit.co/free-sound-effects/download/722/",
+   "licence": "Mixkit Sound Effects Free License (https://mixkit.co/license/#sfxFree)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "win_video_game.mp3",
+   "emotions": [
+    "win"
+   ],
+   "title": "Video game win",
+   "duration": 1.963,
+   "hit": 0.0,
+   "source": "Mixkit",
+   "url": "https://assets.mixkit.co/active_storage/sfx/2016/2016.wav",
+   "page": "https://mixkit.co/free-sound-effects/download/2016/",
+   "licence": "Mixkit Sound Effects Free License (https://mixkit.co/license/#sfxFree)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "laugh_cartoon_voice.mp3",
+   "emotions": [
+    "laugh"
+   ],
+   "title": "Cartoon laugh voice",
+   "duration": 1.515,
+   "hit": 0.0,
+   "source": "Mixkit",
+   "url": "https://assets.mixkit.co/active_storage/sfx/2882/2882.wav",
+   "page": "https://mixkit.co/free-sound-effects/download/2882/",
+   "licence": "Mixkit Sound Effects Free License (https://mixkit.co/license/#sfxFree)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "laugh_funny_cartoon.mp3",
+   "emotions": [
+    "laugh"
+   ],
+   "title": "Funny cartoon laugh",
+   "duration": 0.27,
+   "hit": 0.0,
+   "source": "Mixkit",
+   "url": "https://assets.mixkit.co/active_storage/sfx/2874/2874.wav",
+   "page": "https://mixkit.co/free-sound-effects/download/2874/",
+   "licence": "Mixkit Sound Effects Free License (https://mixkit.co/license/#sfxFree)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "laugh_monkey_mocking.mp3",
+   "emotions": [
+    "laugh"
+   ],
+   "title": "Cartoon monkey mocking laugh",
+   "duration": 1.5,
+   "hit": 0.2,
+   "source": "Mixkit",
+   "url": "https://assets.mixkit.co/active_storage/sfx/107/107.wav",
+   "page": "https://mixkit.co/free-sound-effects/download/107/",
+   "licence": "Mixkit Sound Effects Free License (https://mixkit.co/license/#sfxFree)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "laugh_quack.mp3",
+   "emotions": [
+    "laugh"
+   ],
+   "title": "quack",
+   "duration": 0.199,
+   "hit": 0.05,
+   "source": "Freesound",
+   "url": "https://cdn.freesound.org/previews/791/791152_16267377-hq.mp3",
+   "page": "https://freesound.org/people/Mari0411/sounds/791152/",
+   "licence": "CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "question_hmm.mp3",
+   "emotions": [
+    "question"
+   ],
+   "title": "Hmm question",
+   "duration": 0.711,
+   "hit": 0.1,
+   "source": "Freesound",
+   "url": "https://cdn.freesound.org/previews/170/170768_377731-hq.mp3",
+   "page": "https://freesound.org/people/esperar/sounds/170768/",
+   "licence": "CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "question_hmm_npc.mp3",
+   "emotions": [
+    "question"
+   ],
+   "title": "Hmm RTS Select Male NPC",
+   "duration": 0.743,
+   "hit": 0.35,
+   "source": "Freesound",
+   "url": "https://cdn.freesound.org/previews/867/867879_18606270-hq.mp3",
+   "page": "https://freesound.org/people/VSE00/sounds/867879/",
+   "licence": "CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "question_record_scratch.mp3",
+   "emotions": [
+    "question"
+   ],
+   "title": "Record player vinyl scratch",
+   "duration": 1.101,
+   "hit": 0.05,
+   "source": "Mixkit",
+   "url": "https://assets.mixkit.co/active_storage/sfx/702/702.wav",
+   "page": "https://mixkit.co/free-sound-effects/download/702/",
+   "licence": "Mixkit Sound Effects Free License (https://mixkit.co/license/#sfxFree)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "question_small_scratch.mp3",
+   "emotions": [
+    "question"
+   ],
+   "title": "Vinyl record small scratch",
+   "duration": 0.165,
+   "hit": 0.0,
+   "source": "Mixkit",
+   "url": "https://assets.mixkit.co/active_storage/sfx/710/710.wav",
+   "page": "https://mixkit.co/free-sound-effects/download/710/",
+   "licence": "Mixkit Sound Effects Free License (https://mixkit.co/license/#sfxFree)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "angry_horror_drum.mp3",
+   "emotions": [
+    "angry"
+   ],
+   "title": "Hard horror hit drum",
+   "duration": 1.993,
+   "hit": 0.0,
+   "source": "Mixkit",
+   "url": "https://assets.mixkit.co/active_storage/sfx/565/565.wav",
+   "page": "https://mixkit.co/free-sound-effects/download/565/",
+   "licence": "Mixkit Sound Effects Free License (https://mixkit.co/license/#sfxFree)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "angry_break_impact.mp3",
+   "emotions": [
+    "angry"
+   ],
+   "title": "Break tech impact",
+   "duration": 1.162,
+   "hit": 0.3,
+   "source": "Mixkit",
+   "url": "https://assets.mixkit.co/active_storage/sfx/2952/2952.wav",
+   "page": "https://mixkit.co/free-sound-effects/download/2952/",
+   "licence": "Mixkit Sound Effects Free License (https://mixkit.co/license/#sfxFree)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "angry_glitch_roar.mp3",
+   "emotions": [
+    "angry"
+   ],
+   "title": "Glitch roar",
+   "duration": 0.525,
+   "hit": 0.05,
+   "source": "Mixkit",
+   "url": "https://assets.mixkit.co/active_storage/sfx/1033/1033.wav",
+   "page": "https://mixkit.co/free-sound-effects/download/1033/",
+   "licence": "Mixkit Sound Effects Free License (https://mixkit.co/license/#sfxFree)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "love_fairy_sparkle.mp3",
+   "emotions": [
+    "love"
+   ],
+   "title": "Fairy magic sparkle",
+   "duration": 0.764,
+   "hit": 0.0,
+   "source": "Mixkit",
+   "url": "https://assets.mixkit.co/active_storage/sfx/871/871.wav",
+   "page": "https://mixkit.co/free-sound-effects/download/871/",
+   "licence": "Mixkit Sound Effects Free License (https://mixkit.co/license/#sfxFree)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "love_wand_sparkle.mp3",
+   "emotions": [
+    "love"
+   ],
+   "title": "Magic wand sparkle",
+   "duration": 1.072,
+   "hit": 0.15,
+   "source": "Mixkit",
+   "url": "https://assets.mixkit.co/active_storage/sfx/3062/3062.wav",
+   "page": "https://mixkit.co/free-sound-effects/download/3062/",
+   "licence": "Mixkit Sound Effects Free License (https://mixkit.co/license/#sfxFree)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "love_gem_sparkle.mp3",
+   "emotions": [
+    "love"
+   ],
+   "title": "Gem Sparkle",
+   "duration": 1.526,
+   "hit": 0.0,
+   "source": "Freesound",
+   "url": "https://cdn.freesound.org/previews/878/878614_19512113-hq.mp3",
+   "page": "https://freesound.org/people/Qvantor/sounds/878614/",
+   "licence": "CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "sus_ghostly_whoosh.mp3",
+   "emotions": [
+    "sus"
+   ],
+   "title": "Ghostly whoosh passing",
+   "duration": 2.0,
+   "hit": 1.3,
+   "source": "Mixkit",
+   "url": "https://assets.mixkit.co/active_storage/sfx/2623/2623.wav",
+   "page": "https://mixkit.co/free-sound-effects/download/2623/",
+   "licence": "Mixkit Sound Effects Free License (https://mixkit.co/license/#sfxFree)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "sus_clarinet.mp3",
+   "emotions": [
+    "sus"
+   ],
+   "title": "Cartoon clarinet suspense",
+   "duration": 2.5,
+   "hit": 0.0,
+   "source": "Mixkit",
+   "url": "https://assets.mixkit.co/active_storage/sfx/742/742.wav",
+   "page": "https://mixkit.co/free-sound-effects/download/742/",
+   "licence": "Mixkit Sound Effects Free License (https://mixkit.co/license/#sfxFree)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "sus_cartoon_suspense.mp3",
+   "emotions": [
+    "sus"
+   ],
+   "title": "Cartoon suspense",
+   "duration": 2.121,
+   "hit": 0.1,
+   "source": "Mixkit",
+   "url": "https://assets.mixkit.co/active_storage/sfx/674/674.wav",
+   "page": "https://mixkit.co/free-sound-effects/download/674/",
+   "licence": "Mixkit Sound Effects Free License (https://mixkit.co/license/#sfxFree)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "impact_quick_zoom.mp3",
+   "emotions": [
+    "impact"
+   ],
+   "title": "Quick zoom impact",
+   "duration": 0.616,
+   "hit": 0.25,
+   "source": "Mixkit",
+   "url": "https://assets.mixkit.co/active_storage/sfx/772/772.wav",
+   "page": "https://mixkit.co/free-sound-effects/download/772/",
+   "licence": "Mixkit Sound Effects Free License (https://mixkit.co/license/#sfxFree)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "impact_fast_blow.mp3",
+   "emotions": [
+    "impact"
+   ],
+   "title": "Fast impact blow",
+   "duration": 0.704,
+   "hit": 0.1,
+   "source": "Mixkit",
+   "url": "https://assets.mixkit.co/active_storage/sfx/2655/2655.wav",
+   "page": "https://mixkit.co/free-sound-effects/download/2655/",
+   "licence": "Mixkit Sound Effects Free License (https://mixkit.co/license/#sfxFree)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "impact_exciting_hit.mp3",
+   "emotions": [
+    "impact"
+   ],
+   "title": "Exciting fast hit",
+   "duration": 0.215,
+   "hit": 0.0,
+   "source": "Mixkit",
+   "url": "https://assets.mixkit.co/active_storage/sfx/2180/2180.wav",
+   "page": "https://mixkit.co/free-sound-effects/download/2180/",
+   "licence": "Mixkit Sound Effects Free License (https://mixkit.co/license/#sfxFree)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "whoosh_fast.mp3",
+   "emotions": [
+    "whoosh"
+   ],
+   "title": "Fast whoosh transition",
+   "duration": 0.744,
+   "hit": 0.65,
+   "source": "Mixkit",
+   "url": "https://assets.mixkit.co/active_storage/sfx/1490/1490.wav",
+   "page": "https://mixkit.co/free-sound-effects/download/1490/",
+   "licence": "Mixkit Sound Effects Free License (https://mixkit.co/license/#sfxFree)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "whoosh_cinematic_fast.mp3",
+   "emotions": [
+    "whoosh"
+   ],
+   "title": "Cinematic whoosh fast transition",
+   "duration": 1.0,
+   "hit": 0.65,
+   "source": "Mixkit",
+   "url": "https://assets.mixkit.co/active_storage/sfx/1492/1492.wav",
+   "page": "https://mixkit.co/free-sound-effects/download/1492/",
+   "licence": "Mixkit Sound Effects Free License (https://mixkit.co/license/#sfxFree)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "whoosh_transitions.mp3",
+   "emotions": [
+    "whoosh"
+   ],
+   "title": "Fast transitions swoosh",
+   "duration": 0.244,
+   "hit": 0.05,
+   "source": "Mixkit",
+   "url": "https://assets.mixkit.co/active_storage/sfx/3115/3115.wav",
+   "page": "https://mixkit.co/free-sound-effects/download/3115/",
+   "licence": "Mixkit Sound Effects Free License (https://mixkit.co/license/#sfxFree)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "whoosh_quick_accent.mp3",
+   "emotions": [
+    "whoosh"
+   ],
+   "title": "Quick swoosh accent",
+   "duration": 0.298,
+   "hit": 0.05,
+   "source": "Mixkit",
+   "url": "https://assets.mixkit.co/active_storage/sfx/1464/1464.wav",
+   "page": "https://mixkit.co/free-sound-effects/download/1464/",
+   "licence": "Mixkit Sound Effects Free License (https://mixkit.co/license/#sfxFree)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "pop_hard_click.mp3",
+   "emotions": [
+    "pop"
+   ],
+   "title": "Hard pop click",
+   "duration": 0.097,
+   "hit": 0.0,
+   "source": "Mixkit",
+   "url": "https://assets.mixkit.co/active_storage/sfx/2364/2364.wav",
+   "page": "https://mixkit.co/free-sound-effects/download/2364/",
+   "licence": "Mixkit Sound Effects Free License (https://mixkit.co/license/#sfxFree)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "pop_light.mp3",
+   "emotions": [
+    "pop"
+   ],
+   "title": "Explainer video pops whoosh light pop",
+   "duration": 0.172,
+   "hit": 0.0,
+   "source": "Mixkit",
+   "url": "https://assets.mixkit.co/active_storage/sfx/3005/3005.wav",
+   "page": "https://mixkit.co/free-sound-effects/download/3005/",
+   "licence": "Mixkit Sound Effects Free License (https://mixkit.co/license/#sfxFree)",
+   "attribution_required": false,
+   "priority": 1
+  },
+  {
+   "file": "wait_tick_tock.mp3",
+   "emotions": [
+    "wait"
+   ],
+   "title": "Tick tock clock close up",
+   "duration": 2.5,
+   "hit": 0.0,
+   "source": "Mixkit",
+   "url": "https://assets.mixkit.co/active_storage/sfx/1059/1059.wav",
+   "page": "https://mixkit.co/free-sound-effects/download/1059/",
+   "licence": "Mixkit Sound Effects Free License (https://mixkit.co/license/#sfxFree)",
+   "attribution_required": false,
+   "priority": 1
+  }
+ ]
+}
