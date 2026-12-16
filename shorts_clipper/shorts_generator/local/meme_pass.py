@@ -95,9 +95,17 @@ def _remember(used: List[Dict]) -> None:
         pass
 
 
-def choose(tag: str, lib: List[Dict], avoid: set) -> Optional[Dict]:
-    """A meme for the tag that is not in `avoid` (recent shorts, this short): first-tag matches first."""
-    fits = [m for m in lib if tag in m.get("tags", []) and m["giphy_id"] not in avoid]
+def family(meme: Dict) -> str:
+    """The meme behind a clip: "steven he emotional damage" and "emotional damage" are one joke."""
+    words = str(meme.get("query") or meme.get("file") or "").lower().split()
+    return " ".join(words[-2:])
+
+
+def choose(tag: str, lib: List[Dict], avoid: set, avoid_family: Optional[set] = None) -> Optional[Dict]:
+    """A meme for the tag that is not in `avoid` (recent shorts, this short) nor the same joke as one already
+    in this short (`avoid_family`): first-tag matches first."""
+    fits = [m for m in lib if tag in m.get("tags", []) and m["giphy_id"] not in avoid
+            and family(m) not in (avoid_family or set())]
     best = [m for m in fits if m["tags"][0] == tag] or fits
     return random.choice(best) if best else None
 
@@ -143,7 +151,10 @@ def plan(words: List[Dict], duration: float, not_before: float, layout: Dict, oc
             print(f"[meme] dropped {tag or '?'}@{item.get('t')}: "
                   f"{'unknown tag' if tag not in tags else 'words do not match the moment'} (why: {why!r})", flush=True)
             continue
-        meme = choose(tag, lib, used)
+        if any(o["tag"] == tag for o in out):  # two memes of one kind in a short read as a repeat
+            print(f"[meme] dropped {tag}@{at}: this short already has a '{tag}' meme", flush=True)
+            continue
+        meme = choose(tag, lib, used, {family(o) for o in out})
         if not meme:
             print(f"[meme] dropped {tag}@{at}: every '{tag}' meme was used in the last shorts", flush=True)
             continue
@@ -178,7 +189,7 @@ def plan(words: List[Dict], duration: float, not_before: float, layout: Dict, oc
         right = spot["x"] > layout.get("width", 1080) / 2
         m = {"t": t, "d": d, "file": meme["file"], "path": os.path.join(MEMES, meme["file"]), "x": spot["x"],
              "y": spot["y"], "w": sw, "h": sh, "tag": tag, "why": why, "giphy_id": meme["giphy_id"],
-             "label": meme.get("query", tag), "from_right": right}
+             "label": meme.get("query", tag), "query": meme.get("query", ""), "from_right": right}
         out.append(m)
         used.add(meme["giphy_id"])
         occ.append((t, t + d, spot["x"], spot["y"], spot["x"] + sw + 2 * BORDER, spot["y"] + sh + 2 * BORDER, "meme"))
