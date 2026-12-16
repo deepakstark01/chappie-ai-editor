@@ -1220,14 +1220,16 @@ def pick_emphasis(words: List[Dict], keywords: Optional[List[str]] = None, every
             why.append("loud")
         elif why and 0 < loud < 0.7:  # a hype word mumbled is not a shout
             score -= 1.0
-        if score >= 2.5 or (score >= 2.0 and loud >= 1.2):
+        # loudness alone is not enough ("hoon", "thik" shouted): the word itself must matter
+        if set(why) - {"loud"} and (score >= 2.5 or (score >= 2.0 and loud >= 1.2)):
             scored.append((score + 0.3 * loud, i, why))
-    budget = max(1, len(words) // every) if scored else 0
+    # only the few strongest words of the whole short (owner: 2-3 at most), spread out in time
+    budget = min(int(os.getenv("CAPTION_EMPHASIS_MAX", "3")), max(1, len(words) // every)) if scored else 0
     chosen: Dict[int, List[str]] = {}
     for _, i, why in sorted(scored, key=lambda x: -x[0]):
         if len(chosen) >= budget:
             break
-        if all(abs(i - j) >= every for j in chosen):
+        if all(abs(i - j) >= every and abs(words[i]["start"] - words[j]["start"]) >= 4.0 for j in chosen):
             chosen[i] = why
     # one look per reason, but never the same look twice in a row
     prefer = {"loud": "shake", "hype": "pop", "number": "glow", "name": "glow", "keyword": "bounce"}
