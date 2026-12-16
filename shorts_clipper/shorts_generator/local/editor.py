@@ -2213,6 +2213,18 @@ def _frame_count(path: str, fps: int) -> int:
         return 0
 
 
+def _file_fps(path: str) -> int:
+    """Frame rate of a video file (rounded), 0 when it can't be read."""
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                              "stream=r_frame_rate", "-of", "csv=p=0", path],
+                             capture_output=True, text=True, check=True).stdout.strip()
+        num, _, den = out.partition("/")
+        return int(round(float(num) / float(den or 1)))
+    except Exception:
+        return 0
+
+
 def hook_loop_pass(path: str, work: str, fps: int, cold: Optional[Dict], loop: bool) -> Optional[Dict]:
     """On the finished short: put the cold open + rewind in front (everything of the short itself, captions
     and effects included, plays unchanged after it) and/or crossfade the last LOOP_SECONDS into the first
@@ -2220,6 +2232,7 @@ def hook_loop_pass(path: str, work: str, fps: int, cold: Optional[Dict], loop: b
     from ..config import COLD_OPEN_SECONDS, LOOP_SECONDS, REWIND_SECONDS
 
     src = os.path.abspath(path)
+    fps = _file_fps(src) or fps  # the finished short's own rate: frame maths must match the file
     main_frames = _frame_count(src, fps)
     if main_frames < fps * 2:
         return None
