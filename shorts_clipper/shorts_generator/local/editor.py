@@ -32,6 +32,8 @@ from ..config import (
     BGM_DIR,
     BGM_VOLUME,
     CAPTION_COLORS,
+    CAPTION_EMPHASIS,
+    CAPTION_MAX_WORDS,
     CAPTION_PRESET,
     CAPTION_SCRIPT,
     CAPTION_WORDS,
@@ -1041,7 +1043,13 @@ def write_wav(path: str, mono: np.ndarray) -> None:
 # ---------------------------------------------------------------------------
 # Layouts
 # ---------------------------------------------------------------------------
-def stack_layout(src_w: int, src_h: int, cam: Tuple[int, int, int, int], zexpr: str) -> Tuple[str, Dict]:
+def _g(f: str) -> str:
+    """A grade filter as a chain piece (leading comma), or nothing."""
+    return f",{f}" if f else ""
+
+
+def stack_layout(src_w: int, src_h: int, cam: Tuple[int, int, int, int], zexpr: str,
+                 grade: str = "", cam_grade: str = "") -> Tuple[str, Dict]:
     """Facecam band on top (its own aspect, max 40%), centre-cropped gameplay below.
 
     Camera geometry from OpenShorts camera_inset.inset_filtergraph (widen the crop to
@@ -1070,19 +1078,19 @@ def stack_layout(src_w: int, src_h: int, cam: Tuple[int, int, int, int], zexpr: 
         gx = min(src_w - gw, cam[0] + cam[2]) if cam_mid < src_w / 2 else max(0, cam[0] - gw)
     graph = (
         f"[0:v]split=2[g][c];"
-        f"[c]crop={cw}:{ch}:{cx}:{cy},scale={OUT_W}:{cam_h}:flags=lanczos,setsar=1[cam];"
-        f"[g]crop={gw}:{src_h}:{gx}:0,{_zoomed(OUT_W, game_h, zexpr)},setsar=1[game];"
+        f"[c]crop={cw}:{ch}:{cx}:{cy},scale={OUT_W}:{cam_h}:flags=lanczos{_g(cam_grade)},setsar=1[cam];"
+        f"[g]crop={gw}:{src_h}:{gx}:0{_g(grade)},{_zoomed(OUT_W, game_h, zexpr)},setsar=1[game];"
         f"[cam][game]vstack[base]"
     )
     return graph, {"caption_y": cam_h + int(game_h * 0.62), "hook_y": cam_h + 50, "game": (cam_h, game_h)}
 
 
-def blur_layout(src_w: int, src_h: int, zexpr: str) -> Tuple[str, Dict]:
+def blur_layout(src_w: int, src_h: int, zexpr: str, grade: str = "") -> Tuple[str, Dict]:
     fg_h = int(round(OUT_W * src_h / float(src_w)))
     fg_h = min(OUT_H, fg_h - fg_h % 2)
     top = (OUT_H - fg_h) // 2
     graph = (
-        f"[0:v]split=2[bg][fg];"
+        f"[0:v]{grade + ',' if grade else ''}split=2[bg][fg];"
         f"[bg]scale={OUT_W}:{OUT_H}:force_original_aspect_ratio=increase,crop={OUT_W}:{OUT_H},boxblur=25:3[bgb];"
         f"[fg]{_zoomed(OUT_W, fg_h, zexpr)}[fgs];"
         f"[bgb][fgs]overlay=0:{top},setsar=1[base]"
@@ -1090,10 +1098,10 @@ def blur_layout(src_w: int, src_h: int, zexpr: str) -> Tuple[str, Dict]:
     return graph, {"caption_y": min(OUT_H - 380, top + fg_h + 170), "hook_y": max(80, top - 330), "game": (top, fg_h)}
 
 
-def center_layout(src_w: int, src_h: int, zexpr: str) -> Tuple[str, Dict]:
+def center_layout(src_w: int, src_h: int, zexpr: str, grade: str = "") -> Tuple[str, Dict]:
     r = OUT_W / OUT_H
     graph = (f"[0:v]crop='min(iw,ih*{r:.6f})':'min(ih,iw/{r:.6f})',"
-             f"{_zoomed(OUT_W, OUT_H, zexpr)},setsar=1[base]")
+             f"{_g(grade)},{_zoomed(OUT_W, OUT_H, zexpr)},setsar=1[base]")
     return graph, {"caption_y": int(OUT_H * 0.70), "hook_y": int(OUT_H * 0.12), "game": (0, OUT_H)}
 
 
@@ -1101,6 +1109,155 @@ def vertical_layout(zexpr: str) -> Tuple[str, Dict]:
     """Input is already 9:16 (e.g. face-tracked render)."""
     return (f"[0:v]{_zoomed(OUT_W, OUT_H, zexpr)},setsar=1[base]",
             {"caption_y": int(OUT_H * 0.70), "hook_y": int(OUT_H * 0.12), "game": (0, OUT_H)})
+
+
+# ---------------------------------------------------------------------------
+# Caption emphasis: the words an editor would punch (hype words, names, numbers, shouted words)
+# ---------------------------------------------------------------------------
+# word (lower case, letters only) → how strongly it asks for emphasis
+HYPE_WORDS = {
+    **dict.fromkeys(("bhai", "bhaiya", "bro", "bhava", "bawa"), 2.5),
+    **dict.fromkeys(("kya", "kyaa", "kyaaa", "kaise", "kaun", "kidhar", "kahan"), 2.0),
+    **dict.fromkeys(("arre", "arey", "are", "oye", "oy", "abe", "abey", "oh", "ohh", "ohhh", "ooh", "oho",
+                     "wow", "waah", "wah", "omg", "damn", "yes", "yess", "no", "noo", "nooo", "wait", "what",
+                     "whaat", "bas", "ruk", "ruko", "bhaag", "bhago", "jaldi", "chalo", "help", "bachao",
+                     "sorry", "seriously", "really", "pakka", "sach", "haha", "hahaha", "lol"), 2.0),
+    **dict.fromkeys(("kill", "kills", "killed", "headshot", "clutch", "boom", "insane", "crazy", "pagal",
+                     "dead", "died", "maro", "maaro", "maara", "mara", "goli", "finish", "finished", "khatam",
+                     "booyah", "op", "legend", "legendary", "epic", "gg", "win", "won", "winner", "victory",
+                     "chicken", "dinner", "boss", "mvp", "ace", "knock", "knocked", "rush", "revive",
+                     "bachke", "bach", "bomb", "blast", "lag", "hacker", "noob", "pro", "first", "last",
+                     "zinda", "jeet", "jeete", "haar", "hare", "gajab", "zabardast", "mast", "kamaal",
+                     "khatarnak", "bawal", "bhayankar", "hundred", "thousand", "lakh", "crore", "hazaar"), 2.5),
+    "yaar": 1.0, "nahi": 1.0, "haan": 1.0, "chal": 1.0,
+}
+# two-word shouts: the first word carries the emphasis ("MAR gaya")
+HYPE_PAIRS = {("mar", "gaya"), ("mar", "gya"), ("mar", "gaye"), ("mar", "gayi"), ("mara", "gaya"),
+              ("bach", "gaya"), ("bach", "gya"), ("ho", "gaya"), ("khatam", "ho"), ("le", "liya"),
+              ("kya", "baat"), ("chicken", "dinner"), ("game", "over"), ("oh", "my"), ("oh", "no")}
+# abuse is never punched (bigger + coloured would only make it louder); it is shown as transcribed
+GAALI_RE = re.compile(r"(^|[^a-z])(madar|maadar|bhosd|bhosad|chut|chod|gand|gaand|lund|lavd|lawd|laud|randi|"
+                      r"harami|haraami|kamin|kutt|saal[ae]|bsdk|mc|bc|behench|bhench|fuck|shit|bitch)", re.I)
+# small glue words are never punched, however loud the game was when they were said
+FILLER_WORDS = {"hai", "hain", "hi", "ho", "ka", "ki", "ke", "ko", "to", "toh", "na", "ne", "se", "me", "mein",
+                "main", "ye", "yeh", "wo", "woh", "the", "a", "an", "is", "it", "at", "in", "on", "of", "and",
+                "aur", "bhi", "tha", "thi", "par", "pe", "ek", "jo", "kar", "ja", "de", "le", "raha", "rahi"}
+EMPHASIS_STYLES = ("pop", "bounce", "shake", "glow")
+# accent for an emphasised word: a colour that is not the theme's karaoke colour
+EMPHASIS_ACCENTS = {"classic": "#FF3B3B", "lime": "#FF4FB8", "cyan": "#FFE500", "pink": "#FFE500",
+                    "orange": "#22E4FF"}
+
+
+def _bare(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", str(text).lower())
+
+
+def word_loudness(source: str, start: float, duration: float, words: List[Dict]) -> None:
+    """Marks each word with "loud": its RMS level over the clip's median word level (1.0 = typical)."""
+    if not words:
+        return
+    try:
+        raw = subprocess.run(
+            ["ffmpeg", "-v", "error", "-ss", f"{start:.3f}", "-i", source, "-t", f"{duration:.3f}",
+             "-vn", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"], capture_output=True, check=True).stdout
+    except (subprocess.CalledProcessError, OSError):
+        return
+    pcm = np.frombuffer(raw, dtype=np.int16).astype(np.float32)
+    levels = []
+    for w in words:
+        a, b = int(max(0.0, w["start"]) * 8000), int(max(w["start"] + 0.08, w["end"]) * 8000)
+        seg = pcm[a:b]
+        levels.append(float(np.sqrt((seg ** 2).mean())) if len(seg) > 40 else 0.0)
+    ok = [v for v in levels if v > 0]
+    med = float(np.median(ok)) if ok else 0.0
+    if med <= 1e-3:
+        return
+    for w, v in zip(words, levels):
+        w["loud"] = round(v / med, 2)
+
+
+def pick_emphasis(words: List[Dict], keywords: Optional[List[str]] = None, every: int = 4) -> Dict[int, str]:
+    """Index → emphasis style for the few words worth punching: at most one in `every` words, never two
+    within `every` words of each other (so never two on one caption line), styles varied."""
+    kw = {_bare(x) for k in (keywords or []) for x in str(k).split() if len(_bare(x)) >= 3}
+    bare = [_bare(w["word"]) for w in words]
+    # Whisper capitalises the first word of each piece: a word also written in lower case is no name
+    lower_seen = {bare[i] for i, w in enumerate(words) if str(w["word"])[:1].islower()}
+    scored = []
+    for i, w in enumerate(words):
+        raw, b = str(w["word"]), bare[i]
+        if (len(b) < 2 and not b.isdigit()) or b in FILLER_WORDS or GAALI_RE.search(raw) or "*" in raw:
+            continue
+        score, why = 0.0, []
+        if b in HYPE_WORDS:
+            score += HYPE_WORDS[b]
+            why.append("hype")
+        if i + 1 < len(words) and (b, bare[i + 1]) in HYPE_PAIRS:
+            score += 3.0
+            why.append("hype")
+        if "!" in raw:
+            score += 2.0
+            why.append("hype")
+        if any(ch.isdigit() for ch in b):
+            score += 2.5
+            why.append("number")
+        # a capitalised word inside a sentence (not after a full stop or a pause): a name
+        mid_sentence = i > 0 and not str(words[i - 1]["word"]).rstrip().endswith((".", "?", "!", ",")) \
+            and w["start"] - words[i - 1]["end"] < 0.25 and b not in lower_seen
+        if (mid_sentence and raw[:1].isupper() and raw[:1].isascii() and not raw.isupper() and len(b) >= 3
+                and b not in HYPE_WORDS):
+            score += 2.5
+            why.append("name")
+        if b in kw:
+            score += 3.0
+            why.append("keyword")
+        loud = float(w.get("loud") or 0.0)
+        if loud >= 2.0:
+            score += 2.5
+            why.append("loud")
+        elif loud >= 1.5:
+            score += 1.5
+            why.append("loud")
+        elif why and 0 < loud < 0.7:  # a hype word mumbled is not a shout
+            score -= 1.0
+        if score >= 2.5 or (score >= 2.0 and loud >= 1.2):
+            scored.append((score + 0.3 * loud, i, why))
+    budget = max(1, len(words) // every) if scored else 0
+    chosen: Dict[int, List[str]] = {}
+    for _, i, why in sorted(scored, key=lambda x: -x[0]):
+        if len(chosen) >= budget:
+            break
+        if all(abs(i - j) >= every for j in chosen):
+            chosen[i] = why
+    # one look per reason, but never the same look twice in a row
+    prefer = {"loud": "shake", "hype": "pop", "number": "glow", "name": "glow", "keyword": "bounce"}
+    out, last = {}, None
+    for n, i in enumerate(sorted(chosen)):
+        why = chosen[i]
+        style = prefer[why[-1] if "loud" not in why else "loud"] if why else EMPHASIS_STYLES[n % 4]
+        if style == last:
+            style = EMPHASIS_STYLES[(EMPHASIS_STYLES.index(style) + 1 + n) % 4]
+            if style == last:
+                style = EMPHASIS_STYLES[(EMPHASIS_STYLES.index(style) + 1) % 4]
+        out[i] = last = style
+    return out
+
+
+def _emphasis_tag(style: str, accent: str, outline: int, org: Tuple[int, int], box: bool = False) -> str:
+    """ASS override tags for an emphasised word while it is spoken (accent = inline colour)."""
+    if box:  # pill preset: the box itself pops
+        return "{\\rActive\\fscx80\\fscy80\\t(0,90,\\fscx135\\fscy135)\\t(90,200,\\fscx122\\fscy122)}"
+    if style == "bounce":  # squash, stretch up, settle
+        return (f"{{\\c{accent}\\fscx110\\fscy55\\t(0,80,\\fscx112\\fscy150)\\t(80,160,\\fscx134\\fscy112)"
+                f"\\t(160,240,\\fscx126\\fscy126)}}")
+    if style == "shake":  # quick wobble about the word's own centre
+        return (f"{{\\org({org[0]},{org[1]})\\c{accent}\\fscx128\\fscy128\\frz-8\\t(0,45,\\frz7)\\t(45,90,\\frz-6)"
+                f"\\t(90,140,\\frz4)\\t(140,190,\\frz-2)\\t(190,240,\\frz0)}}")
+    if style == "glow":  # white word, soft accent glow round it
+        return (f"{{\\c&HFFFFFF&\\3c{accent}\\bord{outline + 4}\\blur4\\fscx80\\fscy80"
+                f"\\t(0,110,\\fscx136\\fscy136)\\t(110,230,\\fscx124\\fscy124)}}")
+    # pop: overshoot, settle big
+    return f"{{\\c{accent}\\fscx80\\fscy80\\t(0,90,\\fscx148\\fscy148)\\t(90,200,\\fscx128\\fscy128)}}"
 
 
 # ---------------------------------------------------------------------------
@@ -1136,14 +1293,14 @@ def _measure(font_name: str, size: int):
         return lambda text: len(text) * size * 0.55
 
 
-def _blocks(words: List[Dict], max_chars: int, max_dur: float, fits) -> List[List[Dict]]:
+def _blocks(words: List[Dict], max_chars: int, max_dur: float, fits, max_words: int = 99) -> List[List[Dict]]:
     blocks, cur = [], []
     for w in words:
         if cur:
             text_len = sum(len(x["word"]) + 1 for x in cur) + len(w["word"])
             gap = w["start"] - cur[-1]["end"]
             if (text_len > max_chars or w["end"] - cur[0]["start"] > max_dur or gap > 0.8
-                    or not fits([x["word"] for x in cur] + [w["word"]])):
+                    or len(cur) >= max_words or not fits(cur + [w])):
                 blocks.append(cur)
                 cur = []
         cur.append(w)
@@ -1154,9 +1311,10 @@ def _blocks(words: List[Dict], max_chars: int, max_dur: float, fits) -> List[Lis
 
 def write_captions(words: List[Dict], path: str, y: int, preset_name: str,
                    lift: Optional[List[Tuple[float, float]]] = None, lift_px: int = 230,
-                   theme: Optional[str] = None) -> bool:
+                   theme: Optional[str] = None, keywords: Optional[List[str]] = None) -> bool:
     """`lift`: time ranges when something sits where the captions are (a glass card under the chin):
-    the caption lines that show then are drawn `lift_px` higher."""
+    the caption lines that show then are drawn `lift_px` higher. `keywords`: words to punch (CAPTION_EMPHASIS);
+    loud words are known from each word's "loud" level (word_loudness)."""
     words = [w for w in words if not w.get("hide")]  # a word no model was sure of: better no caption than a wrong one
     if not words:
         return False
@@ -1173,11 +1331,25 @@ def write_captions(words: List[Dict], path: str, y: int, preset_name: str,
     budget = OUT_W * 0.88 - 2 * p["outline"]
     show = (lambda s: s.upper()) if upper else (lambda s: s)
 
-    def fits(ws):
-        return len(ws) < 2 or measure(show(" ".join(ws))) * 1.1 <= budget
+    emph: Dict[int, str] = {}
+    if (os.getenv("CAPTION_EMPHASIS") or CAPTION_EMPHASIS).strip().lower() not in ("off", "false", "0", "no"):
+        emph = pick_emphasis(words, keywords)
+    emph_ids = {id(words[i]): st for i, st in emph.items()}
+    big = 1.42  # an emphasised word at its largest
 
-    blocks = _blocks(words, p["max_chars"], 1.6, fits)
+    def width(ws):
+        return sum(measure(show(x["word"])) * (big if id(x) in emph_ids else 1.0) for x in ws) \
+            + measure(" ") * (len(ws) - 1)
+
+    def fits(ws):
+        return len(ws) < 2 or width(ws) * 1.1 <= budget
+
+    blocks = _blocks(words, p["max_chars"], 1.6, fits, max(1, CAPTION_MAX_WORDS))
     hi = _inline_color(p["active"])
+    accent = _inline_color(EMPHASIS_ACCENTS.get(theme or "", "#FF3B3B"))
+    if emph:
+        print("[edit] caption emphasis: " + ", ".join(f"{words[i]['word']}={st}" for i, st in sorted(emph.items())),
+              flush=True)
     effect = p["effect"]
     if effect == "pop":
         active = f"{{\\c{hi}\\fscx90\\fscy90\\t(0,110,\\fscx112\\fscy112)}}"
@@ -1214,16 +1386,26 @@ def write_captions(words: List[Dict], path: str, y: int, preset_name: str,
             e = block[i + 1]["start"] if i < len(block) - 1 else min(block[-1]["end"] + 0.15, next_start)
             if e <= s:
                 continue
+            up = margin_v + lift_px if any(s < b and a < e for a, b in (lift or [])) else 0
             parts = []
             for j, o in enumerate(block):
                 t = _esc(show(o["word"]))
-                if j == i:
+                st = emph_ids.get(id(o))
+                if j == i and st:
+                    # the word's centre on screen (line centred, bottom at the margin): the shake turns about it
+                    left = OUT_W / 2 - width(block) / 2 + width(block[:j]) + (measure(" ") if j else 0)
+                    cx = int(left + measure(show(o["word"])) * big / 2)
+                    cy = int(OUT_H - (up or margin_v) - size * 0.45)
+                    parts.append(f"{_emphasis_tag(st, accent, p['outline'], (cx, cy), effect == 'highlight')}"
+                                 f"{t}{{\\r}}")
+                elif j == i:
                     parts.append(f"{active}{t}{{\\r}}")
+                elif st and j < i:  # said: stays in the accent colour, a little bigger
+                    parts.append(f"{{\\c{accent}\\fscx114\\fscy114}}{t}{{\\r}}")
                 elif p.get("reveal") and j > i:
                     parts.append(f"{{\\alpha&HFF&}}{t}{{\\r}}")
                 else:
                     parts.append(t)
-            up = margin_v + lift_px if any(s < b and a < e for a, b in (lift or [])) else 0
             events.append(f"Dialogue: 0,{_ass_time(s)},{_ass_time(e)},Default,,0,0,{up},,{' '.join(parts)}")
     with open(path, "w", encoding="utf-8-sig") as f:
         f.write(header + "\n".join(events) + "\n")
@@ -1477,17 +1659,25 @@ def render_short(
             cold = pick_cold_open(clip_src, clip_start, duration, words, beats,
                                   not_before=(min(HOOK_SECONDS, duration) + 0.2) if title else 0.5)
 
+        # colour grade: one stable look per creator, on the footage only (talking head stays as filmed)
+        from .grade import FACECAM_STRENGTH, grade_filter, pick_look
+
+        mark_text = watermark_text()
+        grade_look = None if vertical else pick_look(mark_text)  # not `look`: that is the edit look below
+        grade = grade_filter(grade_look)
+        if grade_look:
+            applied["grade"] = grade_look
         if vertical:
             graph, pos = vertical_layout(motion)
             applied["layout"] = "vertical"
         elif cam:
-            graph, pos = stack_layout(src_w, src_h, cam, motion)
+            graph, pos = stack_layout(src_w, src_h, cam, motion, grade, grade_filter(grade_look, FACECAM_STRENGTH))
             applied["layout"] = f"stack (facecam {cam})"
         elif layout == "center":
-            graph, pos = center_layout(src_w, src_h, motion)
+            graph, pos = center_layout(src_w, src_h, motion, grade)
             applied["layout"] = "center"
         else:
-            graph, pos = blur_layout(src_w, src_h, motion)
+            graph, pos = blur_layout(src_w, src_h, motion, grade)
             applied["layout"] = "blur"
 
         # libass on Windows: keep the subtitle + fonts paths relative to ffmpeg's cwd
@@ -1495,10 +1685,11 @@ def render_short(
         shutil.copytree(FONT_DIR, os.path.join(work, "fonts"))
         cap_theme = pick_caption_theme()
         applied["caption_theme"] = cap_theme
+        word_loudness(clip_src, clip_start, duration, words)  # shouted words get caption emphasis
+        cap_args = dict(theme=cap_theme)  # rewritten below with the same settings when a card / keyword needs it
         has_caps = write_captions(words, os.path.join(work, "subs.ass"), pos["caption_y"],
-                                  caption_preset or CAPTION_PRESET, theme=cap_theme)
+                                  caption_preset or CAPTION_PRESET, **cap_args)
         hook = make_hook_image(title, os.path.join(work, "hook.png")) if title else None
-        mark_text = watermark_text()
         mark = make_watermark_image(mark_text, os.path.join(work, "mark.png")) if mark_text else None
 
         # 4b. motion graphics (Remotion): keyword pop-ups, emoji bursts, cut streaks, shockwave, end card
@@ -1528,9 +1719,9 @@ def render_short(
                                           front=bool(broll_items),
                                           headroom=not (vertical and not cam) or _headroom(clip_src, clip_start, duration))
                 if has_caps and fx_pass.lift_windows(fx_plan):  # a glass card under the chin: captions go up
+                    cap_args["lift"] = fx_pass.lift_windows(fx_plan)
                     write_captions(words, os.path.join(work, "subs.ass"), pos["caption_y"],
-                                   caption_preset or CAPTION_PRESET, lift=fx_pass.lift_windows(fx_plan),
-                                   theme=cap_theme)
+                                   caption_preset or CAPTION_PRESET, **cap_args)
             else:
                 print("[fx] effects tool not set up (FX_DIR); skipping", flush=True)
 
@@ -1565,6 +1756,10 @@ def render_short(
                 hook_end = min(HOOK_SECONDS, duration) + 0.3 if hook else 0.5
                 theme = mg.pick_theme()  # style theme of this short's graphics (not one of the last few shorts')
                 moments = mg.pick_motion_moments(words, duration, not_before=hook_end, meme_sfx=memes)
+                if has_caps and moments["keywords"]:  # Gemma's keywords are the words to punch in the captions too
+                    cap_args["keywords"] = [k["text"] for k in moments["keywords"]]
+                    write_captions(words, os.path.join(work, "subs.ass"), pos["caption_y"],
+                                   caption_preset or CAPTION_PRESET, **cap_args)
                 if clean_look:
                     moments = {"keywords": [], "emojis": [], "marks": []}
                 elif fx_plan and vertical and not cam:  # talking head: effects are the big words, keywords would cover the face

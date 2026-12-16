@@ -184,6 +184,13 @@ EDIT_ENABLED = os.getenv("EDIT", "true").strip().lower() != "false"
 CAPTION_PRESET = os.getenv("CAPTION_PRESET", "default").strip().lower()  # default | hormozi | pill | oneword
 CAPTION_COLORS = os.getenv("CAPTION_COLORS", "rotate").strip().lower()
 CAPTION_SCRIPT = os.getenv("CAPTION_SCRIPT", "roman").strip().lower()    # roman (Hinglish) | devanagari
+# Caption emphasis: loud / hype words, names and numbers get a pop, shake, bounce or glow (at most ~1 word in 4).
+CAPTION_EMPHASIS = os.getenv("CAPTION_EMPHASIS", "on").strip().lower()   # on | off
+# At most this many words on a caption line.
+CAPTION_MAX_WORDS = int(os.getenv("CAPTION_MAX_WORDS", "4"))
+# Colour grade of the gameplay: on = one look per creator (kept in output/color_grade.json),
+# off = no grade, or a look name: punchy | teal_orange | warm_vibrant | cool_neon.
+COLOR_GRADE = os.getenv("COLOR_GRADE", "on").strip().lower()
 HOOK_SECONDS = float(os.getenv("HOOK_SECONDS", "3"))
 # Cold open: the clip's biggest moment (loudest peak, a reaction line) plays first for COLD_OPEN_SECONDS,
 # a quick rewind (reverse scrub + rewind sound) runs back to the start, then the short plays as usual
