@@ -44,6 +44,9 @@ export type OverlayProps = {
   hits: number[];
   /** Follow card over the last seconds ("" = none). */
   endCard: string;
+  /** Looping short: the follow card starts here (seconds) and leaves after endCardLen, before the loop seam. */
+  endCardAt?: number;
+  endCardLen?: number;
   /** ? / ! bursts beside the action. */
   marks?: Mark[];
   /** Venom-style UI cards (info, list, comment, sticker, tag). */

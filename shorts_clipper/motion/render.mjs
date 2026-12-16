@@ -30,7 +30,11 @@ const windows = [
   ...(props.cards || []).map((c) => [c.t, c.t + c.d]),
   ...(props.fx || []).map((c) => [c.t, c.t + c.d]),
   ...(props.stickers || []).map((c) => [c.t, c.t + c.d]),
-  ...(props.endCard ? [[props.duration - timing.endCard, props.duration]] : []),
+  ...(props.endCard
+    ? props.endCardAt != null
+      ? [[props.endCardAt, props.endCardAt + (props.endCardLen || timing.endCard)]]
+      : [[props.duration - timing.endCard, props.duration]]
+    : []),
 ]
   .map(([a, b]) => [Math.max(0, Math.floor(a * fps) - 2), Math.min(last, Math.ceil(b * fps) + 2)])
   .filter(([a, b]) => b > a)
