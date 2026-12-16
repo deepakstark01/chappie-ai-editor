@@ -141,6 +141,7 @@
               <div>
                 <label class="label" for="f-crop">Video type</label>
                 <select id="f-crop" class="field">
+                  <option value="auto-pro">🚀 Gaming (facecam) – Pro edit v1</option>
                   <option value="auto">🎮 Gaming (facecam) – stickers &amp; emoji</option>
                   <option value="auto-full">🎮 Gaming (facecam) – stickers, emoji + cards</option>
                   <option value="auto-clean">🎮 Gaming (facecam) – clean (captions + effects)</option>
@@ -434,7 +435,7 @@ function bar(percent) {
 }
 function sourceName(s) { return (s || "").split(/[\\/]/).pop() || s; }
 function ago(ts) { const s = Date.now() / 1000 - ts; return s < 90 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 86400 ? Math.round(s / 3600) + " h ago" : new Date(ts * 1000).toLocaleDateString(); }
-const KIND = { face: "Talking head", "face-clean": "Talking head (clean)", blur: "Full frame", auto: "Gaming", "auto-full": "Gaming (+ cards)", "auto-clean": "Gaming (clean)", action: "Gaming (action scenes)" };
+const KIND = { face: "Talking head", "face-clean": "Talking head (clean)", blur: "Full frame", auto: "Gaming", "auto-pro": "Gaming (Pro edit v1)", "auto-full": "Gaming (+ cards)", "auto-clean": "Gaming (clean)", action: "Gaming (action scenes)" };
 
 async function stopJob(job) {
   const running = job && job.state === "running";

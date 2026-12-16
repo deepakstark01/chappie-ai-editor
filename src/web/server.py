@@ -329,16 +329,40 @@ class QueuedShortsSkill(ShortsSkill):
         self.waiting: List[str] = []
         self.started: Dict[str, float] = {}
         self._gate = threading.Lock()
+        self._fetch_gate = threading.Lock()  # one prefetch download at a time
 
     def _spawn(self, args, extra_env=None):
         proc = super()._spawn(args, extra_env)
         self.external.own_pids.add(proc.pid)
         return proc
 
+    def _prefetch(self, args: List[str]) -> None:
+        """Download a waiting job's source audio while another job renders (only the download: transcription
+        and rendering stay one job at a time). One download at a time; live / upcoming streams are skipped."""
+        source = args[2] if len(args) > 2 else ""
+        if not source.startswith("http"):
+            return
+        section = args[args.index("--section") + 1] if "--section" in args else ""
+        with self._fetch_gate:
+            try:
+                proc = super()._spawn([self.python, os.path.join("tools", "prefetch_audio.py"), source, section])
+                for line in proc.stdout:
+                    if line.startswith("[prefetch]") or "[download/audio]" in line:
+                        logger.info(line.strip())
+                proc.wait()
+            except Exception as e:  # the job downloads it itself then
+                logger.warning(f"prefetch failed for {source}: {e}")
+
     def _run_job(self, job_id: str, args: List[str]) -> None:
         self.waiting.append(job_id)
+        fetch = None
+        if self._gate.locked() or len(self.waiting) > 1:  # another job is ahead: get this one's audio now
+            fetch = threading.Thread(target=self._prefetch, args=(args,), daemon=True)
+            fetch.start()
         try:
             with self._gate:
+                if fetch:
+                    fetch.join()  # never two downloads of the same file
                 while self.external.check():
                     if self._cancelled(job_id):
                         return
@@ -871,7 +895,7 @@ class Handler(BaseHTTPRequestHandler):
                     str(data.get("url", ""))[:300], num,
                     str(data.get("watermark", "")).strip()[:60],
                     str(data.get("section", "")).strip()[:30],
-                    crop if crop in ("auto", "auto-full", "auto-clean", "face", "face-clean", "blur", "action") else "",
+                    crop if crop in ("auto", "auto-pro", "auto-full", "auto-clean", "face", "face-clean", "blur", "action") else "",
                     footage_choice(data.get("broll_on"), str(data.get("broll", ""))[:3000]),
                     str(data.get("model", "")).strip()[:100])
             except ValueError as e:
@@ -917,7 +941,7 @@ class Handler(BaseHTTPRequestHandler):
         crop = arg("crop")
         try:
             reply = self.app.make_from_file(
-                target, num, crop if crop in ("auto", "auto-full", "auto-clean", "face", "face-clean", "blur", "action") else "", arg("watermark")[:60],
+                target, num, crop if crop in ("auto", "auto-pro", "auto-full", "auto-clean", "face", "face-clean", "blur", "action") else "", arg("watermark")[:60],
                 footage_choice(arg("broll_on"), arg("broll")[:3000]), arg("model")[:100])
         except ValueError as e:
             return self._json({"error": str(e)}, 400)

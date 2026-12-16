@@ -423,7 +423,11 @@ def build_props(fps: int, duration: float, game: Tuple[int, int], caption_y: int
     theme = theme or pick_theme()
     cuts = [round(c, 3) for c in cuts]
     hits = [round(h, 3) for h in hits]
-    styled = style_items(theme, moments["keywords"], moments["emojis"], cuts, hits)
+    if theme == "classic":  # not Pro edit: the original look (no variant = the first, old style everywhere)
+        styled = {"keywords": moments["keywords"], "emojis": moments["emojis"], "cutVariants": [],
+                  "hitVariants": [], "endVariant": ""}
+    else:
+        styled = style_items(theme, moments["keywords"], moments["emojis"], cuts, hits)
     return {
         "fps": fps,
         "duration": round(duration, 3),

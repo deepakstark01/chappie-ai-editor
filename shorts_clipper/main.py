@@ -127,7 +127,7 @@ def main() -> int:
     parser.add_argument("--live-minutes", type=float, default=None, help="If the link is live right now, record this many minutes (default: LIVE_RECORD_MINUTES or 20)")
     parser.add_argument("--full-download", action="store_true", help="YouTube: download the whole video first (default: audio first, then only the chosen clips)")
     parser.add_argument("--no-edit", action="store_true", help="Plain cut + crop only (no captions, hook, zoom, music)")
-    parser.add_argument("--crop", choices=["auto", "auto-full", "auto-clean", "stack", "blur", "center", "face", "face-clean", "action"], default=None, help="Layout: action = gaming, Gemma watches the video and clips only fist fights, gunfights and cutscenes (facecam on top like auto, same look); auto (default) = facecam on top + gameplay below if a webcam overlay is found, else blur; gaming uses the fun look (captions, keyword pop-ups, emoji bursts, stickers, screen effects; no cards); auto-full = the same plus cards; auto-clean = captions + effects only (no keyword pop-ups, emoji, stickers or cards); blur = full frame on blurred background; center; face = follow speaker; face-clean = follow speaker, only captions, hook, zoom, sound and face effects (no keyword pop-ups, emoji, stickers or cards)")
+    parser.add_argument("--crop", choices=["auto", "auto-pro", "auto-full", "auto-clean", "stack", "blur", "center", "face", "face-clean", "action"], default=None, help="Layout: action = gaming, Gemma watches the video and clips only fist fights, gunfights and cutscenes (facecam on top like auto, same look); auto (default) = facecam on top + gameplay below if a webcam overlay is found, else blur; gaming uses the fun look (captions, keyword pop-ups, emoji bursts, stickers, screen effects; no cards); auto-full = the same plus cards; auto-clean = captions + effects only (no keyword pop-ups, emoji, stickers or cards); blur = full frame on blurred background; center; face = follow speaker; face-clean = follow speaker, only captions, hook, zoom, sound and face effects (no keyword pop-ups, emoji, stickers or cards)")
     parser.add_argument("--watch", default=None, metavar="FOLDER", help="Watch a folder (OBS replay buffer / recordings) and make shorts from every new video")
     parser.add_argument("--watch-interval", type=float, default=3.0, help="Seconds between folder checks in --watch mode")
     parser.add_argument("--style", choices=["auto", "hype", "meme", "clean"], default=None, help="Editing style tadka: clean (default) | auto (Gemma picks per short) | hype | meme")
@@ -143,11 +143,17 @@ def main() -> int:
     gaming = args.crop in ("auto", "action") or (args.crop is None and os.getenv("CROP_MODE", "auto").strip().lower() == "auto")
     if gaming and not os.getenv("EDIT_LOOK"):
         os.environ["EDIT_LOOK"] = "fun"
-    # Retention edits for gaming / action shorts (COLD_OPEN=off / LOOP_END=off in the environment wins):
-    # the biggest moment first with a rewind back to the start, and an ending that flows into the first frame.
-    if gaming or args.crop in ("auto-full", "auto-clean"):
-        os.environ.setdefault("COLD_OPEN", "on")
-        os.environ.setdefault("LOOP_END", "on")
+    # "auto-pro" = Pro edit v1: the fun look plus cold open + rewind, loop ending, per-emotion SFX pack, meme
+    # cutaways, caption emphasis, per-creator colour grade and varied motion-graphics themes. The other looks
+    # keep the earlier edit (a setting in the environment still wins).
+    if args.crop == "auto-pro":
+        args.crop = "auto"
+        os.environ["EDIT_LOOK"] = "fun"
+        os.environ["PRO_EDIT"] = "on"
+        for flag in ("COLD_OPEN", "LOOP_END", "SFX_PACK", "MEME_CUTAWAYS", "CAPTION_EMPHASIS", "COLOR_GRADE"):
+            os.environ.setdefault(flag, "on")
+    else:
+        os.environ.setdefault("PRO_EDIT", "off")
     if args.crop in ("auto-full", "auto-clean"):
         os.environ["EDIT_LOOK"] = "full" if args.crop == "auto-full" else "clean"
         args.crop = "auto"

@@ -1332,7 +1332,8 @@ def write_captions(words: List[Dict], path: str, y: int, preset_name: str,
     show = (lambda s: s.upper()) if upper else (lambda s: s)
 
     emph: Dict[int, str] = {}
-    if (os.getenv("CAPTION_EMPHASIS") or CAPTION_EMPHASIS).strip().lower() not in ("off", "false", "0", "no"):
+    pro = os.getenv("PRO_EDIT", "off").strip().lower() == "on"
+    if pro and (os.getenv("CAPTION_EMPHASIS") or CAPTION_EMPHASIS).strip().lower() not in ("off", "false", "0", "no"):
         emph = pick_emphasis(words, keywords)
     emph_ids = {id(words[i]): st for i, st in emph.items()}
     big = 1.42  # an emphasised word at its largest
@@ -1344,7 +1345,7 @@ def write_captions(words: List[Dict], path: str, y: int, preset_name: str,
     def fits(ws):
         return len(ws) < 2 or width(ws) * 1.1 <= budget
 
-    blocks = _blocks(words, p["max_chars"], 1.6, fits, max(1, CAPTION_MAX_WORDS))
+    blocks = _blocks(words, p["max_chars"], 1.6, fits, max(1, CAPTION_MAX_WORDS) if pro else 99)
     hi = _inline_color(p["active"])
     accent = _inline_color(EMPHASIS_ACCENTS.get(theme or "", "#FF3B3B"))
     if emph:
@@ -1663,7 +1664,8 @@ def render_short(
         from .grade import FACECAM_STRENGTH, grade_filter, pick_look
 
         mark_text = watermark_text()
-        grade_look = None if vertical else pick_look(mark_text)  # not `look`: that is the edit look below
+        pro = os.getenv("PRO_EDIT", "off").strip().lower() == "on"  # Pro edit v1 (crop auto-pro) only
+        grade_look = None if vertical or not pro else pick_look(mark_text)  # not `look`: that is the edit look below
         grade = grade_filter(grade_look)
         if grade_look:
             applied["grade"] = grade_look
@@ -1754,7 +1756,7 @@ def render_short(
 
             if mg.available():
                 hook_end = min(HOOK_SECONDS, duration) + 0.3 if hook else 0.5
-                theme = mg.pick_theme()  # style theme of this short's graphics (not one of the last few shorts')
+                theme = mg.pick_theme() if pro else "classic"  # style theme of this short's graphics (not one of the last few shorts')
                 moments = mg.pick_motion_moments(words, duration, not_before=hook_end, meme_sfx=memes)
                 if has_caps and moments["keywords"]:  # Gemma's keywords are the words to punch in the captions too
                     cap_args["keywords"] = [k["text"] for k in moments["keywords"]]
@@ -1798,11 +1800,12 @@ def render_short(
                     props.update(endCardAt=round(duration - 0.8 - 1.8, 3), endCardLen=1.8)
                 motion_segs = mg.render_overlay(props, os.path.join(work, "motion"))
                 if motion_segs:
-                    mg.remember_theme(theme)
+                    if theme != "classic":
+                        mg.remember_theme(theme)
                     applied["motion"] = (f"theme {theme}: {len(moments['keywords'])} keywords "
-                                         f"{[(k['text'], k['variant']) for k in props['keywords']]}, "
+                                         f"{[(k['text'], k.get('variant')) for k in props['keywords']]}, "
                                          f"{len(moments['emojis'])} emojis "
-                                         f"{[(e['emoji'], e['variant']) for e in props['emojis']]}, "
+                                         f"{[(e['emoji'], e.get('variant')) for e in props['emojis']]}, "
                                          f"cuts {props['cutVariants']}, hit {props['hitVariants']}, "
                                          f"end {props['endVariant']}, "
                                          f"{len(moments['marks'])} marks {[m['mark'] for m in moments['marks']]}, "
@@ -1813,7 +1816,7 @@ def render_short(
         # 4c. meme cutaways (gaming, fun / full look): a 2 s reaction meme over the gameplay where the words call
         # for it, on a free spot (not over captions, keyword pop-ups, emoji bursts, marks, stickers, face effects)
         meme_items: List[Dict] = []
-        if (os.getenv("MEME_CUTAWAYS") or MEME_CUTAWAYS) == "on" and look in ("fun", "full") and not vertical and words:
+        if pro and (os.getenv("MEME_CUTAWAYS") or MEME_CUTAWAYS) == "on" and look in ("fun", "full") and not vertical and words:
             from . import fun_pass, meme_pass
 
             lay = props or {"width": OUT_W, "height": OUT_H, "gameTop": pos["game"][0],
@@ -1843,7 +1846,7 @@ def render_short(
                     whooshes.append(t)
             whooshes.sort()
             meme_times = {round(t, 2) for t in memes["funny"] + memes["wait"]}  # these already have their sound
-            pack = sound.SfxPack() if SFX_PACK else None
+            pack = sound.SfxPack() if SFX_PACK and pro else None
             events = None
             if pack:
                 events = sound.plan_events(moments, fun["stickers"], bool(hook), skip_times=sorted(meme_times))
