@@ -1,5 +1,14 @@
-export type Keyword = { t: number; text: string; color?: string };
-export type EmojiBurst = { t: number; emoji: string };
+/** Style names (shared with the Pillow engine via styles.json). Missing = the original look. */
+export type KeywordVariant = "spring" | "slam" | "type" | "glitch" | "flip" | "stamp" | "slide";
+export type EmojiVariant = "fountain" | "orbit" | "rain" | "slap" | "punch";
+export type CutVariant = "sweep" | "flash" | "whip" | "rgb" | "zoom";
+export type ShockVariant = "rings" | "burst" | "ripple";
+export type EndVariant = "pill" | "tag" | "neon";
+export type PaletteName = "yellow" | "white" | "cyan" | "pink" | "orange" | "lime" | "violet";
+
+/** color (danger red / win green) overrides the palette's fill; the palette still gives stroke + accent. */
+export type Keyword = { t: number; text: string; color?: string; variant?: KeywordVariant; palette?: PaletteName };
+export type EmojiBurst = { t: number; emoji: string; variant?: EmojiVariant };
 export type Mark = { t: number; mark: string };
 /** Venom-style UI cards. d = seconds on screen. */
 export type Card = {
@@ -40,8 +49,16 @@ export type OverlayProps = {
   emojis: EmojiBurst[];
   /** Jump-cut times: a light streak hides the cut. */
   cuts: number[];
+  /** Style per cut (same order as cuts; missing = "sweep"). */
+  cutVariants?: CutVariant[];
   /** The single biggest moment: shockwave ring. */
   hits: number[];
+  /** Style per hit (same order as hits; missing = "rings"). */
+  hitVariants?: ShockVariant[];
+  /** End card style (missing = "pill"). */
+  endVariant?: EndVariant;
+  /** Overall style theme of this short (informational). */
+  theme?: string;
   /** Follow card over the last seconds ("" = none). */
   endCard: string;
   /** ? / ! bursts beside the action. */

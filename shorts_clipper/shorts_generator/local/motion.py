@@ -7,6 +7,7 @@ Needs Node.js and `npm install` in shorts_clipper/motion; without them the short
 """
 import json
 import os
+import random
 import re
 import subprocess
 from typing import Dict, List, Optional, Tuple
@@ -243,6 +244,148 @@ def pick_motion_moments(words: List[Dict], duration: float, not_before: float = 
     return {"keywords": keywords, "emojis": emojis, "marks": marks}
 
 
+# --------------------------------------------------------------------------- style variety
+# Every effect has several styles (motion/src/styles.json, drawn by both engines). Each short gets a theme
+# (different from the last few shorts) that prefers some styles and palettes; within the short, items follow
+# their meaning (glitch for confusion, slam for shock, ...) and no two in a row of the same kind look alike.
+with open(os.path.join(MOTION_DIR, "src", "styles.json"), encoding="utf-8") as _f:
+    STYLES = json.load(_f)
+THEME_HISTORY = os.path.join(LOCAL_OUTPUT_DIR, "motion_themes.json")
+THEME_MEMORY = 3  # a theme comes back only after this many other shorts
+THEMES: Dict[str, Dict[str, List[str]]] = {
+    "street": {"keyword": ["slam", "stamp", "slide", "spring"], "palette": ["yellow", "white", "orange"],
+               "emoji": ["slap", "punch", "fountain"], "cut": ["whip", "flash", "sweep"],
+               "shock": ["burst", "rings"], "end": ["tag"]},
+    "neon": {"keyword": ["glitch", "slide", "flip", "type"], "palette": ["cyan", "pink", "violet"],
+             "emoji": ["orbit", "punch", "rain"], "cut": ["rgb", "zoom", "flash"],
+             "shock": ["ripple", "burst"], "end": ["neon"]},
+    "comic": {"keyword": ["stamp", "spring", "flip", "slam"], "palette": ["yellow", "pink", "lime"],
+              "emoji": ["fountain", "punch", "slap"], "cut": ["zoom", "sweep", "flash"],
+              "shock": ["burst", "rings"], "end": ["pill"]},
+    "arcade": {"keyword": ["type", "glitch", "slam", "slide"], "palette": ["lime", "cyan", "yellow"],
+               "emoji": ["rain", "orbit", "fountain"], "cut": ["rgb", "whip", "sweep"],
+               "shock": ["ripple", "rings"], "end": ["neon"]},
+    "hype": {"keyword": ["slam", "flip", "slide", "spring", "stamp"], "palette": ["orange", "white", "yellow"],
+             "emoji": ["punch", "fountain", "slap", "rain"], "cut": ["flash", "zoom", "whip"],
+             "shock": ["rings", "burst"], "end": ["pill"]},
+    "clean": {"keyword": ["type", "slide", "flip", "spring"], "palette": ["white", "violet", "cyan"],
+              "emoji": ["orbit", "rain", "fountain"], "cut": ["sweep", "flash", "zoom"],
+              "shock": ["ripple", "rings"], "end": ["tag"]},
+}
+# keyword meaning -> styles that fit it (first fitting one that isn't the previous item's style wins)
+_KW_CONFUSED = re.compile(r"\?|\b(KYA|KAISE|KAHAN|KIDHAR|KYU|KYON|KAUN|HUH|WHAT|SAMAJH|PATA NAHI)\b")
+_KW_SHOCK = re.compile(r"\b(BHAAG\w*|MAR\w*|KILL\w*|DEAD|GAYA|GAYE|GAYI|KHATAM|BOOM|HEADSHOT|OMG|BAAP|DAR+|BACHAO|"
+                       r"NAHI+|NOO+|RUKO|RUK|BHAI|ABE|OYE|PAGAL|KHATARNAK|SHOCK\w*)\b")
+_KW_WIN = re.compile(r"\b(JEET\w*|WIN\w*|GG|CLUTCH|OP|BADHIYA|MAST|LEGEND|PRO|EZ|EASY|BOSS|KING|NICE|SHANDAAR|"
+                     r"ZABARDAST|BEST|DONE|HO GAYA)\b")
+_EMOJI_STYLE = {
+    **{e: ["fountain", "rain", "orbit"] for e in "😂🤣"},
+    **{e: ["rain", "fountain", "slap"] for e in "💀😭🥶"},
+    **{e: ["punch", "slap", "orbit"] for e in "😱🤯😳"},
+    **{e: ["slap", "punch", "rain"] for e in "😡😤🤦🙄🤡"},
+    **{e: ["orbit", "punch", "fountain"] for e in "🔥💯😎👍😏"},
+    **{e: ["orbit", "rain", "fountain"] for e in "🤔👀⏳😅😍"},
+}
+
+
+def _hue(color: str) -> str:
+    """'red' / 'green' / '' for a keyword colour (Gemma's danger / win colours)."""
+    try:
+        r, g, b = (int(color[i:i + 2], 16) for i in (1, 3, 5))
+    except (TypeError, ValueError):
+        return ""
+    return "red" if r > 180 and g < 120 else "green" if g > 180 and r < 140 else ""
+
+
+def keyword_mood(k: Dict) -> List[str]:
+    """Styles that fit what the keyword says, best first ([] = no strong mood, theme decides)."""
+    text, hue = str(k.get("text", "")).upper(), _hue(str(k.get("color") or ""))
+    if _KW_CONFUSED.search(text):
+        return ["glitch", "flip", "type"]
+    if hue == "red" or _KW_SHOCK.search(text):
+        return ["slam", "stamp", "spring"]
+    if hue == "green" or _KW_WIN.search(text):
+        return ["stamp", "slide", "spring", "flip"]
+    if "!" not in text and len(text.split()) >= 3:  # a calm, longer line reads best typed out
+        return ["type", "slide", "flip"]
+    return []
+
+
+def pick_theme(rng: Optional[random.Random] = None) -> str:
+    """A theme the last few shorts didn't use."""
+    rng = rng or random.Random()
+    try:
+        with open(THEME_HISTORY, encoding="utf-8") as f:
+            recent = [t for t in json.load(f) if isinstance(t, str)][-THEME_MEMORY:]
+    except (OSError, ValueError, TypeError):
+        recent = []
+    fresh = [t for t in THEMES if t not in recent] or list(THEMES)
+    return rng.choice(fresh)
+
+
+def remember_theme(theme: str) -> None:
+    try:
+        with open(THEME_HISTORY, encoding="utf-8") as f:
+            old = [t for t in json.load(f) if isinstance(t, str)]
+    except (OSError, ValueError, TypeError):
+        old = []
+    try:
+        os.makedirs(os.path.dirname(THEME_HISTORY), exist_ok=True)
+        with open(THEME_HISTORY, "w", encoding="utf-8") as f:
+            json.dump((old + [theme])[-8:], f)
+    except OSError:
+        pass
+
+
+def _chooser(pool: List[str], rng: random.Random):
+    """Returns next(wanted) -> a style. `wanted` = the styles that fit the item's meaning, best first: often the
+    best one, otherwise one of them the theme likes (least used first). No fit: the least used style of the theme.
+    Never the same style twice in a row when there is a choice."""
+    used: Dict[str, int] = {}
+    last = [""]
+
+    def nxt(wanted: Optional[List[str]] = None) -> str:
+        fits = [w for w in (wanted or []) if w != last[0]]
+        pick = ""
+        if fits:
+            if rng.random() < 0.45:
+                pick = fits[0]
+            else:
+                liked = [w for w in fits if w in pool] or fits
+                low = min(used.get(w, 0) for w in liked)
+                pick = rng.choice([w for w in liked if used.get(w, 0) == low])
+        if not pick:
+            options = [p for p in pool if p != last[0]] or pool
+            low = min(used.get(p, 0) for p in options)
+            options = [p for p in options if used.get(p, 0) == low]
+            pick = options[0] if rng.random() < 0.6 else rng.choice(options)
+        used[pick] = used.get(pick, 0) + 1
+        last[0] = pick
+        return pick
+
+    return nxt
+
+
+def style_items(theme: str, keywords: List[Dict], emojis: List[Dict], cuts: List[float], hits: List[float]) -> Dict:
+    """Variant (and palette) for every item of one short. Same inputs -> same styles (build_props runs twice)."""
+    th = THEMES.get(theme) or THEMES["comic"]
+    seed = f"{theme}|" + "|".join(str(k.get("text")) for k in keywords)  # keywords first: same with or without emojis
+    rng = random.Random(seed)
+    kw_next = _chooser(th["keyword"], rng)
+    pal_next = _chooser(th["palette"], rng)
+    out_k = []
+    for k in keywords:
+        out_k.append(dict(k, variant=kw_next(keyword_mood(k)), palette=pal_next()))
+    em_next = _chooser(th["emoji"], rng)
+    out_e = []
+    for e in emojis:
+        out_e.append(dict(e, variant=em_next(_EMOJI_STYLE.get(e.get("emoji", "")))))
+    cut_next = _chooser(th["cut"], rng)
+    shock_next = _chooser(th["shock"], rng)
+    return {"keywords": out_k, "emojis": out_e, "cutVariants": [cut_next() for _ in cuts],
+            "hitVariants": [shock_next() for _ in hits], "endVariant": rng.choice(th["end"])}
+
+
 def available(engine: str = "") -> bool:
     if (engine or MOTION_ENGINE) == "remotion":
         return os.path.isdir(os.path.join(MOTION_DIR, "node_modules", "@remotion", "renderer"))
@@ -275,7 +418,12 @@ def render_overlay(props: Dict, out_prefix: str, engine: str = "") -> List[Dict]
 
 
 def build_props(fps: int, duration: float, game: Tuple[int, int], caption_y: int, moments: Dict[str, List[Dict]],
-                cuts: List[float], hits: List[float], size: Tuple[int, int]) -> Dict:
+                cuts: List[float], hits: List[float], size: Tuple[int, int], theme: str = "") -> Dict:
+    """Overlay props. `theme` (pick_theme) sets the style of every item; "" = a fresh theme (not remembered)."""
+    theme = theme or pick_theme()
+    cuts = [round(c, 3) for c in cuts]
+    hits = [round(h, 3) for h in hits]
+    styled = style_items(theme, moments["keywords"], moments["emojis"], cuts, hits)
     return {
         "fps": fps,
         "duration": round(duration, 3),
@@ -287,10 +435,14 @@ def build_props(fps: int, duration: float, game: Tuple[int, int], caption_y: int
         # Keywords sit high in the gameplay band; a full-frame layout (already vertical source,
         # facecam inside it) puts them mid-screen instead so they don't cover the face.
         "keywordY": int(game[0] + game[1] * 0.16) if game[1] < size[1] * 0.9 else int(size[1] * 0.40),
-        "keywords": moments["keywords"],
-        "emojis": moments["emojis"],
+        "keywords": styled["keywords"],
+        "emojis": styled["emojis"],
         "marks": moments.get("marks", []),
-        "cuts": [round(c, 3) for c in cuts],
-        "hits": [round(h, 3) for h in hits],
+        "cuts": cuts,
+        "hits": hits,
+        "cutVariants": styled["cutVariants"],
+        "hitVariants": styled["hitVariants"],
+        "endVariant": styled["endVariant"],
+        "theme": theme,
         "endCard": END_CARD_TEXT if duration >= 8 else "",
     }

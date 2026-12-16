@@ -1518,6 +1518,7 @@ def render_short(
 
             if mg.available():
                 hook_end = min(HOOK_SECONDS, duration) + 0.3 if hook else 0.5
+                theme = mg.pick_theme()  # style theme of this short's graphics (not one of the last few shorts')
                 moments = mg.pick_motion_moments(words, duration, not_before=hook_end, meme_sfx=memes)
                 if clean_look:
                     moments = {"keywords": [], "emojis": [], "marks": []}
@@ -1537,7 +1538,7 @@ def render_short(
                     # so only one of them at a time: the sticker gets a free place on screen (captions, keywords,
                     # marks, face effects) and the emoji burst that would overlap it is dropped.
                     lay = mg.build_props(fps, duration, pos["game"], pos["caption_y"], dict(moments, emojis=[]),
-                                         [], hits, (OUT_W, OUT_H))
+                                         [], hits, (OUT_W, OUT_H), theme=theme)
                     spans = [(p["start"], p["end"]) for p in fx_plan]
                     fun = fun_pass.plan(words, duration, not_before=hook_end, busy=[a + 0.5 for a, _ in spans],
                                         layout=lay, cards=[], spans=spans,
@@ -1552,12 +1553,16 @@ def render_short(
                 mg.remember([e["emoji"] for e in moments["emojis"]]
                             + [s["label"] for s in fun["stickers"] if s.get("kind") == "lottie"])
                 props = mg.build_props(fps, duration, pos["game"], pos["caption_y"], moments,
-                                       [a for a, _ in segments[1:]], hits, (OUT_W, OUT_H))
+                                       [a for a, _ in segments[1:]], hits, (OUT_W, OUT_H), theme=theme)
                 motion_segs = mg.render_overlay(props, os.path.join(work, "motion"))
                 if motion_segs:
-                    applied["motion"] = (f"{len(moments['keywords'])} keywords "
-                                         f"{[k['text'] for k in moments['keywords']]}, "
-                                         f"{len(moments['emojis'])} emojis {[e['emoji'] for e in moments['emojis']]}, "
+                    mg.remember_theme(theme)
+                    applied["motion"] = (f"theme {theme}: {len(moments['keywords'])} keywords "
+                                         f"{[(k['text'], k['variant']) for k in props['keywords']]}, "
+                                         f"{len(moments['emojis'])} emojis "
+                                         f"{[(e['emoji'], e['variant']) for e in props['emojis']]}, "
+                                         f"cuts {props['cutVariants']}, hit {props['hitVariants']}, "
+                                         f"end {props['endVariant']}, "
                                          f"{len(moments['marks'])} marks {[m['mark'] for m in moments['marks']]}, "
                                          f"{max(0, len(segments) - 1)} cut streaks, end card")
             else:

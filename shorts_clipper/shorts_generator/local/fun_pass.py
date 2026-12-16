@@ -187,8 +187,12 @@ def _occupied(layout: Dict, cards: List[Dict], spans: List[tuple]) -> List[tuple
     for k in layout.get("keywords", []):  # big word, centred, 1.1 s (font size as in Overlay.tsx KeywordPop)
         n = len(str(k.get("text", "")))
         size = min(160, int(W * 0.86 / max(4, n * 0.55)))
-        half = (n * 0.55 * size) / 2 + 40
-        occ.append((k["t"], k["t"] + 1.1, W / 2 - half, ky - 30, W / 2 + half, ky + size * 1.1 + 30, "keyword"))
+        v = k.get("variant") or "spring"
+        # slam dust / stamp ink / glitch split reach past the word; stamp ink also above and below it
+        side = 85 if v in ("slam", "stamp", "glitch") else 40
+        vert = 80 if v == "stamp" else 30
+        half = (n * 0.55 * size) / 2 + side
+        occ.append((k["t"], k["t"] + 1.1, W / 2 - half, ky - vert, W / 2 + half, ky + size * 1.1 + vert, "keyword"))
     full = gh > H * 0.9
     for i, e in enumerate(layout.get("emojis", [])):  # big emoji at the captions + small ones floating up, 1.4 s
         if full:

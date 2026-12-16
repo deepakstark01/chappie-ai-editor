@@ -1,0 +1,16 @@
+{
+  "keyword": ["spring", "slam", "type", "glitch", "flip", "stamp", "slide"],
+  "emoji": ["fountain", "orbit", "rain", "slap", "punch"],
+  "cut": ["sweep", "flash", "whip", "rgb", "zoom"],
+  "shock": ["rings", "burst", "ripple"],
+  "end": ["pill", "tag", "neon"],
+  "palettes": {
+    "yellow": { "fill": "#FFE500", "stroke": "#000000", "accent": "#FF3B3B" },
+    "white": { "fill": "#FFFFFF", "stroke": "#000000", "accent": "#FF2E63" },
+    "cyan": { "fill": "#3BE8FF", "stroke": "#001A33", "accent": "#FF3BD4" },
+    "pink": { "fill": "#FF5CDB", "stroke": "#1E0030", "accent": "#FFE500" },
+    "orange": { "fill": "#FF9F1C", "stroke": "#2A0A00", "accent": "#FFFFFF" },
+    "lime": { "fill": "#C8FF3D", "stroke": "#0A2200", "accent": "#7A2CFF" },
+    "violet": { "fill": "#FFFFFF", "stroke": "#5B1DD6", "accent": "#3BE8FF" }
+  }
+}
