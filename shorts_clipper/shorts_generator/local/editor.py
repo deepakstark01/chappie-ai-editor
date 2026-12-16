@@ -1658,7 +1658,9 @@ def render_short(
         # moves) and a loop ending (no outro sound, follow card leaves before the seam, no white flash in)
         loop_on = os.getenv("LOOP_END", "off").strip().lower() == "on"
         cold = None
-        if os.getenv("COLD_OPEN", "off").strip().lower() == "on":
+        # once per job (one main.py run): a rewind in every short reads as a gimmick (owner: Pro edit must
+        # never repeat a style). The shorts come best first, so the first strong moment gets it.
+        if os.getenv("COLD_OPEN", "off").strip().lower() == "on" and not _COLD_OPEN_USED:
             cold = pick_cold_open(clip_src, clip_start, duration, words, beats,
                                   not_before=(min(HOOK_SECONDS, duration) + 0.2) if title else 0.5)
 
@@ -2016,6 +2018,7 @@ def render_short(
             done = hook_loop_pass(os.path.abspath(out_path), work, fps, cold, loop_on)
             if done:
                 if cold:
+                    globals()["_COLD_OPEN_USED"] = True
                     applied["cold_open"] = (f"peak {cold['peak']:.1f}s ({cold['score']}x typical), "
                                             f"{cold['start']:.2f}-{cold['end']:.2f}s + rewind")
                 applied["timeline_shift"] = done["shift"]
@@ -2211,6 +2214,9 @@ def _frame_count(path: str, fps: int) -> int:
         return int(round(float(s["duration"]) * fps))
     except Exception:
         return 0
+
+
+_COLD_OPEN_USED = False  # set once a short of this run got the cold open + rewind
 
 
 def _file_fps(path: str) -> int:
