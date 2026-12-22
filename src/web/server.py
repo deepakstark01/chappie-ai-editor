@@ -6,6 +6,7 @@ One password (CHAPPIE_WEB_PASSWORD in .env, made on first start) protects everyt
 Only the standard library is used. Shorts jobs started here run one at a time and
 wait while another shorts run is busy on this PC (16 GB RAM).
 """
+import ctypes
 import hashlib
 import hmac
 import json
@@ -24,6 +25,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 from src.assistant.voice_assistant import Chappie
 from src.core.queue import JobStatus
 from src.skills.shorts_skill import ShortsSkill, find_youtube_url, has_travel_clips
+from src.utils import recycle
 from src.utils.config import PROJECT_ROOT, section
 from src.utils.logger import get_logger
 
@@ -45,6 +47,8 @@ UPLOAD_EXTS = (".mp4", ".mkv", ".mov", ".webm", ".m4v")
 MAX_UPLOAD = 12 * 1024 ** 3   # one uploaded video
 KEEP_FREE = 5 * 1024 ** 3     # disk space an upload must leave free
 UPLOAD_KEEP_DAYS = 7          # uploaded sources older than this are removed at start
+SECOND_SHORTS = "D:\\Shorts"  # the other place finished shorts can be saved (picked in the page)
+LOW_DISK = 0.15               # a disk with less than this share free is shown as almost full
 LOGIN_TRIES = 5          # wrong passwords allowed ...
 LOGIN_LOCK_SECONDS = 300  # ... before logins are refused for this long
 
@@ -198,6 +202,22 @@ def folder_size(folder: str):
             except OSError:
                 pass
     return count, size
+
+
+def fixed_disks() -> List[Dict[str, Any]]:
+    """Size and free space (GB) of every built-in disk of this PC."""
+    out = []
+    for letter in "ABCDEFGHIJKLMNOPQRSTUVWXYZ":
+        if ctypes.windll.kernel32.GetDriveTypeW(f"{letter}:\\") != 3:  # 3 = DRIVE_FIXED
+            continue
+        try:
+            u = shutil.disk_usage(f"{letter}:\\")
+        except OSError:
+            continue
+        out.append({"drive": letter, "total": round(u.total / 1024 ** 3, 1), "free": round(u.free / 1024 ** 3, 1),
+                    "percent": round(100 * (u.total - u.free) / u.total) if u.total else 0,
+                    "low": u.free < u.total * LOW_DISK})
+    return out
 
 
 def read_tail(path: str, size: int = 300_000) -> str:
@@ -441,6 +461,10 @@ class App:
         self.tracker = ProgressTracker()
         self._progress_lock = threading.Lock()
         self.settings = load_settings()
+        self._disks: List[Dict[str, Any]] = []
+        self._disks_at = 0.0
+        if self.settings.get("shorts_drive") == self._drive(SECOND_SHORTS) and self.second_root():
+            self.bot.shorts.shorts_folder = SECOND_SHORTS
         self.source_names = SourceNames()
         if self.settings.get("chat_model") not in (None, "", *ALLOWED_MODELS):
             self.settings["chat_model"] = ALLOWED_MODELS[0]
@@ -462,6 +486,44 @@ class App:
                 shorts.start_saved(dict(job.params), job_id=job.id)
                 logger.info(f"waiting job back in the queue: {job.id}")
         shorts._prune()
+
+    # ---- disks
+    @staticmethod
+    def _drive(path: str) -> str:
+        return os.path.splitdrive(path)[0][:1].upper()
+
+    def second_root(self) -> str:
+        """The shorts folder on the other disk, or "" when there is no such disk."""
+        drive = self._drive(SECOND_SHORTS)
+        return SECOND_SHORTS if drive != self._drive(self.shorts_root) and os.path.isdir(drive + ":\\") else ""
+
+    def storage(self) -> Dict[str, Any]:
+        if time.time() - self._disks_at > 20:  # the page asks every few seconds
+            self._disks, self._disks_at = fixed_disks(), time.time()
+        second = self.second_root()
+        return {"disks": self._disks, "save_to": self._drive(self.bot.shorts.shorts_folder),
+                "choices": [self._drive(self.shorts_root)] + ([self._drive(second)] if second else [])}
+
+    def set_shorts_drive(self, drive: str) -> str:
+        """Where the shorts of new jobs are saved. Finished shorts stay where they are."""
+        if drive not in self.storage()["choices"]:
+            raise ValueError("Shorts cannot be saved on that disk.")
+        folder = self.shorts_root if drive == self._drive(self.shorts_root) else self.second_root()
+        try:
+            os.makedirs(folder, exist_ok=True)
+        except OSError:
+            raise ValueError(f"{folder} could not be made.")
+        self.bot.shorts.shorts_folder = folder
+        self.settings["shorts_drive"] = drive
+        save_settings(self.settings)
+        return f"New shorts are saved in {folder}"
+
+    def _place(self, rel: str):
+        """(shorts folder, path parts) of a page path; "@2/..." is the folder on the second disk."""
+        parts = rel.split("/")
+        if parts[0] == "@2":
+            return self.second_root(), parts[1:]
+        return self.shorts_root, parts
 
     def retry_job(self, job_id: str = "", fresh: bool = False) -> str:
         shorts = self.bot.shorts
@@ -726,6 +788,7 @@ class App:
             "jobs": jobs,
             "history": history,
             "watching": shorts.watching,
+            "storage": self.storage(),
             "chat_model": self.bot.ollama.model_name,
             "edit_model": self.settings.get("edit_model", ""),
             "external": {"busy": self.external.busy, "line": self.external.line, "log": self.external.log,
@@ -733,7 +796,12 @@ class App:
         }
 
     def shorts_list(self) -> List[Dict[str, Any]]:
-        root = self.shorts_root
+        folders = self._list_root(self.shorts_root, [])
+        if self.second_root():
+            folders += self._list_root(self.second_root(), ["@2"])
+        return sorted(folders, key=lambda f: -f["run_mtime"])
+
+    def _list_root(self, root: str, mark: List[str]) -> List[Dict[str, Any]]:
         folders = []
         try:
             names = [n for n in os.listdir(root) if os.path.isdir(os.path.join(root, n))]
@@ -755,20 +823,21 @@ class App:
                         files.append({
                             "name": f,
                             "mb": round(os.path.getsize(os.path.join(folder, f)) / 1048576, 1),
-                            "url": "/video/" + "/".join(quote(p, safe="") for p in parts + [f]),
+                            "url": "/video/" + "/".join(quote(p, safe="") for p in mark + parts + [f]),
                         })
                 if files:
                     count, size = folder_size(folder)
-                    folders.append({"name": " / ".join(parts), "path": "/".join(parts), "count": count,
+                    folders.append({"name": " / ".join(parts), "path": "/".join(mark + parts), "drive": self._drive(root),
+                                    "run_mtime": os.path.getmtime(os.path.join(root, name)), "count": count,
                                     "mb": round(size / 1048576), "mtime": os.path.getmtime(folder), "files": files})
         return folders
 
     def delete_folder(self, rel: str) -> str:
-        """Delete one folder of the Shorts tab with everything in it. Raises ValueError for the user."""
-        parts = rel.split("/")
-        if not 1 <= len(parts) <= 2 or any(p.strip(" .") == "" or re.search(r'[\\:*?"<>|]', p) for p in parts):
+        """Move one folder of the Shorts tab to the Recycle Bin. Raises ValueError for the user."""
+        root, parts = self._place(rel)
+        if not root or not 1 <= len(parts) <= 2 or any(p.strip(" .") == "" or re.search(r'[\\:*?"<>|]', p) for p in parts):
             raise ValueError("Bad folder name.")
-        full = os.path.join(self.shorts_root, *parts)
+        full = os.path.join(root, *parts)
         # a link inside the shorts folder must not lead the delete somewhere else
         if not os.path.isdir(full) or os.path.normcase(os.path.realpath(full)) != os.path.normcase(full):
             raise ValueError("Folder not found.")
@@ -780,18 +849,40 @@ class App:
                 raise ValueError("A job is making shorts in this folder. Stop it first.")
         size = folder_size(full)[1]
         try:
-            shutil.rmtree(full)
+            recycle.send(full, size)
         except OSError as e:
             logger.error(f"folder delete failed: {full}: {e}")
             raise ValueError("Some files could not be deleted. Close any video that is playing and try again.")
-        logger.info(f"shorts folder deleted: {full}")
-        return f"Folder deleted, {size / 1024 ** 3:.2f} GB freed."
+        logger.info(f"shorts folder moved to the Recycle Bin: {full}")
+        return "Moved to the Recycle Bin. You can recover it below, under Recently deleted."
+
+    def deleted_list(self) -> List[Dict[str, Any]]:
+        """Shorts folders that are in the Recycle Bin."""
+        out = [{"id": i["id"], "name": os.path.relpath(i["original"], root).replace("\\", " / "),
+                "mb": round(i["size"] / 1048576), "deleted": i["deleted"], "drive": self._drive(root)}
+               for root in (self.shorts_root, self.second_root()) if root for i in recycle.items(root)]
+        return sorted(out, key=lambda i: -i["deleted"])[:40]
+
+    def recover_folder(self, item_id: str, drive: str = "") -> str:
+        second = self.second_root()
+        root = second if second and drive == self._drive(second) else self.shorts_root
+        try:
+            path = recycle.restore(item_id, root)
+        except OSError as e:
+            logger.error(f"folder recover failed: {item_id}: {e}")
+            raise ValueError("The folder could not be recovered. Try Restore in the Windows Recycle Bin.")
+        logger.info(f"shorts folder recovered: {path}")
+        return f"Recovered: {os.path.basename(path)}"
 
     def video_path(self, rel: str) -> Optional[str]:
         """A finished short inside the shorts folder, or None."""
-        full = os.path.realpath(os.path.join(self.shorts_root, *rel.split("/")))
+        root, parts = self._place(rel)
+        if not root:
+            return None
+        root = os.path.realpath(root)
+        full = os.path.realpath(os.path.join(root, *parts))
         try:
-            inside = os.path.commonpath([full, self.shorts_root]) == self.shorts_root
+            inside = os.path.commonpath([full, root]) == root
         except ValueError:
             inside = False
         if inside and full.lower().endswith(".mp4") and os.path.isfile(full):
@@ -905,7 +996,7 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/travel-folders":
             return self._json({"folders": self.app.travel_folders()})
         if url.path == "/api/shorts":
-            return self._json({"folders": self.app.shorts_list()})
+            return self._json({"folders": self.app.shorts_list(), "deleted": self.app.deleted_list()})
         if url.path.startswith("/video/"):
             path = self.app.video_path(unquote(url.path[len("/video/"):]))
             if not path:
@@ -948,6 +1039,17 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/delete-folder":
             try:
                 return self._json({"ok": True, "reply": self.app.delete_folder(str(data.get("path") or ""))})
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
+        if url.path == "/api/recover-folder":
+            try:
+                return self._json({"ok": True, "reply": self.app.recover_folder(
+                    str(data.get("id") or "")[:60], str(data.get("drive") or "")[:1])})
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
+        if url.path == "/api/shorts-drive":
+            try:
+                return self._json({"ok": True, "reply": self.app.set_shorts_drive(str(data.get("drive") or "")[:1])})
             except ValueError as e:
                 return self._json({"error": str(e)}, 400)
         if url.path == "/api/clear-history":
