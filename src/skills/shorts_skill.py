@@ -69,6 +69,14 @@ def broll_sources(broll, user_text: str, video: str) -> Optional[List[str]]:
     return out[:8]
 
 
+def has_travel_clips(folder: str) -> bool:
+    try:
+        with os.scandir(folder) as it:
+            return any(e.name.lower().endswith((".mp4", ".mov")) for e in it)
+    except OSError:
+        return False
+
+
 def read_clipboard() -> str:
     try:
         out = subprocess.run(
@@ -215,7 +223,24 @@ class ShortsSkill:
         }
         return self.start_saved(params, wait=wait)
 
+    def make_travel(self, folder: str, num_clips: int = 5, title: str = "", sub: str = "") -> str:
+        """Cinematic travel shorts from a folder of camera clips on this PC (tools/travel_cinematic.py)."""
+        folder = (folder or "").strip().strip('"')
+        # a drive path only: no network share, nothing that reads as a flag
+        if not re.match(r"^[A-Za-z]:[\\/]", folder) or not os.path.isdir(folder):
+            raise ValueError("Folder not found on the PC. Example: E:\\landsdowne")
+        folder = os.path.abspath(folder)
+        if not has_travel_clips(folder):
+            raise ValueError("No .mp4 / .mov clips directly in that folder.")
+        return self.start_saved({"source": folder, "num_clips": max(1, min(20, int(num_clips))), "crop": "travel",
+                                 "title": " ".join(title.split())[:40], "sub": " ".join(sub.split())[:40]})
+
     def _args_for(self, p: Dict) -> List[str]:
+        if p.get("crop") == "travel":
+            # "--title=..." so a title that starts with "-" is not read as a flag
+            return [self.python, os.path.join("tools", "travel_cinematic.py"), p["source"],
+                    "--shorts", str(p.get("num_clips") or 5), "--out", self.shorts_folder,
+                    "--title=" + (p.get("title") or os.path.basename(p["source"])), "--sub=" + (p.get("sub") or "")]
         args = [
             self.python, "main.py", p["source"],
             "--num-clips", str(p.get("num_clips") or self.defaults["num_clips"]),

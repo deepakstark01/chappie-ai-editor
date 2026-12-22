@@ -23,7 +23,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from src.assistant.voice_assistant import Chappie
 from src.core.queue import JobStatus
-from src.skills.shorts_skill import ShortsSkill, find_youtube_url
+from src.skills.shorts_skill import ShortsSkill, find_youtube_url, has_travel_clips
 from src.utils.config import PROJECT_ROOT, section
 from src.utils.logger import get_logger
 
@@ -183,6 +183,7 @@ def footage_note(footage) -> str:
 # --------------------------------------------------------------------------- progress
 CLIP_RE = re.compile(r"\[clip/local\] (\d+)/(\d+)")
 ACTION_RE = re.compile(r"\[action\] Gemma is watching part (\d+)/(\d+)")
+SCAN_RE = re.compile(r"\[scan (\d+)/(\d+)\]")
 CHUNK_RE = re.compile(r"\[highlights\] chunk (\d+)/(\d+)")
 
 
@@ -216,6 +217,10 @@ def parse_progress(text: str) -> Dict[str, Any]:
         return {"stage": "clip", "clip": i, "total": n, "percent": min(99, int(42 + 58 * (i - 1) / n))}
     if "[download/clips]" in text or "[pipeline/local]" in text:
         return {"stage": "cut", "percent": 40}
+    scans = SCAN_RE.findall(text)
+    if scans:  # travel: Gemma labels every clip of the folder
+        a, b = int(scans[-1][0]), max(1, int(scans[-1][1]))
+        return {"stage": "travel", "percent": 2 + int(38 * a / b)}
     parts = ACTION_RE.findall(text)
     if parts:
         a, b = int(parts[-1][0]), max(1, int(parts[-1][1]))
@@ -291,7 +296,7 @@ class ExternalRuns:
 
     def check(self) -> bool:
         cmd = ("Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | "
-               "Where-Object { $_.CommandLine -match 'main\\.py' } | "
+               "Where-Object { $_.CommandLine -match 'main\\.py|travel_cinematic\\.py' } | "
                "ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId)\" }")
         try:
             out = subprocess.run(
@@ -554,6 +559,36 @@ class App:
         reply = self._queued_reply("Shorts job added.")
         self.add_message("chappie", reply)
         return reply
+
+    def make_travel(self, folder: str, num_clips: int, title: str, sub: str) -> str:
+        self.bot.shorts.make_travel(folder, num_clips, title, sub)
+        self.add_message("user", f"{num_clips} travel shorts: {folder}")
+        reply = self._queued_reply("Travel job added.")
+        self.add_message("chappie", reply)
+        return reply
+
+    @staticmethod
+    def travel_folders() -> List[str]:
+        """Folders with camera clips, one or two levels below the drives other than C: (to pick from the phone)."""
+        found: List[str] = []
+
+        def look(path: str, depth: int) -> None:
+            try:
+                with os.scandir(path) as it:
+                    dirs = sorted(e.path for e in it if e.is_dir(follow_symlinks=False)
+                                  and not e.name.startswith((".", "$")) and e.name != "node_modules")
+            except OSError:
+                return
+            for d in dirs:
+                if has_travel_clips(d):
+                    found.append(d)
+                if depth > 1:
+                    look(d, depth - 1)
+
+        for letter in "DEFGHIJ":
+            if os.path.isdir(f"{letter}:\\"):
+                look(f"{letter}:\\", 2)
+        return found[:60]
 
     # ---- uploads
     def _clean_uploads(self) -> None:
@@ -867,6 +902,8 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 after = 0
             return self._json(self.app.state(after))
+        if url.path == "/api/travel-folders":
+            return self._json({"folders": self.app.travel_folders()})
         if url.path == "/api/shorts":
             return self._json({"folders": self.app.shorts_list()})
         if url.path.startswith("/video/"):
@@ -936,6 +973,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": "empty"}, 400)
             self.app.chat(text)
             return self._json({"ok": True})
+        if url.path == "/api/make-travel":
+            try:
+                reply = self.app.make_travel(str(data.get("folder", "")).strip()[:300], int(data.get("num_clips") or 5),
+                                             str(data.get("title", ""))[:60], str(data.get("sub", ""))[:60])
+            except ValueError as e:
+                return self._json({"error": str(e) if "invalid literal" not in str(e) else "bad number"}, 400)
+            return self._json({"ok": True, "reply": reply})
         if url.path == "/api/make":
             try:
                 num = int(data.get("num_clips") or 3)

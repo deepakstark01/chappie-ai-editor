@@ -122,6 +122,7 @@
           <div class="mb-4 flex gap-1 rounded-xl bg-panel2 p-1 text-sm">
             <button type="button" class="src-tab flex-1 cursor-pointer rounded-lg py-2 font-semibold bg-panel text-accent" data-src="link">🔗 YouTube link</button>
             <button type="button" class="src-tab flex-1 cursor-pointer rounded-lg py-2 text-dim" data-src="file">📁 Upload video</button>
+            <button type="button" class="src-tab flex-1 cursor-pointer rounded-lg py-2 text-dim" data-src="travel">🏔️ Travel vlog</button>
           </div>
           <form id="jobform" class="grid grid-cols-[minmax(0,1fr)] gap-3.5">
             <div id="f-linkbox">
@@ -133,12 +134,24 @@
               <input id="f-file" type="file" accept="video/*,.mkv" class="field !py-2 file:mr-3 file:rounded-lg file:border-0 file:bg-accent file:px-3 file:py-1.5 file:font-semibold file:text-accent-ink">
               <p class="hint">The video goes to the PC and is edited there. Keep this page open while it uploads.</p>
             </div>
+            <div id="f-travelbox" class="hidden grid gap-3">
+              <div>
+                <label class="label" for="f-folder">Folder of clips on the PC</label>
+                <input id="f-folder" class="field" list="f-folders" placeholder="E:\landsdowne" autocomplete="off">
+                <datalist id="f-folders"></datalist>
+                <p class="hint">Cinematic 9:16 shorts: the AI picks the best mountain, ride, road and sunset shots, cut on the music, with slow motion and colour grade. The first scan of a big folder can take an hour or more.</p>
+              </div>
+              <div class="grid grid-cols-2 gap-3">
+                <div><label class="label" for="f-title">Title</label><input id="f-title" class="field" maxlength="40" placeholder="LANSDOWNE" autocomplete="off"></div>
+                <div><label class="label" for="f-sub">Small line</label><input id="f-sub" class="field" maxlength="40" placeholder="Uttarakhand" autocomplete="off"></div>
+              </div>
+            </div>
             <div class="grid grid-cols-[88px_minmax(0,1fr)] gap-3">
               <div>
                 <label class="label" for="f-num">Shorts</label>
                 <input id="f-num" class="field text-center" type="number" min="1" max="60" value="3" inputmode="numeric">
               </div>
-              <div>
+              <div id="f-cropbox">
                 <label class="label" for="f-crop">Video type</label>
                 <select id="f-crop" class="field">
                   <option value="auto-pro">🚀 Gaming (facecam) – Pro edit v1</option>
@@ -152,7 +165,7 @@
                 </select>
               </div>
             </div>
-            <div>
+            <div id="f-modelbox">
               <span class="label">Edit model <span class="normal-case tracking-normal">(picks effects, stickers, cards)</span></span>
               <button id="f-model-btn" type="button" class="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-line bg-panel2 px-3.5 py-3 text-left active:scale-[.99]">
                 <span class="text-xl">🎬</span>
@@ -163,7 +176,7 @@
                 <span class="text-sm text-accent" id="f-model-stars"></span><span class="text-dim">▾</span>
               </button>
             </div>
-            <details class="rounded-xl border border-line">
+            <details id="f-more" class="rounded-xl border border-line">
               <summary class="flex cursor-pointer items-center gap-2 px-3.5 py-3 text-sm"><span class="chev text-dim transition">›</span> More options <span class="text-xs text-dim">channel name, part of the video</span></summary>
               <div class="grid gap-3 border-t border-line p-3.5 md:grid-cols-2">
                 <div>
@@ -425,7 +438,7 @@ $("#say").onsubmit = (e) => { e.preventDefault(); const t = $("#text"); say(t.va
 document.querySelectorAll("[data-say]").forEach((b) => b.onclick = () => say(b.dataset.say));
 
 // ---------------------------------------------------------------- jobs
-const STAGES = { download: "Downloading the video", action: "Gemma is watching for action scenes", transcribe: "Turning speech into text",
+const STAGES = { download: "Downloading the video", action: "Gemma is watching for action scenes", travel: "Gemma is looking at your travel clips", transcribe: "Turning speech into text",
                  highlights: "AI is picking the best moments", cut: "Preparing the chosen clips" };
 function mins(sec) { const m = Math.round(sec / 60); return m < 1 ? "under 1 min" : m < 60 ? m + " min" : Math.floor(m / 60) + " h " + (m % 60) + " min"; }
 function stageText(p) { return !p ? "Starting…" : p.stage === "clip" ? `Short ${p.clip} of ${p.total}` : STAGES[p.stage] || "Working"; }
@@ -435,7 +448,7 @@ function bar(percent) {
 }
 function sourceName(s) { return (s || "").split(/[\\/]/).pop() || s; }
 function ago(ts) { const s = Date.now() / 1000 - ts; return s < 90 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 86400 ? Math.round(s / 3600) + " h ago" : new Date(ts * 1000).toLocaleDateString(); }
-const KIND = { face: "Talking head", "face-clean": "Talking head (clean)", blur: "Full frame", auto: "Gaming", "auto-pro": "Gaming (Pro edit v1)", "auto-full": "Gaming (+ cards)", "auto-clean": "Gaming (clean)", action: "Gaming (action scenes)" };
+const KIND = { face: "Talking head", "face-clean": "Talking head (clean)", blur: "Full frame", auto: "Gaming", "auto-pro": "Gaming (Pro edit v1)", "auto-full": "Gaming (+ cards)", "auto-clean": "Gaming (clean)", action: "Gaming (action scenes)", travel: "Travel vlog (cinematic)" };
 
 async function stopJob(job) {
   const running = job && job.state === "running";
@@ -598,9 +611,19 @@ document.querySelectorAll(".src-tab").forEach((b) => b.onclick = () => {
   src = b.dataset.src;
   document.querySelectorAll(".src-tab").forEach((x) => x.className = "src-tab flex-1 cursor-pointer rounded-lg py-2 " + (x === b ? "font-semibold bg-panel text-accent" : "text-dim"));
   show($("#f-linkbox"), src === "link"); show($("#f-secbox"), src === "link"); show($("#f-filebox"), src === "file");
-  $("#f-go").textContent = src === "link" ? "Make shorts" : "Upload and make shorts";
+  $("#f-go").textContent = src === "file" ? "Upload and make shorts" : "Make shorts";
+  const travel = src === "travel";
+  show($("#f-travelbox"), travel);
+  for (const id of ["#f-cropbox", "#f-modelbox", "#f-more"]) show($(id), !travel);
+  showBroll();
+  if (travel) loadTravelFolders();
 });
-$("#f-crop").onchange = () => show($("#f-brollbox"), $("#f-crop").value.startsWith("face"));
+function showBroll() { show($("#f-brollbox"), src !== "travel" && $("#f-crop").value.startsWith("face")); }
+$("#f-crop").onchange = showBroll;
+async function loadTravelFolders() {
+  try { const d = await api("/api/travel-folders"); const l = $("#f-folders"); l.textContent = ""; for (const f of d.folders) l.append(new Option(f, f)); }
+  catch (err) {}
+}
 $("#f-brollon").onchange = () => { $("#f-broll").disabled = !$("#f-brollon").checked; };
 
 function note(text, bad) { const n = $("#f-note"); n.textContent = text; n.className = "hint !mt-0 text-center " + (bad ? "!text-bad" : ""); }
@@ -611,6 +634,12 @@ $("#jobform").onsubmit = async (e) => {
   if (src === "link") {
     if (!$("#f-url").value.trim()) return note("Paste a YouTube link first.", true);
     try { const r = await api("/api/make", { ...common, url: $("#f-url").value, section: $("#f-sec").value }); note(r.reply); toast(r.reply); $("#f-url").value = ""; poll(); }
+    catch (err) { if (err.message !== "login") note(err.message, true); }
+    return;
+  }
+  if (src === "travel") {
+    if (!$("#f-folder").value.trim()) return note("Type or pick the folder first.", true);
+    try { const r = await api("/api/make-travel", { folder: $("#f-folder").value, num_clips: common.num_clips, title: $("#f-title").value, sub: $("#f-sub").value }); note(r.reply); toast(r.reply); poll(); }
     catch (err) { if (err.message !== "login") note(err.message, true); }
     return;
   }
