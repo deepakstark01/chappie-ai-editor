@@ -10,6 +10,7 @@ Sources it understands:
 It can also run short-clipper's --watch mode on the OBS folder so every new
 replay-buffer save / recording automatically becomes shorts.
 """
+import json
 import os
 import re
 import subprocess
@@ -129,6 +130,7 @@ class ShortsSkill:
         self._watch_proc: Optional[subprocess.Popen] = None
         self.log_dir = os.path.join(PROJECT_ROOT, "logs", "shorts")
         os.makedirs(self.log_dir, exist_ok=True)
+        self.resume_dir = os.path.join(PROJECT_ROOT, "data", "resume")  # progress of each run, by job id
 
     # ------------------------------------------------------------------ sources
     def latest_recording(self) -> Optional[str]:
@@ -246,13 +248,31 @@ class ShortsSkill:
                                           params=params, priority=10).id
             self._prune()
         self._job_env[job_id] = self._env_for(params) or {}
-        thread = threading.Thread(target=self._run_job, args=(job_id, self._args_for(params)), daemon=True)
+        args = self._args_for(params) + ["--resume", self.resume_path(job_id)]
+        thread = threading.Thread(target=self._run_job, args=(job_id, args), daemon=True)
         thread.start()
         if wait:
             thread.join()
         return job_id
 
-    def retry(self, job_id: Optional[str] = None) -> str:
+    # ------------------------------------------------------------------ resume
+    def resume_path(self, job_id: str) -> str:
+        return os.path.join(self.resume_dir, f"{job_id}.json")
+
+    def saved_progress(self, job_id: str) -> Optional[Dict]:
+        """{"done", "total", "folder"} of a run that can go on where it stopped, else None."""
+        try:
+            with open(self.resume_path(job_id), encoding="utf-8") as f:
+                data = json.load(f)
+            folder = data["run_dir"]
+            return {"done": len(data["done"]) if os.path.isdir(folder) else 0,
+                    "total": len(data["highlights"]), "folder": folder}
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
+    def retry(self, job_id: Optional[str] = None, fresh: bool = False) -> str:
+        """Run a stopped / failed job again: from where it stopped when its progress was saved,
+        else (or with `fresh`) from the beginning as a new job."""
         done = (JobStatus.FAILED, JobStatus.CANCELLED)
         if job_id:
             job = self.jobs.get_job(job_id)
@@ -263,6 +283,11 @@ class ShortsSkill:
         src = job.params.get("source", "")
         if not src.startswith("http") and not os.path.exists(src):
             raise ValueError(f"Us job ki video ab PC par nahi hai: {os.path.basename(src)}")
+        if not fresh and self.saved_progress(job.id):
+            if job.id in self._procs:
+                raise ValueError("Job abhi band ho raha hai. Thodi der mein dobara try karo.")
+            self.jobs.update_status(job.id, JobStatus.PENDING)
+            return self.start_saved(dict(job.params), job_id=job.id)
         return self.start_saved(dict(job.params))
 
     def _finished(self) -> List:
@@ -271,10 +296,11 @@ class ShortsSkill:
 
     def _forget(self, jobs: List) -> int:
         for j in jobs:
-            try:
-                os.remove(os.path.join(self.log_dir, f"{j.id}.log"))
-            except OSError:
-                pass
+            for path in (os.path.join(self.log_dir, f"{j.id}.log"), self.resume_path(j.id)):
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
         return self.jobs.remove([j.id for j in jobs])
 
     def _prune(self, keep: int = 100) -> None:
@@ -317,7 +343,8 @@ class ShortsSkill:
         try:
             proc = self._spawn(args, self._job_env.pop(job_id, None))
             self._procs[job_id] = proc
-            with open(log_path, "w", encoding="utf-8") as log:
+            # a resumed run adds to its log
+            with open(log_path, "a" if self.saved_progress(job_id) else "w", encoding="utf-8") as log:
                 for line in proc.stdout:
                     log.write(line)
                     log.flush()
@@ -362,9 +389,20 @@ class ShortsSkill:
             proc = self._procs.get(jid)
             if proc and proc.poll() is None:
                 self.jobs.cancel_job(jid)
-                proc.terminate()
+                self._kill_tree(proc)
                 stopped += 1
         return stopped
+
+    @staticmethod
+    def _kill_tree(proc: subprocess.Popen) -> None:
+        """Stop a run with its ffmpeg / node children, so none of them still writes when it is resumed."""
+        try:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=20,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except (OSError, subprocess.SubprocessError):
+            pass
+        if proc.poll() is None:
+            proc.terminate()
 
     # ------------------------------------------------------------------ OBS watch
     def start_watch(self, folder: Optional[str] = None) -> str:

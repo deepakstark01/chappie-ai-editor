@@ -40,7 +40,7 @@ NIGHT_LOGS = os.path.join(PROJECT_ROOT, "night_logs")
 COOKIE = "chappie_session"
 MAX_BODY = 64 * 1024
 MAX_MESSAGES = 300
-INTERRUPTED = "Interrupted: Chappie web stopped while this job was running. Press Retry to run it again."
+INTERRUPTED = "Interrupted: Chappie web stopped while this job was running. Press Resume to go on."
 UPLOAD_EXTS = (".mp4", ".mkv", ".mov", ".webm", ".m4v")
 MAX_UPLOAD = 12 * 1024 ** 3   # one uploaded video
 KEEP_FREE = 5 * 1024 ** 3     # disk space an upload must leave free
@@ -184,6 +184,19 @@ def footage_note(footage) -> str:
 CLIP_RE = re.compile(r"\[clip/local\] (\d+)/(\d+)")
 ACTION_RE = re.compile(r"\[action\] Gemma is watching part (\d+)/(\d+)")
 CHUNK_RE = re.compile(r"\[highlights\] chunk (\d+)/(\d+)")
+
+
+def folder_size(folder: str):
+    """(files, bytes) in a folder and everything below it."""
+    count = size = 0
+    for root, _, files in os.walk(folder):
+        for f in files:
+            try:
+                size += os.path.getsize(os.path.join(root, f))
+                count += 1
+            except OSError:
+                pass
+    return count, size
 
 
 def read_tail(path: str, size: int = 300_000) -> str:
@@ -356,7 +369,7 @@ class QueuedShortsSkill(ShortsSkill):
     def _run_job(self, job_id: str, args: List[str]) -> None:
         self.waiting.append(job_id)
         fetch = None
-        if self._gate.locked() or len(self.waiting) > 1:  # another job is ahead: get this one's audio now
+        if (self._gate.locked() or len(self.waiting) > 1) and not self.saved_progress(job_id):  # another job is ahead: get this one's audio now
             fetch = threading.Thread(target=self._prefetch, args=(args,), daemon=True)
             fetch.start()
         try:
@@ -445,9 +458,12 @@ class App:
                 logger.info(f"waiting job back in the queue: {job.id}")
         shorts._prune()
 
-    def retry_job(self, job_id: str = "") -> str:
-        self.bot.shorts.retry(job_id or None)
-        reply = self._queued_reply("Job added again.")
+    def retry_job(self, job_id: str = "", fresh: bool = False) -> str:
+        shorts = self.bot.shorts
+        new_id = shorts.retry(job_id or None, fresh=fresh)
+        saved = shorts.saved_progress(new_id)
+        reply = self._queued_reply(f"Resuming: {saved['done']} of {saved['total']} shorts are already done."
+                                   if saved else "Job added again.")
         self.add_message("chappie", reply)
         return reply
 
@@ -661,7 +677,8 @@ class App:
                 "model": job.params.get("model") or "default", "state": job.status.value,
                 "created": job.created_at.timestamp(), "updated": job.updated_at.timestamp(),
                 "error": (job.error_message or "")[:200], "made": len((job.result or {}).get("shorts", []) or []),
-                "interrupted": job.error_message == INTERRUPTED,
+                "interrupted": job.error_message.startswith("Interrupted:"),
+                "resume": shorts.saved_progress(job.id) if job.status != JobStatus.COMPLETED else None,
             })
             if len(history) >= 8:
                 break
@@ -706,8 +723,34 @@ class App:
                             "url": "/video/" + "/".join(quote(p, safe="") for p in parts + [f]),
                         })
                 if files:
-                    folders.append({"name": " / ".join(parts), "mtime": os.path.getmtime(folder), "files": files})
+                    count, size = folder_size(folder)
+                    folders.append({"name": " / ".join(parts), "path": "/".join(parts), "count": count,
+                                    "mb": round(size / 1048576), "mtime": os.path.getmtime(folder), "files": files})
         return folders
+
+    def delete_folder(self, rel: str) -> str:
+        """Delete one folder of the Shorts tab with everything in it. Raises ValueError for the user."""
+        parts = rel.split("/")
+        if not 1 <= len(parts) <= 2 or any(p.strip(" .") == "" or re.search(r'[\\:*?"<>|]', p) for p in parts):
+            raise ValueError("Bad folder name.")
+        full = os.path.join(self.shorts_root, *parts)
+        # a link inside the shorts folder must not lead the delete somewhere else
+        if not os.path.isdir(full) or os.path.normcase(os.path.realpath(full)) != os.path.normcase(full):
+            raise ValueError("Folder not found.")
+        shorts = self.bot.shorts
+        for jid in list(shorts._procs) + list(shorts.waiting):
+            saved = shorts.saved_progress(jid)
+            used = os.path.normcase(os.path.realpath(saved["folder"])) if saved else ""
+            if used and (used + os.sep).startswith(os.path.normcase(full) + os.sep):
+                raise ValueError("A job is making shorts in this folder. Stop it first.")
+        size = folder_size(full)[1]
+        try:
+            shutil.rmtree(full)
+        except OSError as e:
+            logger.error(f"folder delete failed: {full}: {e}")
+            raise ValueError("Some files could not be deleted. Close any video that is playing and try again.")
+        logger.info(f"shorts folder deleted: {full}")
+        return f"Folder deleted, {size / 1024 ** 3:.2f} GB freed."
 
     def video_path(self, rel: str) -> Optional[str]:
         """A finished short inside the shorts folder, or None."""
@@ -861,7 +904,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True, "reply": self.app.cancel_jobs(str(data.get("job_id") or "")[:40])})
         if url.path == "/api/retry":
             try:
-                return self._json({"ok": True, "reply": self.app.retry_job(str(data.get("job_id") or "")[:40])})
+                return self._json({"ok": True, "reply": self.app.retry_job(
+                    str(data.get("job_id") or "")[:40], fresh=data.get("fresh") is True)})
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
+        if url.path == "/api/delete-folder":
+            try:
+                return self._json({"ok": True, "reply": self.app.delete_folder(str(data.get("path") or ""))})
             except ValueError as e:
                 return self._json({"error": str(e)}, 400)
         if url.path == "/api/clear-history":

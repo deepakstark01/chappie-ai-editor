@@ -63,6 +63,7 @@ def _run_one(source: str, args) -> dict:
         live_minutes=args.live_minutes,
         crop_mode=args.crop,
         audio_first=not args.full_download,
+        resume_file=args.resume,
     )
     _print_result(result)
     return result
@@ -136,6 +137,7 @@ def main() -> int:
     parser.add_argument("--fix", default=None, metavar="PAIRS", help='Correct misheard words in the captions: "heard=meant; heard two=meant two" (same number of words on both sides)')
     parser.add_argument("--watermark", default=None, help="Channel handle for the watermark, e.g. @bishakhaplays (default: the last YouTube channel clipped)")
     parser.add_argument("--hook", default=None, help='Hook title for every short, e.g. "Today Livestream Analysis" (default: the highlight title, or one Gemma writes from the words)')
+    parser.add_argument("--resume", default=None, metavar="FILE", help="Save the run's progress in this file; if it already exists, go on from there and skip the shorts that are done")
     parser.add_argument("--output-json", default=None, help="Write the full result JSON to this path")
     args = parser.parse_args()
     # Gaming (facecam) and action scenes use the fun look: stickers, emoji bursts and keyword pop-ups, no cards.
@@ -185,6 +187,7 @@ def main() -> int:
 
         cfg.EDIT_ENABLED = False
     if args.watch:
+        args.resume = None  # one file is one run
         return _watch(args.watch, args)
     if not args.url:
         parser.error("give a URL / file path, or --watch FOLDER")

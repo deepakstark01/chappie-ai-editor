@@ -440,8 +440,8 @@ const KIND = { face: "Talking head", "face-clean": "Talking head (clean)", blur:
 async function stopJob(job) {
   const running = job && job.state === "running";
   const ok = await ask(!job ? "Stop all jobs?" : running ? "Stop this job?" : "Remove from the queue?",
-    !job ? "Every running and queued Chappie job ends. Shorts being made right now are lost; finished shorts stay in their folder. This cannot be undone."
-    : running ? "The short being made right now is lost and the job ends. Shorts that are already finished stay in their folder. This cannot be undone."
+    !job ? "Every running and queued Chappie job ends. Shorts being made right now are lost; finished shorts stay in their folder. Stopped jobs can be resumed from Recent jobs."
+    : running ? "The short being made right now is lost. Finished shorts stay in their folder, and Resume in Recent jobs goes on from there."
     : "This job has not started yet. It is taken out of the queue.",
     !job ? "Stop all" : running ? "Stop job" : "Remove");
   if (!ok) return;
@@ -450,17 +450,21 @@ async function stopJob(job) {
 }
 $("#stop-all").onclick = () => stopJob(null);
 
-async function retryJob(j) {
-  const ok = await ask("Run this job again?",
-    "It starts from the beginning as a new job: " + (j.label || sourceName(j.source)) + ", " + j.num_clips + " shorts. If something is running, it waits in the queue.",
-    "Run again");
-  if (!ok) return;
+async function resumeJob(j) {
   try { const r = await api("/api/retry", { job_id: j.id }); toast(r.reply); poll(); }
+  catch (err) { if (err.message !== "login") toast(err.message, true); }
+}
+async function retryJob(j) {
+  const ok = await ask("Start this job over?",
+    "It starts from the beginning as a new job: " + (j.label || sourceName(j.source)) + ", " + j.num_clips + " shorts. If something is running, it waits in the queue.",
+    "Start over");
+  if (!ok) return;
+  try { const r = await api("/api/retry", { job_id: j.id, fresh: true }); toast(r.reply); poll(); }
   catch (err) { if (err.message !== "login") toast(err.message, true); }
 }
 $("#clear-hist").onclick = async () => {
   const ok = await ask("Clear job history?",
-    "All finished, failed and stopped jobs are removed from the list, with their log files. Your shorts videos are NOT deleted. Running and queued jobs stay. This cannot be undone.",
+    "All finished, failed and stopped jobs are removed from the list, with their log files, and stopped jobs can no longer be resumed. Your shorts videos are NOT deleted. Running and queued jobs stay. This cannot be undone.",
     "Clear history");
   if (!ok) return;
   try { const r = await api("/api/clear-history", {}); toast(r.reply); poll(); }
@@ -532,13 +536,19 @@ function renderJobs(s) {
     open.append(el("span", "grid size-8 shrink-0 place-items-center rounded-full text-sm font-bold " + (j.interrupted ? "bg-accent/15 text-accent" : colors[j.state] || "bg-line text-dim"), j.interrupted ? "⏸" : icons[j.state] || "?"));
     const info = el("div", "min-w-0 flex-1");
     info.append(el("div", "truncate", (j.label || sourceName(j.source))),
-      el("div", "truncate text-xs text-dim", [j.state === "completed" ? j.made + " shorts made" : j.interrupted ? "interrupted" : j.state, j.model, ago(j.updated)].join(" · ")));
+      el("div", "truncate text-xs text-dim", [j.state === "completed" ? j.made + " shorts made" : (j.interrupted ? "interrupted" : j.state) + (j.resume ? ` at ${j.resume.done}/${j.resume.total}` : ""), j.model, ago(j.updated)].join(" · ")));
     if (j.error && !j.interrupted) info.append(el("div", "truncate text-xs text-bad", j.error));
     open.append(info);
     open.onclick = () => openLog(j.id);
     row.append(open);
     if (j.state !== "completed") {
-      const again = el("button", "btn-ghost btn-sm shrink-0", "↻ Retry");
+      if (j.resume) {
+        const go = el("button", "btn-ghost btn-sm shrink-0 !text-accent", "▶ Resume");
+        go.onclick = () => { go.disabled = true; resumeJob(j); };
+        row.append(go);
+      }
+      const again = el("button", "btn-ghost btn-sm shrink-0", j.resume ? "↻" : "↻ Retry");
+      again.title = "Start over"; again.setAttribute("aria-label", "Start over");
       again.onclick = () => retryJob(j);
       row.append(again);
     }
@@ -629,6 +639,16 @@ $("#jobform").onsubmit = async (e) => {
 window.addEventListener("beforeunload", (e) => { if ($("#f-go").disabled) { e.preventDefault(); e.returnValue = ""; } });
 
 // ---------------------------------------------------------------- shorts gallery
+function size(mb) { return mb >= 1024 ? (mb / 1024).toFixed(1) + " GB" : mb + " MB"; }
+async function deleteFolder(f) {
+  const ok = await ask("Delete this folder?",
+    `"${f.name}": all ${f.count} files in it (${size(f.mb)}) are deleted from the PC for good, not moved to the Recycle Bin. This cannot be undone.`,
+    "Delete");
+  if (!ok) return;
+  try { const r = await api("/api/delete-folder", { path: f.path }); toast(r.reply); }
+  catch (err) { if (err.message !== "login") toast(err.message, true); }
+  loadShorts();
+}
 async function loadShorts() {
   const box = $("#folders");
   try {
@@ -639,8 +659,10 @@ async function loadShorts() {
       const d = el("details", "overflow-hidden rounded-2xl border border-line bg-panel"); if (i === 0) d.open = true;
       const s = el("summary", "flex cursor-pointer items-center gap-3 px-4 py-3.5");
       const t = el("div", "min-w-0 flex-1");
-      t.append(el("div", "break-words text-sm font-semibold leading-snug", f.name), el("div", "mt-0.5 text-xs text-dim", f.files.length + " shorts · " + ago(f.mtime)));
-      s.append(t, el("span", "chev text-lg text-dim transition", "›"));
+      t.append(el("div", "break-words text-sm font-semibold leading-snug", f.name), el("div", "mt-0.5 text-xs text-dim", f.files.length + " shorts · " + size(f.mb) + " · " + ago(f.mtime)));
+      const del = el("button", "btn-danger btn-sm shrink-0", "🗑"); del.title = "Delete folder"; del.setAttribute("aria-label", "Delete folder");
+      del.onclick = (e) => { e.preventDefault(); e.stopPropagation(); deleteFolder(f); };
+      s.append(t, del, el("span", "chev text-lg text-dim transition", "›"));
       d.append(s);
       for (const v of f.files) {
         const row = el("div", "flex items-center gap-3 border-t border-line px-4 py-2.5");

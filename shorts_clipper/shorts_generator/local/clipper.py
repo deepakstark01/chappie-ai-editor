@@ -273,11 +273,18 @@ def crop_highlights_local(
     out_dir: Optional[str] = None,
     crop_mode: Optional[str] = None,
     language: Optional[str] = None,
+    done: Optional[Dict[int, Dict]] = None,
+    on_done: Optional[Callable[[int, Dict], None]] = None,
 ) -> List[Dict]:
+    """`done`: results of an earlier, stopped run by short number (kept as they are);
+    `on_done(number, result)` is called after every short made now."""
     out_dir = os.path.abspath(os.path.expanduser(out_dir or LOCAL_OUTPUT_DIR))
     os.makedirs(out_dir, exist_ok=True)
     results: List[Dict] = []
     for i, h in enumerate(highlights, 1):
+        if done and i in done:
+            results.append(done[i])
+            continue
         slug = re.sub(r"[^\w\- ]+", "", str(h.get("title") or "")).strip().replace(" ", "_")[:50]
         out_path = os.path.join(out_dir, f"short_{i:02d}{'_' + slug if slug else ''}.mp4")
         print(f"[clip/local] {i}/{len(highlights)}: {h.get('title', '(untitled)')}", flush=True)
@@ -303,6 +310,8 @@ def crop_highlights_local(
                       f"zoom x{len(applied.get('punch_ins', []))}, jump cuts: {applied.get('jump_cuts', 'none')}, "
                       f"sfx: {applied.get('sfx', 'none')}, music={applied.get('music')}", flush=True)
             results.append({**public, "clip_url": out_path, "edit": applied})
+            if on_done:
+                on_done(i, results[-1])
         except Exception as e:
             print(f"[clip/local] {i} failed: {e}", flush=True)
             results.append({**public, "clip_url": None, "error": str(e)})

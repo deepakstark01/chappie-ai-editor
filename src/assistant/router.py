@@ -33,7 +33,7 @@ You control these actions. Pick exactly ONE per message:
 - watch_obs_stop: stop watching the OBS folder.
 - job_status: they ask about progress ("kitna hua", "shorts bane kya", "status").
 - cancel_jobs: stop/cancel the running shorts job.
-- retry_job: run the last stopped / failed / interrupted shorts job again ("dobara chalao", "retry karo", "ruka hua job phir se").
+- retry_job: continue the last stopped / failed / interrupted shorts job where it stopped ("resume karo", "dobara chalao", "retry karo", "ruka hua job phir se").
 - clear_history: delete the list of old finished / failed / stopped jobs and their logs ("history saaf karo", "purane jobs hatao"). The shorts videos are not deleted.
 - open_shorts_folder: open the folder with the finished shorts.
 - exit: they want to quit/close Chappie ("band ho jao", "bye", "exit").

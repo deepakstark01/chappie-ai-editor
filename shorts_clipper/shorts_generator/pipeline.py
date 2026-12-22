@@ -77,21 +77,32 @@ def _run_local(
     live_minutes: Optional[float] = None,
     crop_mode: Optional[str] = None,
     audio_first: bool = True,
+    resume_file: Optional[str] = None,
 ) -> Dict:
+    from .local import editor
+    from .local.checkpoint import Checkpoint
     from .local.clipper import crop_highlights_local
-    from .local.downloader import download_clip_ranges, prepare_source
+    from .local.downloader import download_clip_ranges, prepare_source, remembered_channel
     from .local.llm import call_local_llm
     from .local.transcriber import _media_duration, transcribe_local
 
-    src = prepare_source(
-        youtube_url, fmt=download_format, section=section,
-        live_minutes=live_minutes, audio_first=audio_first,
-    )
+    saved = Checkpoint(resume_file)
+    resuming = saved.load()
+    if resuming:
+        src = saved.data["src"]
+        if src["kind"] == "video" and not os.path.isfile(src["video"]):
+            raise RuntimeError(f"Cannot resume: the source video is gone ({src['video']})")
+    else:
+        src = prepare_source(
+            youtube_url, fmt=download_format, section=section,
+            live_minutes=live_minutes, audio_first=audio_first,
+        )
     # What we transcribe: the audio file (YouTube, audio-first) or the video itself.
     media_path = src.get("audio") or src["video"]
     offset = float(src.get("offset", 0.0))  # where media_path starts in the original video
     name = Path(media_path).stem.replace(".audio", "")
-    run_dir = os.path.join(SHORTS_DIR, run_folder_name(src.get("title") or name, section))
+    run_dir = saved.data["run_dir"] if resuming else os.path.join(
+        SHORTS_DIR, run_folder_name(src.get("title") or name, section))
 
     def fetch_video_for(highlights: List[Dict]) -> List[Dict]:
         """Audio-first: download only the chosen ranges and point each highlight at its own clip file."""
@@ -113,6 +124,36 @@ def _run_local(
             out.append(item)
         return out
 
+    def render(top: List[Dict]) -> List[Dict]:
+        """Make the chosen shorts, leaving out the ones an earlier stopped run already finished."""
+        done = saved.done
+        todo = iter(fetch_video_for([h for i, h in enumerate(top, 1) if i not in done]))
+        items = [h if i in done else next(todo) for i, h in enumerate(top, 1)]
+        return crop_highlights_local(
+            src.get("video"), items, aspect_ratio=aspect_ratio, out_dir=run_dir, crop_mode=crop_mode,
+            language=language, done=done,
+            on_done=lambda i, result: saved.finish(i, result, editor._COLD_OPEN_USED))
+
+    if resuming:
+        top = saved.data["highlights"]
+        print(f"[resume] {len(saved.done)} of {len(top)} shorts are already made; going on with the rest", flush=True)
+        # channel.json may name another job's channel by now
+        if saved.data.get("channel") and os.getenv("WATERMARK_TEXT", "auto").strip().lower() == "auto":
+            os.environ["WATERMARK_TEXT"] = saved.data["channel"]
+        editor._COLD_OPEN_USED = bool(saved.data.get("cold_open_used"))
+        return {
+            "mode": "local",
+            "source_video_url": src.get("url") or media_path,
+            "output_dir": run_dir,
+            "transcript": None,
+            "highlights": top,
+            "shorts": render(top),
+        }
+
+    def choose(top: List[Dict]) -> List[Dict]:
+        saved.begin(src, run_dir, top, remembered_channel() if src["kind"] == "audio" else None)
+        return render(top)
+
     # Short inputs (OBS replay-buffer saves, quick clips): the whole clip is the short.
     duration = _media_duration(media_path)
     if os.getenv("SHORTS_PICK", "").strip().lower() == "action":
@@ -123,15 +164,15 @@ def _run_local(
             "reframing the whole clip as one short",
             flush=True,
         )
-        whole = fetch_video_for([{
+        whole = [{
             "title": src.get("title") or name,
             "start_time": 0.0,
             "end_time": duration,
             "score": None,
             "hook_sentence": "",
             "virality_reason": "whole clip (short input)",
-        }])
-        shorts = crop_highlights_local(src.get("video"), whole, aspect_ratio=aspect_ratio, out_dir=run_dir, crop_mode=crop_mode, language=language)
+        }]
+        shorts = choose(whole)
         return {
             "mode": "local",
             "source_video_url": src.get("url") or media_path,
@@ -151,8 +192,7 @@ def _run_local(
         if not top:
             raise RuntimeError("Gemma found no fight, gunfight or cutscene in this video.")
         print(f"[pipeline/local] cropping {len(top)} action scene(s)", flush=True)
-        top = fetch_video_for(top)
-        shorts = crop_highlights_local(src.get("video"), top, aspect_ratio=aspect_ratio, out_dir=run_dir, crop_mode=crop_mode, language=language)
+        shorts = choose(top)
         return {
             "mode": "local",
             "source_video_url": src.get("url") or media_path,
@@ -177,8 +217,7 @@ def _run_local(
     top = sorted(all_highlights, key=lambda h: int(h.get("score", 0)), reverse=True)[:num_clips]
     print(f"[pipeline/local] cropping {len(top)} of {len(all_highlights)} candidates", flush=True)
 
-    top = fetch_video_for(top)
-    shorts = crop_highlights_local(src.get("video"), top, aspect_ratio=aspect_ratio, out_dir=run_dir, crop_mode=crop_mode, language=language)
+    shorts = choose(top)
 
     return {
         "mode": "local",
@@ -235,6 +274,7 @@ def generate_shorts(
     live_minutes: Optional[float] = None,
     crop_mode: Optional[str] = None,
     audio_first: bool = True,
+    resume_file: Optional[str] = None,
 ) -> Dict:
     """Run the full pipeline and return a structured result.
 
@@ -246,6 +286,7 @@ def generate_shorts(
         language: ISO-639-1 to force Whisper language detection.
         mode: "api" (default, MuAPI) or "local" (yt-dlp + faster-whisper +
             OpenAI or Gemini + ffmpeg).
+        resume_file: local mode saves its progress here; when the file already exists the run goes on from it.
 
     Returns:
         {
@@ -274,7 +315,7 @@ def generate_shorts(
         return _run_local(
             youtube_url, num_clips, aspect_ratio, download_format, language,
             section=section, live_minutes=live_minutes, crop_mode=crop_mode,
-            audio_first=audio_first,
+            audio_first=audio_first, resume_file=resume_file,
         )
     if mode == "api":
         require_api_key()
