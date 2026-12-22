@@ -832,8 +832,8 @@ class App:
                                     "mb": round(size / 1048576), "mtime": os.path.getmtime(folder), "files": files})
         return folders
 
-    def delete_folder(self, rel: str) -> str:
-        """Move one folder of the Shorts tab to the Recycle Bin. Raises ValueError for the user."""
+    def _own_folder(self, rel: str) -> str:
+        """Full path of a Shorts tab folder that may be changed now. Raises ValueError for the user."""
         root, parts = self._place(rel)
         if not root or not 1 <= len(parts) <= 2 or any(p.strip(" .") == "" or re.search(r'[\\:*?"<>|]', p) for p in parts):
             raise ValueError("Bad folder name.")
@@ -847,6 +847,32 @@ class App:
             used = os.path.normcase(os.path.realpath(saved["folder"])) if saved else ""
             if used and (used + os.sep).startswith(os.path.normcase(full) + os.sep):
                 raise ValueError("A job is making shorts in this folder. Stop it first.")
+        return full
+
+    def delete_videos(self, rel: str, names: List[Any]) -> str:
+        """Move chosen videos of one folder to the Recycle Bin. Raises ValueError for the user."""
+        full = self._own_folder(rel)
+        have = {f for f in os.listdir(full) if f.lower().endswith(".mp4") and os.path.isfile(os.path.join(full, f))}
+        chosen = list(dict.fromkeys(names))
+        if not chosen or any(n not in have for n in chosen):
+            raise ValueError("Those videos are not in the folder any more. Refresh and pick again.")
+        gone = 0
+        for n in chosen:
+            path = os.path.join(full, n)
+            try:
+                recycle.send(path, os.path.getsize(path))
+                gone += 1
+            except (OSError, ValueError) as e:
+                logger.error(f"video delete failed: {path}: {e}")
+        logger.info(f"{gone} of {len(chosen)} videos moved to the Recycle Bin from {full}")
+        if gone < len(chosen):
+            raise ValueError(f"{gone} of {len(chosen)} videos moved to the Recycle Bin. The others could not be "
+                             "deleted: close any video that is playing and try again.")
+        return f"{gone} video{'s' if gone > 1 else ''} moved to the Recycle Bin. Recover under Recently deleted."
+
+    def delete_folder(self, rel: str) -> str:
+        """Move one folder of the Shorts tab to the Recycle Bin. Raises ValueError for the user."""
+        full = self._own_folder(rel)
         size = folder_size(full)[1]
         try:
             recycle.send(full, size)
@@ -857,7 +883,7 @@ class App:
         return "Moved to the Recycle Bin. You can recover it below, under Recently deleted."
 
     def deleted_list(self) -> List[Dict[str, Any]]:
-        """Shorts folders that are in the Recycle Bin."""
+        """Shorts folders and videos that are in the Recycle Bin."""
         out = [{"id": i["id"], "name": os.path.relpath(i["original"], root).replace("\\", " / "),
                 "mb": round(i["size"] / 1048576), "deleted": i["deleted"], "drive": self._drive(root)}
                for root in (self.shorts_root, self.second_root()) if root for i in recycle.items(root)]
@@ -870,7 +896,7 @@ class App:
             path = recycle.restore(item_id, root)
         except OSError as e:
             logger.error(f"folder recover failed: {item_id}: {e}")
-            raise ValueError("The folder could not be recovered. Try Restore in the Windows Recycle Bin.")
+            raise ValueError("It could not be recovered. Try Restore in the Windows Recycle Bin.")
         logger.info(f"shorts folder recovered: {path}")
         return f"Recovered: {os.path.basename(path)}"
 
@@ -1039,6 +1065,14 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/delete-folder":
             try:
                 return self._json({"ok": True, "reply": self.app.delete_folder(str(data.get("path") or ""))})
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
+        if url.path == "/api/delete-videos":
+            names = data.get("names")
+            if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+                return self._json({"error": "bad names"}, 400)
+            try:
+                return self._json({"ok": True, "reply": self.app.delete_videos(str(data.get("path") or ""), names)})
             except ValueError as e:
                 return self._json({"error": str(e)}, 400)
         if url.path == "/api/recover-folder":

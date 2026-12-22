@@ -1,4 +1,4 @@
-"""Windows Recycle Bin: move a folder into it, list what came from a folder, put one back.
+"""Windows Recycle Bin: move a folder or file into it, list what came from a folder, put one back.
 
 Each binned item is a pair in <drive>:\\$Recycle.Bin\\<user SID>: $Rxxxxxx (the data) and
 $Ixxxxxx (size, time deleted, original path). Explorer's own "Restore" works on the same items.
@@ -40,13 +40,13 @@ def _capacity(path: str) -> Optional[int]:
 
 
 def send(path: str, size: int) -> None:
-    """Move a folder to the Recycle Bin. OSError if that fails; ValueError if it does not fit
+    """Move a folder or file to the Recycle Bin. OSError if that fails; ValueError if it does not fit
     (Windows would then delete it for good without a word)."""
     room = _capacity(path)
     if room is None:
         raise ValueError("The Recycle Bin of this drive could not be checked. Nothing was deleted.")
     if size >= room:
-        raise ValueError("This folder does not fit in the Recycle Bin. Nothing was deleted.")
+        raise ValueError("This does not fit in the Recycle Bin. Nothing was deleted.")
     names = ctypes.create_unicode_buffer(os.path.abspath(path) + "\0")  # double null at the end
     op = _FileOp(None, FO_DELETE, ctypes.addressof(names), None, FLAGS, False, None, None)
     shell = ctypes.windll.shell32.SHFileOperationW
@@ -75,7 +75,7 @@ def _read_info(path: str) -> Optional[Dict]:
 
 
 def items(root: str) -> List[Dict]:
-    """Binned folders that were inside `root`, newest first: id, original, size, deleted, data."""
+    """Binned folders and .mp4 files that were inside `root`, newest first: id, original, size, deleted, data."""
     prefix = os.path.normcase(os.path.abspath(root)).rstrip("\\") + "\\"
     base = os.path.splitdrive(os.path.abspath(root))[0] + "\\$Recycle.Bin"
     out: List[Dict] = []
@@ -93,19 +93,20 @@ def items(root: str) -> List[Dict]:
                 continue
             info = _read_info(os.path.join(user, name))
             data = os.path.join(user, "$R" + name[2:])
-            if info and os.path.isdir(data) and os.path.normcase(os.path.normpath(info["original"])).startswith(prefix):
+            if info and (os.path.isdir(data) or (data.lower().endswith(".mp4") and os.path.isfile(data))) and os.path.normcase(os.path.normpath(info["original"])).startswith(prefix):
                 out.append(dict(info, id=name, data=data, info=os.path.join(user, name)))
     return sorted(out, key=lambda i: -i["deleted"])
 
 
 def restore(item_id: str, root: str) -> str:
-    """Put a binned folder back where it was; returns its path. ValueError if it is no longer in the bin."""
+    """Put a binned folder or video back where it was; returns its path. ValueError if it is no longer in the bin."""
     item = next((i for i in items(root) if i["id"] == item_id), None)
     if not item:
-        raise ValueError("That folder is no longer in the Recycle Bin.")
+        raise ValueError("That item is no longer in the Recycle Bin.")
     target, n = os.path.normpath(item["original"]), 2
-    while os.path.exists(target):  # a new folder took the name: keep both
-        target, n = f"{os.path.normpath(item['original'])} ({n})", n + 1
+    stem, ext = os.path.splitext(target) if os.path.isfile(item["data"]) else (target, "")
+    while os.path.exists(target):  # something new took the name: keep both
+        target, n = f"{stem} ({n}){ext}", n + 1
     os.makedirs(os.path.dirname(target), exist_ok=True)
     os.rename(item["data"], target)
     try:

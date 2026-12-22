@@ -730,6 +730,18 @@ async function deleteFolder(f) {
   catch (err) { if (err.message !== "login") toast(err.message, true); }
   loadShorts();
 }
+async function deleteVideos(f, names) {
+  if (!canRecover) return toast("Restart Chappie web first.", true);
+  const n = names.length + (names.length > 1 ? " videos" : " video");
+  if (!await ask(`Delete ${n}?`, `From "${f.name}". They go to the Recycle Bin and can be recovered from "Recently deleted".`, "Delete")) return;
+  try { const r = await api("/api/delete-videos", { path: f.path, names }); toast(r.reply); }
+  catch (err) { if (err.message !== "login") toast(err.message, true); }
+  loadShorts();
+}
+function tick(label) {
+  const c = el("input", "size-5 shrink-0 cursor-pointer accent-[#ffb020]"); c.type = "checkbox"; c.setAttribute("aria-label", label);
+  return c;
+}
 function deletedBox(items) {
   const d = el("details", "overflow-hidden rounded-2xl border border-line bg-panel");
   const s = el("summary", "flex cursor-pointer items-center gap-3 px-4 py-3.5");
@@ -754,10 +766,11 @@ async function loadShorts() {
   const box = $("#folders");
   try {
     const data = await api("/api/shorts"); canRecover = Array.isArray(data.deleted);
+    const wasOpen = new Set([...box.querySelectorAll("details[open]")].map((d) => d.dataset.path)), first = !box.querySelector("details");
     box.textContent = "";
     if (!data.folders.length) { const e = el("div", "py-12 text-center"); e.append(el("div", "text-4xl", "🎬"), el("p", "mt-2 text-sm text-dim", "No shorts yet.")); box.append(e); }
     data.folders.forEach((f, i) => {
-      const d = el("details", "overflow-hidden rounded-2xl border border-line bg-panel"); if (i === 0) d.open = true;
+      const d = el("details", "overflow-hidden rounded-2xl border border-line bg-panel"); d.dataset.path = f.path; d.open = first ? i === 0 : wasOpen.has(f.path);
       const s = el("summary", "flex cursor-pointer items-center gap-3 px-4 py-3.5");
       const t = el("div", "min-w-0 flex-1");
       t.append(el("div", "break-words text-sm font-semibold leading-snug", f.name), el("div", "mt-0.5 text-xs text-dim", (f.drive ? f.drive + ": · " : "") + f.files.length + " shorts · " + size(f.mb) + " · " + ago(f.mtime)));
@@ -765,14 +778,24 @@ async function loadShorts() {
       del.onclick = (e) => { e.preventDefault(); e.stopPropagation(); deleteFolder(f); };
       s.append(t, del, el("span", "chev text-lg text-dim transition", "›"));
       d.append(s);
+      const ticks = [], all = tick("Select all videos");
+      const pickBar = el("div", "flex min-h-14 items-center gap-3 border-t border-line px-4 py-2.5");
+      const allBox = el("label", "flex cursor-pointer items-center gap-3 text-xs text-dim"); allBox.append(all, el("span", "", "Select all"));
+      const kill = el("button", "btn-danger btn-sm ml-auto"); kill.hidden = true;
+      const chosen = () => f.files.filter((_, k) => ticks[k].checked).map((v) => v.name);
+      const count = () => { const n = chosen().length; kill.hidden = !n; kill.textContent = `🗑 Delete ${n} selected`; all.checked = n === ticks.length; all.indeterminate = n > 0 && n < ticks.length; };
+      all.onchange = () => { for (const t of ticks) t.checked = all.checked; count(); };
+      kill.onclick = () => deleteVideos(f, chosen());
+      pickBar.append(allBox, kill); d.append(pickBar);
       for (const v of f.files) {
+        const t = tick("Select " + v.name); t.onchange = count; ticks.push(t);
         const row = el("div", "flex items-center gap-3 border-t border-line px-4 py-2.5");
         const play = el("button", "grid size-10 shrink-0 cursor-pointer place-items-center rounded-full bg-accent text-accent-ink active:scale-95", "▶");
         play.onclick = () => { const p = $("#player video"); p.src = v.url; show($("#player"), true); p.play().catch(() => {}); };
         const name = el("div", "min-w-0 flex-1");
         name.append(el("div", "truncate text-sm", v.name.replace(/\.mp4$/i, "").replace(/_/g, " ")), el("div", "text-xs text-dim", v.mb + " MB"));
         const dl = el("a", "grid size-10 shrink-0 place-items-center rounded-full border border-line text-lg text-dim", "⤓"); dl.href = v.url + "?dl=1"; dl.setAttribute("aria-label", "Download");
-        row.append(play, name, dl); d.append(row);
+        row.append(t, play, name, dl); d.append(row);
       }
       box.append(d);
     });
