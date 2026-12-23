@@ -26,6 +26,26 @@ if hasattr(sys.stdout, "reconfigure"):
 if hasattr(sys.stderr, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
+from tools import style_ref
+
+
+def _reference(argv: list) -> dict:
+    """--reference URL: the style of that short as editor settings. Runs before the editor is loaded, because
+    its settings are read when it loads. {} without a reference."""
+    if "--reference" not in argv[:-1]:
+        return {}
+    try:
+        crop = argv[argv.index("--crop") + 1] if "--crop" in argv[:-1] else ""
+        env = style_ref.edit_env(style_ref.profile(argv[argv.index("--reference") + 1]), not crop.startswith("face"))
+    except Exception as e:  # noqa: BLE001 - Chappie web shows this line
+        print(f"FAILED: {e}", flush=True)
+        sys.exit(1)
+    os.environ.update(env)
+    return env
+
+
+REFERENCE = _reference(sys.argv) if __name__ == "__main__" else {}
+
 from shorts_generator import generate_shorts
 from shorts_generator.config import SOURCE_HEIGHT
 
@@ -137,6 +157,7 @@ def main() -> int:
     parser.add_argument("--fix", default=None, metavar="PAIRS", help='Correct misheard words in the captions: "heard=meant; heard two=meant two" (same number of words on both sides)')
     parser.add_argument("--watermark", default=None, help="Channel handle for the watermark, e.g. @bishakhaplays (default: the last YouTube channel clipped)")
     parser.add_argument("--hook", default=None, help='Hook title for every short, e.g. "Today Livestream Analysis" (default: the highlight title, or one Gemma writes from the words)')
+    parser.add_argument("--reference", default=None, metavar="URL", help="YouTube Short / Instagram Reel whose look to follow (captions, colours, emoji, memes, cards, energy); not used with --crop raw")
     parser.add_argument("--resume", default=None, metavar="FILE", help="Save the run's progress in this file; if it already exists, go on from there and skip the shorts that are done")
     parser.add_argument("--output-json", default=None, help="Write the full result JSON to this path")
     args = parser.parse_args()
@@ -181,6 +202,8 @@ def main() -> int:
         os.environ["WATERMARK_TEXT"] = args.watermark.strip()
     if args.hook:
         os.environ["HOOK_TEXT"] = args.hook.strip()
+
+    os.environ.update(REFERENCE)  # a reference wins over the look of the video type
 
     try:  # old download cache / temp folders: never let cleanup stop a job
         from shorts_generator.local.cache_cleanup import cleanup

@@ -435,6 +435,8 @@ def main() -> int:
     ap.add_argument("--replan", action="store_true")
     ap.add_argument("--scan-only", action="store_true")
     ap.add_argument("--resume", default=None, metavar="FILE", help="Save the progress here; if it exists, go on from it")
+    ap.add_argument("--reference", default=None, metavar="URL", help="YouTube Short / Instagram Reel whose edit to follow: cut times, layout, colours, letters intro, photo stack")
+    ap.add_argument("--no-ref-song", action="store_true", help="With --reference: our own music instead of its sound")
     a = ap.parse_args()
     try:
         return make(a)
@@ -472,6 +474,11 @@ def make(a) -> int:
         if not os.path.isdir(run_state["run_dir"]):  # deleted: its shorts are made again
             run_state["done"] = {}
     shorts = run_state.get("plan")
+    ref = None
+    if a.reference and not shorts:  # before the long scan, so a bad link fails at once
+        import style_ref
+
+        ref = style_ref.profile(a.reference)
     labels = {} if shorts else scan(src, work, a.rescan)
     if a.scan_only:
         return 0
@@ -480,6 +487,15 @@ def make(a) -> int:
         if os.path.isdir(BGM) else []
     if shorts:
         print(f"[resume] {len(run_state['done'])} of {len(shorts)} shorts are already made", flush=True)
+    elif ref:
+        shots, used, shorts = candidate_shots(src, labels), set(), []
+        for n in range(1, a.shorts + 1):
+            track = tracks[(n - 1) % len(tracks)] if tracks and a.no_ref_song else None
+            cut = style_ref.cut_plan(ref, shots, src, n, title, time.strftime("%Y"), used, track)
+            if cut:
+                shorts.append({"n": n, "theme": "reference", "ref": cut})
+        if not shorts:
+            raise RuntimeError("Not enough good mountain / ride / road / sunset shots in this folder.")
     elif os.path.exists(plan_path) and not (a.replan or a.rescan or a.resume):
         with open(plan_path, encoding="utf-8") as f:
             shorts = json.load(f)
@@ -507,7 +523,12 @@ def make(a) -> int:
             made.append(run_state["done"][str(i)])
             continue
         print(f"[clip/local] {i}/{len(shorts)}: {title} {sh['theme']}", flush=True)
-        made.append(render_short(src, sh, work, outdir, title, a.sub))
+        if sh.get("ref"):
+            import ref_render
+
+            made.append(ref_render.render(sh["ref"], os.path.join(outdir, f"{title.lower()}_{sh['n']}_reference.mp4")))
+        else:
+            made.append(render_short(src, sh, work, outdir, title, a.sub))
         if a.resume:
             run_state["done"][str(i)] = made[-1]
             save_json(a.resume, run_state)

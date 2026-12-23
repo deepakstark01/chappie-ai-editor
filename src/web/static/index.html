@@ -166,6 +166,12 @@
                 </select>
               </div>
             </div>
+            <div id="f-refbox" class="rounded-xl border border-line p-3.5">
+              <label class="label" for="f-ref">🎯 Reference <span class="normal-case tracking-normal">(optional)</span></label>
+              <input id="f-ref" class="field" placeholder="YouTube Short or Instagram Reel link" inputmode="url" autocomplete="off">
+              <label id="f-refsongbox" class="mt-2.5 hidden items-center gap-2 text-sm"><input type="checkbox" id="f-refsong" class="size-4 accent-[#ffb020]" checked> Use the song of the reference</label>
+              <p id="f-refhint" class="hint"></p>
+            </div>
             <div id="f-modelbox">
               <span class="label">Edit model <span class="normal-case tracking-normal">(picks effects, stickers, cards)</span></span>
               <button id="f-model-btn" type="button" class="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-line bg-panel2 px-3.5 py-3 text-left active:scale-[.99]">
@@ -492,7 +498,7 @@ function jobCard(j, running) {
     (running ? "bg-accent text-accent-ink" : "bg-line text-dim"), running ? "RUNNING" : "QUEUED"));
   const info = el("div", "min-w-0 flex-1");
   info.append(el("div", "truncate text-sm font-semibold", (j.label || sourceName(j.source))),
-    el("div", "mt-0.5 truncate text-xs text-dim", [j.num_clips + " shorts", KIND[j.crop] || "Gaming", j.model].join(" · ")));
+    el("div", "mt-0.5 truncate text-xs text-dim", [j.num_clips + " shorts", (KIND[j.crop] || "Gaming") + (j.reference ? " + reference" : ""), j.model].join(" · ")));
   top.append(info); c.append(top);
   if (running) {
     const p = j.progress, box = el("div", "mt-3");
@@ -616,11 +622,19 @@ document.querySelectorAll(".src-tab").forEach((b) => b.onclick = () => {
   const travel = src === "travel";
   show($("#f-travelbox"), travel);
   for (const id of ["#f-cropbox", "#f-modelbox", "#f-more"]) show($(id), !travel);
-  showBroll();
+  showBroll(); showRef();
   if (travel) loadTravelFolders();
 });
 function showBroll() { show($("#f-brollbox"), src !== "travel" && $("#f-crop").value.startsWith("face")); }
-$("#f-crop").onchange = showBroll;
+function showRef() {
+  const travel = src === "travel";
+  show($("#f-refbox"), travel || $("#f-crop").value !== "raw");  // raw clips have no edit to style
+  $("#f-refsongbox").classList.toggle("flex", travel); $("#f-refsongbox").classList.toggle("hidden", !travel);
+  $("#f-refhint").textContent = travel ? "Your clips on its cut times, with its layout, colours, letters intro and photo stack. Empty = the normal cinematic edit."
+    : "The AI on this PC looks at it and copies its caption style, colours, emoji, memes and energy. Empty = the video type as it is.";
+}
+$("#f-crop").onchange = () => { showBroll(); showRef(); };
+showRef();
 async function loadTravelFolders() {
   try { const d = await api("/api/travel-folders"); const l = $("#f-folders"); l.textContent = ""; for (const f of d.folders) l.append(new Option(f, f)); }
   catch (err) {}
@@ -631,7 +645,8 @@ function note(text, bad) { const n = $("#f-note"); n.textContent = text; n.class
 $("#jobform").onsubmit = async (e) => {
   e.preventDefault();
   const common = { num_clips: +$("#f-num").value || 3, crop: $("#f-crop").value, watermark: $("#f-wm").value,
-                   broll_on: $("#f-brollon").checked ? "1" : "", broll: $("#f-broll").value, model: editModel };
+                   broll_on: $("#f-brollon").checked ? "1" : "", broll: $("#f-broll").value, model: editModel,
+                   reference: src !== "travel" && $("#f-crop").value === "raw" ? "" : $("#f-ref").value.trim() };
   if (src === "link") {
     if (!$("#f-url").value.trim()) return note("Paste a YouTube link first.", true);
     try { const r = await api("/api/make", { ...common, url: $("#f-url").value, section: $("#f-sec").value }); note(r.reply); toast(r.reply); $("#f-url").value = ""; poll(); }
@@ -640,7 +655,7 @@ $("#jobform").onsubmit = async (e) => {
   }
   if (src === "travel") {
     if (!$("#f-folder").value.trim()) return note("Type or pick the folder first.", true);
-    try { const r = await api("/api/make-travel", { folder: $("#f-folder").value, num_clips: common.num_clips, title: $("#f-title").value, sub: $("#f-sub").value }); note(r.reply); toast(r.reply); poll(); }
+    try { const r = await api("/api/make-travel", { folder: $("#f-folder").value, num_clips: common.num_clips, title: $("#f-title").value, sub: $("#f-sub").value, reference: common.reference, ref_song: $("#f-refsong").checked }); note(r.reply); toast(r.reply); poll(); }
     catch (err) { if (err.message !== "login") note(err.message, true); }
     return;
   }

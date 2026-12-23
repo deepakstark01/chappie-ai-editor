@@ -26,6 +26,7 @@ logger = get_logger("shorts_skill")
 
 VIDEO_EXTS = {".mp4", ".mkv", ".mov", ".flv", ".ts", ".webm"}
 YOUTUBE_URL_RE = re.compile(r"https?://(?:www\.|m\.)?(?:youtube\.com|youtu\.be)/\S+", re.IGNORECASE)
+REFERENCE_RE = re.compile(r"^https://(?:(?:www\.|m\.)?youtube\.com|youtu\.be|(?:www\.)?instagram\.com)/[^\s\"'<>]{3,250}$", re.IGNORECASE)
 SECTION_RE = re.compile(r"^\d{1,2}(?::\d{1,2}){0,2}-\d{1,2}(?::\d{1,2}){0,2}$")
 
 Notify = Callable[[str], None]
@@ -67,6 +68,14 @@ def broll_sources(broll, user_text: str, video: str) -> Optional[List[str]]:
         if x and x != video and x not in out and not x.startswith("-"):
             out.append(x[:300])
     return out[:8]
+
+
+def reference_link(text) -> str:
+    """A YouTube Short / Instagram Reel link to copy the edit style from, "" when none. ValueError when it is another link."""
+    link = str(text or "").strip()
+    if link and not REFERENCE_RE.match(link):
+        raise ValueError("The reference must be a YouTube Short or Instagram Reel link.")
+    return link
 
 
 def has_travel_clips(folder: str) -> bool:
@@ -202,6 +211,7 @@ class ShortsSkill:
         watermark: Optional[str] = None,
         broll=None,
         model: Optional[str] = None,
+        reference: str = "",
     ) -> str:
         """Start a shorts job. Returns the job id (raises ValueError if the source is unclear).
         `model`: the Ollama model that plans the edit (OLLAMA_MODEL for main.py); None = the .env default."""
@@ -220,10 +230,12 @@ class ShortsSkill:
             "watermark": str(watermark or "").strip().split(" ")[0],
             "broll": broll_sources(broll, user_text, resolved),
             "model": model or "",
+            "reference": reference_link(reference),
         }
         return self.start_saved(params, wait=wait)
 
-    def make_travel(self, folder: str, num_clips: int = 5, title: str = "", sub: str = "") -> str:
+    def make_travel(self, folder: str, num_clips: int = 5, title: str = "", sub: str = "",
+                    reference: str = "", ref_song: bool = True) -> str:
         """Cinematic travel shorts from a folder of camera clips on this PC (tools/travel_cinematic.py)."""
         folder = (folder or "").strip().strip('"')
         # a drive path only: no network share, nothing that reads as a flag
@@ -233,14 +245,18 @@ class ShortsSkill:
         if not has_travel_clips(folder):
             raise ValueError("No .mp4 / .mov clips directly in that folder.")
         return self.start_saved({"source": folder, "num_clips": max(1, min(20, int(num_clips))), "crop": "travel",
-                                 "title": " ".join(title.split())[:40], "sub": " ".join(sub.split())[:40]})
+                                 "title": " ".join(title.split())[:40], "sub": " ".join(sub.split())[:40],
+                                 "reference": reference_link(reference), "ref_song": bool(ref_song)})
 
     def _args_for(self, p: Dict) -> List[str]:
         if p.get("crop") == "travel":
             # "--title=..." so a title that starts with "-" is not read as a flag
-            return [self.python, os.path.join("tools", "travel_cinematic.py"), p["source"],
+            args = [self.python, os.path.join("tools", "travel_cinematic.py"), p["source"],
                     "--shorts", str(p.get("num_clips") or 5),  # saved in SHORTS_DIR, set by _spawn
                     "--title=" + (p.get("title") or os.path.basename(p["source"])), "--sub=" + (p.get("sub") or "")]
+            if p.get("reference"):
+                args += ["--reference", p["reference"]] + ([] if p.get("ref_song", True) else ["--no-ref-song"])
+            return args
         args = [
             self.python, "main.py", p["source"],
             "--num-clips", str(p.get("num_clips") or self.defaults["num_clips"]),
@@ -257,6 +273,8 @@ class ShortsSkill:
         wm = p.get("watermark") or ""
         if wm:
             args += ["--watermark", wm if wm.startswith("@") else "@" + wm]
+        if p.get("reference") and p.get("crop") != "raw":
+            args += ["--reference", p["reference"]]
         if p.get("broll") is not None:
             args += ["--broll"] + list(p["broll"])
         return args

@@ -89,6 +89,8 @@ def paste_center(canvas: Image.Image, sprite: Image.Image, cx: float, cy: float,
         im = im.rotate(-angle, resample=Image.BICUBIC, expand=True)
     im = _fade(im, alpha)
     x, y = round(cx - im.width / 2), round(cy - im.height / 2)
+    if x + im.width <= 0 or y + im.height <= 0:  # fully off the left / top edge: Pillow raises on it
+        return
     canvas.alpha_composite(im, (max(0, x), max(0, y)), (max(0, -x), max(0, -y)))
 
 

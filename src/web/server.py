@@ -23,7 +23,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from src.assistant.voice_assistant import Chappie
 from src.core.queue import JobStatus
-from src.skills.shorts_skill import ShortsSkill, find_youtube_url, has_travel_clips
+from src.skills.shorts_skill import ShortsSkill, find_youtube_url, has_travel_clips, reference_link
 from src.utils import recycle
 from src.utils.config import PROJECT_ROOT, section
 from src.utils.logger import get_logger
@@ -581,7 +581,7 @@ class App:
         return first + " Job started."
 
     def make_shorts(self, url: str, num_clips: int, watermark: str, section_range: str,
-                    crop: str = "", footage=None, model: str = "") -> str:
+                    crop: str = "", footage=None, model: str = "", reference: str = "") -> str:
         link = find_youtube_url(url)
         if not link:
             raise ValueError("That is not a valid YouTube link.")
@@ -592,13 +592,14 @@ class App:
         self.bot.shorts.make_shorts(
             source=link, num_clips=max(1, min(60, num_clips)),
             watermark=watermark or None, section_range=section_range or None,
-            crop=crop or None, broll=footage, model=model)
+            crop=crop or None, broll=footage, model=model, reference=reference)
         reply = self._queued_reply("Shorts job added.")
         self.add_message("chappie", reply)
         return reply
 
-    def make_travel(self, folder: str, num_clips: int, title: str, sub: str) -> str:
-        self.bot.shorts.make_travel(folder, num_clips, title, sub)
+    def make_travel(self, folder: str, num_clips: int, title: str, sub: str,
+                    reference: str = "", ref_song: bool = True) -> str:
+        self.bot.shorts.make_travel(folder, num_clips, title, sub, reference, ref_song)
         self.add_message("user", f"{num_clips} travel shorts: {folder}")
         reply = self._queued_reply("Travel job added.")
         self.add_message("chappie", reply)
@@ -654,14 +655,15 @@ class App:
         return os.path.join(self.upload_dir, f"{time.strftime('%Y%m%d_%H%M%S')}_{stem}{ext.lower()}")
 
     def make_from_file(self, path: str, num_clips: int, crop: str, watermark: str,
-                       footage=None, model: str = "") -> str:
+                       footage=None, model: str = "", reference: str = "") -> str:
         model = self._edit_model(model)
         footage = footage if crop in ("face", "face-clean") else None  # b-roll is for talking head only
         self.add_message("user", f"{num_clips} shorts: {os.path.basename(path)} (upload)"
                          + footage_note(footage) + (f" (model: {model})" if model else ""))
         self.bot.shorts.make_shorts(
             source=path, num_clips=max(1, min(60, num_clips)),
-            crop=crop or None, watermark=watermark or None, broll=footage, model=model)
+            crop=crop or None, watermark=watermark or None, broll=footage, model=model,
+            reference=reference)
         reply = self._queued_reply("Video received.")
         self.add_message("chappie", reply)
         return reply
@@ -732,6 +734,7 @@ class App:
                 "label": self.source_names.label(job.params.get("source", "")),
                 "num_clips": job.params.get("num_clips"),
                 "crop": job.params.get("crop"),
+                "reference": bool(job.params.get("reference")),
                 "model": job.params.get("model") or self.settings.get("edit_model") or "default",
                 "created": job.created_at.timestamp(),
                 "state": "running" if running else "queued",
@@ -1104,7 +1107,8 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/make-travel":
             try:
                 reply = self.app.make_travel(str(data.get("folder", "")).strip()[:300], int(data.get("num_clips") or 5),
-                                             str(data.get("title", ""))[:60], str(data.get("sub", ""))[:60])
+                                             str(data.get("title", ""))[:60], str(data.get("sub", ""))[:60],
+                                             str(data.get("reference") or "")[:300], data.get("ref_song") is not False)
             except ValueError as e:
                 return self._json({"error": str(e) if "invalid literal" not in str(e) else "bad number"}, 400)
             return self._json({"ok": True, "reply": reply})
@@ -1118,7 +1122,7 @@ class Handler(BaseHTTPRequestHandler):
                     str(data.get("section", "")).strip()[:30],
                     crop if crop in ("auto", "auto-pro", "auto-full", "auto-clean", "face", "face-clean", "blur", "action", "raw") else "",
                     footage_choice(data.get("broll_on"), str(data.get("broll", ""))[:3000]),
-                    str(data.get("model", "")).strip()[:100])
+                    str(data.get("model", "")).strip()[:100], str(data.get("reference") or "")[:300])
             except ValueError as e:
                 return self._json({"error": str(e)}, 400)
             return self._json({"ok": True, "reply": reply})
@@ -1134,6 +1138,7 @@ class Handler(BaseHTTPRequestHandler):
         if origin and urlparse(origin).netloc != (self.headers.get("Host") or ""):
             return self._json({"error": "bad origin"}, 403)
         try:
+            reference_link(arg("reference"))  # before the long upload
             size = int(self.headers.get("Content-Length") or 0)
             num = int(arg("num_clips", "3") or 3)
             target = self.app.upload_target(arg("name"), size)
@@ -1163,7 +1168,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             reply = self.app.make_from_file(
                 target, num, crop if crop in ("auto", "auto-pro", "auto-full", "auto-clean", "face", "face-clean", "blur", "action", "raw") else "", arg("watermark")[:60],
-                footage_choice(arg("broll_on"), arg("broll")[:3000]), arg("model")[:100])
+                footage_choice(arg("broll_on"), arg("broll")[:3000]), arg("model")[:100], arg("reference")[:300])
         except ValueError as e:
             return self._json({"error": str(e)}, 400)
         self._json({"ok": True, "reply": reply})

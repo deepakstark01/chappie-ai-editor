@@ -178,6 +178,7 @@ cd shorts_clipper
 ..\.venv\Scripts\python.exe main.py "<link>" --section 1:00:00-1:30:00
 ..\.venv\Scripts\python.exe main.py --watch "C:\Users\<you>\Videos"     # OBS watch mode
 ```
+`--reference <YouTube Short / Instagram Reel link>` follows the style of that edit (also in the web page: 🎯 Reference).
 Useful flags: `--crop auto|blur|center|face`, `--language hi|en`, `--no-edit` (plain cuts),
 `--live-minutes 20`, `--full-download`.
 
