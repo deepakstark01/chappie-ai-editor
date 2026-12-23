@@ -430,7 +430,7 @@ def main() -> int:
     ap.add_argument("--shorts", type=int, default=5)
     ap.add_argument("--shots", type=int, default=9, help="Shots per short")
     ap.add_argument("--only", type=int, default=None, help="Render only this short number")
-    ap.add_argument("--out", default=os.path.join(os.path.expanduser("~"), "Videos", "Shorts"))
+    ap.add_argument("--out", default=os.getenv("SHORTS_DIR") or os.path.join(os.path.expanduser("~"), "Videos", "Shorts"))
     ap.add_argument("--rescan", action="store_true")
     ap.add_argument("--replan", action="store_true")
     ap.add_argument("--scan-only", action="store_true")

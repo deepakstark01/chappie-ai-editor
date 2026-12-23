@@ -6,7 +6,6 @@ One password (CHAPPIE_WEB_PASSWORD in .env, made on first start) protects everyt
 Only the standard library is used. Shorts jobs started here run one at a time and
 wait while another shorts run is busy on this PC (16 GB RAM).
 """
-import ctypes
 import hashlib
 import hmac
 import json
@@ -47,8 +46,8 @@ UPLOAD_EXTS = (".mp4", ".mkv", ".mov", ".webm", ".m4v")
 MAX_UPLOAD = 12 * 1024 ** 3   # one uploaded video
 KEEP_FREE = 5 * 1024 ** 3     # disk space an upload must leave free
 UPLOAD_KEEP_DAYS = 7          # uploaded sources older than this are removed at start
-SECOND_SHORTS = "D:\\Shorts"  # the other place finished shorts can be saved (picked in the page)
-LOW_DISK = 0.15               # a disk with less than this share free is shown as almost full
+SECOND_SHORTS = "D:\\Shorts"  # new shorts go here when the normal shorts disk is nearly full
+SHORTS_FREE = 15 * 1024 ** 3  # free space the normal shorts disk needs to get a new job's shorts
 LOGIN_TRIES = 5          # wrong passwords allowed ...
 LOGIN_LOCK_SECONDS = 300  # ... before logins are refused for this long
 
@@ -204,22 +203,6 @@ def folder_size(folder: str):
     return count, size
 
 
-def fixed_disks() -> List[Dict[str, Any]]:
-    """Size and free space (GB) of every built-in disk of this PC."""
-    out = []
-    for letter in "ABCDEFGHIJKLMNOPQRSTUVWXYZ":
-        if ctypes.windll.kernel32.GetDriveTypeW(f"{letter}:\\") != 3:  # 3 = DRIVE_FIXED
-            continue
-        try:
-            u = shutil.disk_usage(f"{letter}:\\")
-        except OSError:
-            continue
-        out.append({"drive": letter, "total": round(u.total / 1024 ** 3, 1), "free": round(u.free / 1024 ** 3, 1),
-                    "percent": round(100 * (u.total - u.free) / u.total) if u.total else 0,
-                    "low": u.free < u.total * LOW_DISK})
-    return out
-
-
 def read_tail(path: str, size: int = 300_000) -> str:
     try:
         with open(path, "rb") as f:
@@ -366,6 +349,7 @@ class QueuedShortsSkill(ShortsSkill):
         self.external = external
         self.waiting: List[str] = []
         self.started: Dict[str, float] = {}
+        self.pick_folder = lambda: self.shorts_folder  # asked when a job starts, not when it is queued
         self._gate = threading.Lock()
         self._fetch_gate = threading.Lock()  # one prefetch download at a time
 
@@ -409,6 +393,7 @@ class QueuedShortsSkill(ShortsSkill):
                     return
                 self.waiting.remove(job_id)
                 self.started[job_id] = time.time()
+                self.shorts_folder = self.pick_folder()
                 super()._run_job(job_id, args)
         finally:
             self.started.pop(job_id, None)
@@ -461,10 +446,7 @@ class App:
         self.tracker = ProgressTracker()
         self._progress_lock = threading.Lock()
         self.settings = load_settings()
-        self._disks: List[Dict[str, Any]] = []
-        self._disks_at = 0.0
-        if self.settings.get("shorts_drive") == self._drive(SECOND_SHORTS) and self.second_root():
-            self.bot.shorts.shorts_folder = SECOND_SHORTS
+        self.bot.shorts.pick_folder = self.pick_folder
         self.source_names = SourceNames()
         if self.settings.get("chat_model") not in (None, "", *ALLOWED_MODELS):
             self.settings["chat_model"] = ALLOWED_MODELS[0]
@@ -497,26 +479,19 @@ class App:
         drive = self._drive(SECOND_SHORTS)
         return SECOND_SHORTS if drive != self._drive(self.shorts_root) and os.path.isdir(drive + ":\\") else ""
 
-    def storage(self) -> Dict[str, Any]:
-        if time.time() - self._disks_at > 20:  # the page asks every few seconds
-            self._disks, self._disks_at = fixed_disks(), time.time()
+    def pick_folder(self) -> str:
+        """Where the next job's shorts are saved: the normal folder (C:), or the second disk when the
+        normal one is nearly full and the second has more room."""
         second = self.second_root()
-        return {"disks": self._disks, "save_to": self._drive(self.bot.shorts.shorts_folder),
-                "choices": [self._drive(self.shorts_root)] + ([self._drive(second)] if second else [])}
-
-    def set_shorts_drive(self, drive: str) -> str:
-        """Where the shorts of new jobs are saved. Finished shorts stay where they are."""
-        if drive not in self.storage()["choices"]:
-            raise ValueError("Shorts cannot be saved on that disk.")
-        folder = self.shorts_root if drive == self._drive(self.shorts_root) else self.second_root()
         try:
-            os.makedirs(folder, exist_ok=True)
-        except OSError:
-            raise ValueError(f"{folder} could not be made.")
-        self.bot.shorts.shorts_folder = folder
-        self.settings["shorts_drive"] = drive
-        save_settings(self.settings)
-        return f"New shorts are saved in {folder}"
+            if second:
+                free = shutil.disk_usage(os.path.splitdrive(self.shorts_root)[0] + "\\").free
+                if free < SHORTS_FREE and shutil.disk_usage(os.path.splitdrive(second)[0] + "\\").free > free:
+                    os.makedirs(second, exist_ok=True)
+                    return second
+        except OSError as e:
+            logger.error(f"disk check failed: {e}")
+        return self.shorts_root
 
     def _place(self, rel: str):
         """(shorts folder, path parts) of a page path; "@2/..." is the folder on the second disk."""
@@ -788,7 +763,6 @@ class App:
             "jobs": jobs,
             "history": history,
             "watching": shorts.watching,
-            "storage": self.storage(),
             "chat_model": self.bot.ollama.model_name,
             "edit_model": self.settings.get("edit_model", ""),
             "external": {"busy": self.external.busy, "line": self.external.line, "log": self.external.log,
@@ -899,6 +873,21 @@ class App:
             raise ValueError("It could not be recovered. Try Restore in the Windows Recycle Bin.")
         logger.info(f"shorts folder recovered: {path}")
         return f"Recovered: {os.path.basename(path)}"
+
+    def purge_deleted(self, items: List[Dict[str, Any]]) -> str:
+        """Delete chosen shorts folders / videos from the Recycle Bin for good. Raises ValueError for the user."""
+        second, gone, freed = self.second_root(), 0, 0
+        for i in items:
+            root = second if second and i.get("drive") == self._drive(second) else self.shorts_root
+            try:
+                item = recycle.purge(str(i.get("id") or "")[:60], root)
+                gone, freed = gone + 1, freed + item["size"]
+                logger.info(f"deleted for good: {item['original']}")
+            except (OSError, ValueError) as e:
+                logger.error(f"delete for good failed: {i.get('id')}: {e}")
+        if gone < len(items):
+            raise ValueError(f"{gone} of {len(items)} deleted for good. The others are in use or no longer in the Recycle Bin.")
+        return f"Deleted for good. {freed / 1024 ** 3:.1f} GB freed."
 
     def video_path(self, rel: str) -> Optional[str]:
         """A finished short inside the shorts folder, or None."""
@@ -1081,9 +1070,12 @@ class Handler(BaseHTTPRequestHandler):
                     str(data.get("id") or "")[:60], str(data.get("drive") or "")[:1])})
             except ValueError as e:
                 return self._json({"error": str(e)}, 400)
-        if url.path == "/api/shorts-drive":
+        if url.path == "/api/purge-deleted":
+            items = data.get("items")
+            if not isinstance(items, list) or not items or not all(isinstance(i, dict) for i in items):
+                return self._json({"error": "bad items"}, 400)
             try:
-                return self._json({"ok": True, "reply": self.app.set_shorts_drive(str(data.get("drive") or "")[:1])})
+                return self._json({"ok": True, "reply": self.app.purge_deleted(items[:100])})
             except ValueError as e:
                 return self._json({"error": str(e)}, 400)
         if url.path == "/api/clear-history":
@@ -1124,7 +1116,7 @@ class Handler(BaseHTTPRequestHandler):
                     str(data.get("url", ""))[:300], num,
                     str(data.get("watermark", "")).strip()[:60],
                     str(data.get("section", "")).strip()[:30],
-                    crop if crop in ("auto", "auto-pro", "auto-full", "auto-clean", "face", "face-clean", "blur", "action") else "",
+                    crop if crop in ("auto", "auto-pro", "auto-full", "auto-clean", "face", "face-clean", "blur", "action", "raw") else "",
                     footage_choice(data.get("broll_on"), str(data.get("broll", ""))[:3000]),
                     str(data.get("model", "")).strip()[:100])
             except ValueError as e:
@@ -1170,7 +1162,7 @@ class Handler(BaseHTTPRequestHandler):
         crop = arg("crop")
         try:
             reply = self.app.make_from_file(
-                target, num, crop if crop in ("auto", "auto-pro", "auto-full", "auto-clean", "face", "face-clean", "blur", "action") else "", arg("watermark")[:60],
+                target, num, crop if crop in ("auto", "auto-pro", "auto-full", "auto-clean", "face", "face-clean", "blur", "action", "raw") else "", arg("watermark")[:60],
                 footage_choice(arg("broll_on"), arg("broll")[:3000]), arg("model")[:100])
         except ValueError as e:
             return self._json({"error": str(e)}, 400)

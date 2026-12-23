@@ -1,4 +1,5 @@
-"""Windows Recycle Bin: move a folder or file into it, list what came from a folder, put one back.
+"""Windows Recycle Bin: move a folder or file into it, list what came from a folder, put one back
+or delete it for good.
 
 Each binned item is a pair in <drive>:\\$Recycle.Bin\\<user SID>: $Rxxxxxx (the data) and
 $Ixxxxxx (size, time deleted, original path). Explorer's own "Restore" works on the same items.
@@ -6,6 +7,8 @@ $Ixxxxxx (size, time deleted, original path). Explorer's own "Restore" works on 
 import ctypes
 import os
 import re
+import shutil
+import stat
 import struct
 import winreg
 from ctypes import wintypes
@@ -114,3 +117,25 @@ def restore(item_id: str, root: str) -> str:
     except OSError:
         pass
     return target
+
+
+def purge(item_id: str, root: str) -> Dict:
+    """Delete a binned folder or video for good; returns its item. Only things that came from `root`.
+    ValueError if it is no longer in the bin, OSError if a file is in use (it then stays listed)."""
+    item = next((i for i in items(root) if i["id"] == item_id), None)
+    if not item:
+        raise ValueError("That item is no longer in the Recycle Bin.")
+
+    def writable(func, path, _exc):  # a read-only file
+        os.chmod(path, stat.S_IWRITE)
+        func(path)
+
+    if os.path.isdir(item["data"]):
+        shutil.rmtree(item["data"], onerror=writable)
+    else:
+        os.remove(item["data"])
+    try:
+        os.remove(item["info"])
+    except OSError:
+        pass
+    return item

@@ -10,6 +10,8 @@ Crop modes (CROP_MODE in .env or --crop):
   * face   — slide the crop window to follow the largest face (YuNet in
              OpenCV ≥ 4.8/5.x, Haar cascade on older OpenCV). Best for
              podcasts / talking heads.
+  * raw    — only the cut: original frame, no crop, captions or effects,
+             for editing by hand.
 """
 import os
 import re
@@ -18,7 +20,8 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from ..config import AUDIO_BITRATE, CROP_MODE, EDIT_ENABLED, FACE_MODEL_PATH, LOCAL_OUTPUT_DIR, VIDEO_CRF, VIDEO_PRESET
 
-CROP_MODES = ("auto", "stack", "blur", "center", "face")
+CROP_MODES = ("auto", "stack", "blur", "center", "face", "raw")
+RAW_CRF = "16"  # raw clips are encoded again after the manual edit, so keep more quality
 OUT_WIDTH = 1080  # Shorts / Reels / TikTok render width
 
 
@@ -37,15 +40,16 @@ def _out_size(aspect_ratio: str) -> Tuple[int, int]:
     return OUT_WIDTH, h - (h % 2)
 
 
-def _encode_args() -> List[str]:
+def _encode_args(crf: str = VIDEO_CRF) -> List[str]:
     return [
-        "-c:v", "libx264", "-preset", VIDEO_PRESET, "-crf", VIDEO_CRF, "-profile:v", "high", "-pix_fmt", "yuv420p",
+        "-c:v", "libx264", "-preset", VIDEO_PRESET, "-crf", crf, "-profile:v", "high", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", AUDIO_BITRATE, "-movflags", "+faststart",
     ]
 
 
 def _cut_and_filter(
-    source_path: str, start: float, end: float, out_path: str, vf: Optional[str] = None
+    source_path: str, start: float, end: float, out_path: str, vf: Optional[str] = None,
+    crf: str = VIDEO_CRF,
 ) -> str:
     """ffmpeg input-seek to start, take (end - start), optionally apply a filter graph.
 
@@ -63,7 +67,7 @@ def _cut_and_filter(
     ]
     if vf:
         cmd += ["-filter_complex", vf]
-    cmd += _encode_args() + [out_path]
+    cmd += _encode_args(crf) + [out_path]
     subprocess.run(cmd, check=True)
     return out_path
 
@@ -229,6 +233,9 @@ def crop_clip_local(
     mode = (crop_mode or CROP_MODE or "auto").lower()
     if mode not in CROP_MODES:
         raise ValueError(f"Unknown crop mode {mode!r}. Use one of: {', '.join(CROP_MODES)}")
+    if mode == "raw":
+        _cut_and_filter(source_path, start_time, end_time, out_path, crf=RAW_CRF)
+        return {}
     edit = EDIT_ENABLED if edit is None else edit
 
     if edit and _ratio(aspect_ratio) < 1:

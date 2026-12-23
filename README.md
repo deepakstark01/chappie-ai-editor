@@ -121,7 +121,7 @@ to `$HOME\tools\models\`.
 | `shorts_folder` | where finished shorts are saved |
 | `obs_folder` | your OBS recording / replay-buffer folder |
 | `num_clips` | shorts per video (default 3) |
-| `crop` | `auto` (facecam top + gameplay) · `blur` · `center` · `face` |
+| `crop` | `auto` (facecam top + gameplay) · `blur` · `center` · `face` · `raw` (plain cut, no captions / effects) |
 | `language` | speech language for whisper (`hi`, `en`, …) |
 | `live_minutes` | how long to record when a link is live right now |
 

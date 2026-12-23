@@ -211,7 +211,7 @@ class ShortsSkill:
         params = {
             "source": resolved,
             "num_clips": int(num_clips or self.defaults["num_clips"]),
-            "crop": crop if crop in ("auto", "auto-pro", "auto-full", "auto-clean", "stack", "blur", "center", "face", "face-clean", "action") else self.defaults["crop"],
+            "crop": crop if crop in ("auto", "auto-pro", "auto-full", "auto-clean", "stack", "blur", "center", "face", "face-clean", "action", "raw") else self.defaults["crop"],
             "language": language or self.defaults["language"],
             "live_minutes": float(live_minutes or self.defaults["live_minutes"]),
             "section": section_range.replace(" ", "") if section_range else None,
@@ -239,7 +239,7 @@ class ShortsSkill:
         if p.get("crop") == "travel":
             # "--title=..." so a title that starts with "-" is not read as a flag
             return [self.python, os.path.join("tools", "travel_cinematic.py"), p["source"],
-                    "--shorts", str(p.get("num_clips") or 5), "--out", self.shorts_folder,
+                    "--shorts", str(p.get("num_clips") or 5),  # saved in SHORTS_DIR, set by _spawn
                     "--title=" + (p.get("title") or os.path.basename(p["source"])), "--sub=" + (p.get("sub") or "")]
         args = [
             self.python, "main.py", p["source"],

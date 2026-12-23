@@ -105,7 +105,6 @@
 
     <!-- JOBS -->
     <section id="jobs" class="view absolute inset-0 hidden overflow-y-auto overscroll-contain px-3 py-3 md:px-4 md:py-4">
-      <div class="disks mx-auto mb-3 hidden max-w-7xl md:mb-4"></div>
       <div class="mx-auto grid max-w-7xl grid-cols-[minmax(0,1fr)] items-start gap-3 md:gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] [&>.card]:min-w-0">
         <!-- queue (first on the phone) -->
         <div class="card order-1 xl:order-2">
@@ -163,6 +162,7 @@
                   <option value="face">🗣️ Talking head / podcast</option>
                   <option value="face-clean">✨ Talking head – clean (captions + effects)</option>
                   <option value="blur">🖼️ Full frame, blurred</option>
+                  <option value="raw">✂️ Raw clips – no captions, no effects (for manual edit)</option>
                 </select>
               </div>
             </div>
@@ -224,7 +224,6 @@
 
     <!-- SHORTS -->
     <section id="shorts" class="view absolute inset-0 hidden overflow-y-auto overscroll-contain px-3 py-3 md:px-4 md:py-4">
-      <div class="disks mx-auto mb-3 hidden max-w-5xl"></div>
       <div id="folders" class="mx-auto flex max-w-5xl flex-col gap-3"><p class="hint">Loading…</p></div>
     </section>
   </main>
@@ -450,7 +449,7 @@ function bar(percent) {
 }
 function sourceName(s) { return (s || "").split(/[\\/]/).pop() || s; }
 function ago(ts) { const s = Date.now() / 1000 - ts; return s < 90 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 86400 ? Math.round(s / 3600) + " h ago" : new Date(ts * 1000).toLocaleDateString(); }
-const KIND = { face: "Talking head", "face-clean": "Talking head (clean)", blur: "Full frame", auto: "Gaming", "auto-pro": "Gaming (Pro edit v1)", "auto-full": "Gaming (+ cards)", "auto-clean": "Gaming (clean)", action: "Gaming (action scenes)", travel: "Travel vlog (cinematic)" };
+const KIND = { face: "Talking head", "face-clean": "Talking head (clean)", blur: "Full frame", auto: "Gaming", "auto-pro": "Gaming (Pro edit v1)", "auto-full": "Gaming (+ cards)", "auto-clean": "Gaming (clean)", action: "Gaming (action scenes)", travel: "Travel vlog (cinematic)", raw: "Raw clips" };
 
 async function stopJob(job) {
   const running = job && job.state === "running";
@@ -669,54 +668,6 @@ $("#jobform").onsubmit = async (e) => {
 };
 window.addEventListener("beforeunload", (e) => { if ($("#f-go").disabled) { e.preventDefault(); e.returnValue = ""; } });
 
-// ---------------------------------------------------------------- storage
-let disksShown = "";
-function renderDisks(st) {
-  if (!st || !st.disks.length) return;
-  const now = JSON.stringify(st);
-  if (now === disksShown) return;
-  disksShown = now;
-  const other = st.choices.find((c) => c !== st.save_to), here = st.disks.find((d) => d.drive === st.save_to);
-  const pick = async (drive) => {
-    try { const r = await api("/api/shorts-drive", { drive }); toast(r.reply); poll(); }
-    catch (err) { if (err.message !== "login") toast(err.message, true); }
-  };
-  document.querySelectorAll(".disks").forEach((box) => {
-    box.textContent = "";
-    const card = el("div", "card");
-    const head = el("div", "mb-3 flex flex-wrap items-center gap-2");
-    head.append(el("h3", "label !mb-0", "Storage"));
-    if (st.choices.length > 1) {
-      const right = el("div", "ml-auto flex items-center gap-1.5 text-xs text-dim"); right.append(el("span", "", "Save new shorts on"));
-      for (const c of st.choices) {
-        const b = el("button", "cursor-pointer rounded-lg px-3 py-1.5 font-semibold " + (c === st.save_to ? "bg-accent text-accent-ink" : "border border-line text-dim"), c + ":");
-        b.setAttribute("aria-pressed", String(c === st.save_to)); b.onclick = () => { if (c !== st.save_to) pick(c); };
-        right.append(b);
-      }
-      head.append(right);
-    }
-    card.append(head);
-    const g = el("div", "grid grid-cols-2 gap-x-4 gap-y-3 md:grid-cols-5");
-    for (const d of st.disks) {
-      const c = el("div", "min-w-0"), t = el("div", "flex justify-between gap-2 text-xs");
-      t.append(el("b", "", d.drive + ":"), el("span", d.low ? "text-bad" : "text-dim", d.free + " GB free"));
-      const track = el("div", "mt-1.5 h-2 overflow-hidden rounded-full bg-line"), fill = el("div", "h-full rounded-full " + (d.low ? "bg-bad" : "bg-accent"));
-      fill.style.width = d.percent + "%"; track.append(fill);
-      c.append(t, track, el("div", "mt-1 text-[11px] text-dim", `${d.percent}% full of ${d.total} GB`));
-      g.append(c);
-    }
-    card.append(g);
-    const alt = st.disks.find((d) => d.drive === other);
-    if (here && here.low && alt && !alt.low) {
-      const w = el("div", "mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-bad/40 bg-bad/10 p-3 text-sm");
-      const b = el("button", "ml-auto cursor-pointer rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-accent-ink", `Save on ${other}: instead`);
-      b.onclick = () => pick(other);
-      w.append(el("span", "", `${here.drive}: is almost full. ${other}: has ${alt.free} GB free.`), b); card.append(w);
-    }
-    box.append(card); show(box, true);
-  });
-}
-
 // ---------------------------------------------------------------- shorts gallery
 function size(mb) { return mb >= 1024 ? (mb / 1024).toFixed(1) + " GB" : mb + " MB"; }
 let canRecover = false;  // an older server that is still running deletes for good
@@ -742,6 +693,12 @@ function tick(label) {
   const c = el("input", "size-5 shrink-0 cursor-pointer accent-[#ffb020]"); c.type = "checkbox"; c.setAttribute("aria-label", label);
   return c;
 }
+async function purge(items, what) {
+  if (!await ask("Delete forever?", what + " will be removed from the Recycle Bin. This cannot be undone.", "Delete forever")) return;
+  try { const r = await api("/api/purge-deleted", { items: items.map((x) => ({ id: x.id, drive: x.drive })) }); toast(r.reply); }
+  catch (err) { if (err.message !== "login") toast(err.message, true); }
+  loadShorts();
+}
 function deletedBox(items) {
   const d = el("details", "overflow-hidden rounded-2xl border border-line bg-panel");
   const s = el("summary", "flex cursor-pointer items-center gap-3 px-4 py-3.5");
@@ -750,7 +707,7 @@ function deletedBox(items) {
   for (const x of items) {
     const row = el("div", "flex items-center gap-3 border-t border-line px-4 py-2.5");
     const name = el("div", "min-w-0 flex-1");
-    name.append(el("div", "break-words text-sm", x.name), el("div", "text-xs text-dim", x.drive + ": · " + size(x.mb) + " · deleted " + ago(x.deleted)));
+    name.append(el("div", "break-words text-sm", x.name), el("div", "text-xs text-dim", size(x.mb) + " · deleted " + ago(x.deleted)));
     const b = el("button", "shrink-0 cursor-pointer rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-accent-ink active:scale-95 disabled:opacity-50", "↩ Recover");
     b.onclick = async () => {
       b.disabled = true;
@@ -758,8 +715,13 @@ function deletedBox(items) {
       catch (err) { if (err.message !== "login") toast(err.message, true); }
       loadShorts();
     };
-    row.append(name, b); d.append(row);
+    const k = el("button", "btn-danger btn-sm shrink-0", "🗑"); k.title = "Delete forever"; k.setAttribute("aria-label", "Delete forever");
+    k.onclick = () => purge([x], `"${x.name}" (${size(x.mb)})`);
+    row.append(name, b, k); d.append(row);
   }
+  const foot = el("div", "flex justify-end border-t border-line px-4 py-2.5"), every = el("button", "btn-danger btn-sm", "🗑 Delete all forever");
+  every.onclick = () => purge(items, `All ${items.length} items in this list (${size(items.reduce((n, x) => n + x.mb, 0))})`);
+  foot.append(every); d.append(foot);
   return d;
 }
 async function loadShorts() {
@@ -773,7 +735,7 @@ async function loadShorts() {
       const d = el("details", "overflow-hidden rounded-2xl border border-line bg-panel"); d.dataset.path = f.path; d.open = first ? i === 0 : wasOpen.has(f.path);
       const s = el("summary", "flex cursor-pointer items-center gap-3 px-4 py-3.5");
       const t = el("div", "min-w-0 flex-1");
-      t.append(el("div", "break-words text-sm font-semibold leading-snug", f.name), el("div", "mt-0.5 text-xs text-dim", (f.drive ? f.drive + ": · " : "") + f.files.length + " shorts · " + size(f.mb) + " · " + ago(f.mtime)));
+      t.append(el("div", "break-words text-sm font-semibold leading-snug", f.name), el("div", "mt-0.5 text-xs text-dim", f.files.length + " shorts · " + size(f.mb) + " · " + ago(f.mtime)));
       const del = el("button", "btn-danger btn-sm shrink-0", "🗑"); del.title = "Delete folder"; del.setAttribute("aria-label", "Delete folder");
       del.onclick = (e) => { e.preventDefault(); e.stopPropagation(); deleteFolder(f); };
       s.append(t, del, el("span", "chev text-lg text-dim transition", "›"));
@@ -822,7 +784,7 @@ async function poll() {
     const s = await api("/api/state?after=" + lastId);
     for (const m of s.messages) { addMessage(m); lastId = m.id; }
     setThinking(s.thinking);
-    renderJobs(s); renderDisks(s.storage);
+    renderJobs(s);
   } catch (err) {
     if (err.message === "login") return;
     const pill = $("#pill"); pill.textContent = "Offline"; pill.className = "ml-auto rounded-full bg-bad/15 px-3 py-1 text-xs text-bad";
