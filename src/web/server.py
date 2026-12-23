@@ -598,8 +598,8 @@ class App:
         return reply
 
     def make_travel(self, folder: str, num_clips: int, title: str, sub: str,
-                    reference: str = "", ref_song: bool = True) -> str:
-        self.bot.shorts.make_travel(folder, num_clips, title, sub, reference, ref_song)
+                    reference: str = "", ref_song: bool = True, style: str = "auto") -> str:
+        self.bot.shorts.make_travel(folder, num_clips, title, sub, reference, ref_song, style)
         self.add_message("user", f"{num_clips} travel shorts: {folder}")
         reply = self._queued_reply("Travel job added.")
         self.add_message("chappie", reply)
@@ -1108,7 +1108,8 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 reply = self.app.make_travel(str(data.get("folder", "")).strip()[:300], int(data.get("num_clips") or 5),
                                              str(data.get("title", ""))[:60], str(data.get("sub", ""))[:60],
-                                             str(data.get("reference") or "")[:300], data.get("ref_song") is not False)
+                                             str(data.get("reference") or "")[:300], data.get("ref_song") is not False,
+                                             str(data.get("style") or "auto"))
             except ValueError as e:
                 return self._json({"error": str(e) if "invalid literal" not in str(e) else "bad number"}, 400)
             return self._json({"ok": True, "reply": reply})

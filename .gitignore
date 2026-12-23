@@ -30,3 +30,6 @@ shorts_clipper/assets/sfx_pack/*
 # meme cutaway clips (GIPHY): rebuilt by shorts_clipper/tools/fetch_memes.py from the committed manifest.json
 shorts_clipper/assets/memes/*.mp4
 shorts_clipper/assets/memes/_raw/
+
+# person cutout model: fetched on first use by shorts_clipper/tools/mountain_styles.py
+shorts_clipper/assets/models/

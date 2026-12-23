@@ -35,6 +35,11 @@ for speech-to-text, **ffmpeg** for editing. No cloud, no API keys, no subscripti
 
 Finished shorts are saved to `C:\Users\<you>\Videos\Shorts\<date time> — <video title>\`.
 
+**Travel / mountain shorts** (the *Travel vlog* form, or `shorts_clipper\tools\travel_cinematic.py <folder>`): by default every
+short gets its own mix of styles — opening, picture layouts, colours, song part and lines. What was used is remembered in
+`shorts_clipper\output\travel\style_history.json`, so the next shorts look different and start with unused shots.
+Pick *Classic cinematic* (`--style classic`) for the calm crossfade edit, or `--music FILE` for your own song.
+
 ---
 
 ## Requirements

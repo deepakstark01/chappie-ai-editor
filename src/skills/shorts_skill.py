@@ -235,7 +235,7 @@ class ShortsSkill:
         return self.start_saved(params, wait=wait)
 
     def make_travel(self, folder: str, num_clips: int = 5, title: str = "", sub: str = "",
-                    reference: str = "", ref_song: bool = True) -> str:
+                    reference: str = "", ref_song: bool = True, style: str = "auto") -> str:
         """Cinematic travel shorts from a folder of camera clips on this PC (tools/travel_cinematic.py)."""
         folder = (folder or "").strip().strip('"')
         # a drive path only: no network share, nothing that reads as a flag
@@ -246,14 +246,16 @@ class ShortsSkill:
             raise ValueError("No .mp4 / .mov clips directly in that folder.")
         return self.start_saved({"source": folder, "num_clips": max(1, min(20, int(num_clips))), "crop": "travel",
                                  "title": " ".join(title.split())[:40], "sub": " ".join(sub.split())[:40],
-                                 "reference": reference_link(reference), "ref_song": bool(ref_song)})
+                                 "reference": reference_link(reference), "ref_song": bool(ref_song),
+                                 "travel_style": "classic" if style == "classic" else "auto"})
 
     def _args_for(self, p: Dict) -> List[str]:
         if p.get("crop") == "travel":
             # "--title=..." so a title that starts with "-" is not read as a flag
             args = [self.python, os.path.join("tools", "travel_cinematic.py"), p["source"],
                     "--shorts", str(p.get("num_clips") or 5),  # saved in SHORTS_DIR, set by _spawn
-                    "--title=" + (p.get("title") or os.path.basename(p["source"])), "--sub=" + (p.get("sub") or "")]
+                    "--title=" + (p.get("title") or os.path.basename(p["source"])), "--sub=" + (p.get("sub") or ""),
+                    "--style", p.get("travel_style") or "classic"]  # jobs from before the styles stay classic
             if p.get("reference"):
                 args += ["--reference", p["reference"]] + ([] if p.get("ref_song", True) else ["--no-ref-song"])
             return args

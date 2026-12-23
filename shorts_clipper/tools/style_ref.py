@@ -23,7 +23,7 @@ load_dotenv()  # shorts_clipper/.env: Ollama address, browser login for download
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "output", "references")
 HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "instagram.com", "www.instagram.com"}
-OLLAMA = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
+OLLAMA = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/").replace("//localhost", "//127.0.0.1")  # localhost costs 2 s a call on Windows
 MODEL = os.getenv("STYLE_REF_LLM", "gemma4:12b")
 MAX_SECONDS = 180
 VERSION = 3
@@ -114,8 +114,9 @@ def _cuts(path: str) -> List[float]:
 
 
 def _ask(prompt: str, jpg: bytes) -> Dict:
+    # no num_ctx here or in the other Gemma calls: another context size than the chat bots use makes Ollama reload the model
     body = json.dumps({"model": MODEL, "stream": False, "format": "json", "think": False, "keep_alive": "5m",
-                       "options": {"temperature": 0.1, "num_ctx": 8192},
+                       "options": {"temperature": 0.1},
                        "messages": [{"role": "user", "content": prompt, "images": [base64.b64encode(jpg).decode()]}]}).encode()
     req = urllib.request.Request(OLLAMA + "/api/chat", body, {"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=300) as r:

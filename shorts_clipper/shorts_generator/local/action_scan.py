@@ -63,7 +63,7 @@ def _ask(b64: str) -> Dict[int, Dict]:
         "model": os.getenv("ACTION_SCAN_LLM", "").strip() or OLLAMA_MODEL,
         "messages": [{"role": "user", "content": PROMPT.format(step=STEP), "images": [b64]}],
         "stream": False, "format": "json", "think": False,
-        "options": {"temperature": 0.1, "num_ctx": 8192},
+        "options": {"temperature": 0.1},
     }).encode()
     req = urllib.request.Request(OLLAMA_BASE_URL.rstrip("/") + "/api/chat", body,
                                  {"Content-Type": "application/json"})

@@ -145,6 +145,13 @@
                 <div><label class="label" for="f-title">Title</label><input id="f-title" class="field" maxlength="40" placeholder="LANSDOWNE" autocomplete="off"></div>
                 <div><label class="label" for="f-sub">Small line</label><input id="f-sub" class="field" maxlength="40" placeholder="Uttarakhand" autocomplete="off"></div>
               </div>
+              <div>
+                <label class="label" for="f-tstyle">Style</label>
+                <select id="f-tstyle" class="field">
+                  <option value="auto">🎲 Auto mix – every short gets a different style</option>
+                  <option value="classic">🎞️ Classic cinematic – calm, crossfades</option>
+                </select>
+              </div>
             </div>
             <div class="grid grid-cols-[88px_minmax(0,1fr)] gap-3">
               <div>
@@ -630,7 +637,7 @@ function showRef() {
   const travel = src === "travel";
   show($("#f-refbox"), travel || $("#f-crop").value !== "raw");  // raw clips have no edit to style
   $("#f-refsongbox").classList.toggle("flex", travel); $("#f-refsongbox").classList.toggle("hidden", !travel);
-  $("#f-refhint").textContent = travel ? "Your clips on its cut times, with its layout, colours, letters intro and photo stack. Empty = the normal cinematic edit."
+  $("#f-refhint").textContent = travel ? "Your clips on its cut times, with its layout, colours, letters intro and photo stack. Empty = the style picked above."
     : "The AI on this PC looks at it and copies its caption style, colours, emoji, memes and energy. Empty = the video type as it is.";
 }
 $("#f-crop").onchange = () => { showBroll(); showRef(); };
@@ -657,7 +664,7 @@ $("#jobform").onsubmit = async (e) => {
   }
   if (src === "travel") {
     if (!$("#f-folder").value.trim()) return note("Type or pick the folder first.", true);
-    try { const r = await api("/api/make-travel", { folder: $("#f-folder").value, num_clips: common.num_clips, title: $("#f-title").value, sub: $("#f-sub").value, reference: common.reference, ref_song: $("#f-refsong").checked }); note(r.reply); toast(r.reply); clearJobTexts(); poll(); }
+    try { const r = await api("/api/make-travel", { folder: $("#f-folder").value, num_clips: common.num_clips, title: $("#f-title").value, sub: $("#f-sub").value, reference: common.reference, style: $("#f-tstyle").value, ref_song: $("#f-refsong").checked }); note(r.reply); toast(r.reply); clearJobTexts(); poll(); }
     catch (err) { if (err.message !== "login") note(err.message, true); }
     return;
   }

@@ -6,6 +6,9 @@ shots. Each short is 8-12 shots cut on the beat of a music track from assets/bgm
 some in 2x slow motion (60 fps sources), graded teal/orange with a vignette, joined with short
 transitions and a small title.
 
+That is --style classic. The default, --style auto, gives every short its own mix of styles (mountain_styles.py) and
+remembers what was used, so no two look the same.
+
     python tools/travel_cinematic.py E:\\landsdowne --title LANSDOWNE --sub Uttarakhand --shorts 5
     python tools/travel_cinematic.py E:\\landsdowne --only 1          # re-render short 1 only
 
@@ -36,7 +39,7 @@ OUT = os.path.join(ROOT, "output", "travel")
 BGM = os.path.join(ROOT, "assets", "bgm", "travel")
 FONT = os.path.join(ROOT, "assets", "fonts", "Montserrat-ExtraBold.ttf")
 FONT_HINDI = os.path.join(ROOT, "assets", "fonts", "Mukta-ExtraBold.ttf")
-OLLAMA = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
+OLLAMA = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/").replace("//localhost", "//127.0.0.1")  # localhost costs 2 s a call on Windows
 MODEL = os.getenv("TRAVEL_SCAN_LLM", "gemma4:12b")
 STEP = 4.004            # 8 keyframes of a 0.5 s GOP (one Gemma call ~30 s per 9 frames)
 W, H, FPS = 1080, 1920, 30
@@ -123,7 +126,7 @@ def ask(b64: str) -> Dict[int, Dict]:
     body = json.dumps({
         "model": MODEL, "messages": [{"role": "user", "content": PROMPT, "images": [b64]}],
         "stream": False, "format": "json", "think": False, "keep_alive": "30m",
-        "options": {"temperature": 0.1, "num_ctx": 8192},
+        "options": {"temperature": 0.1},
     }).encode()
     req = urllib.request.Request(OLLAMA + "/api/chat", body, {"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=600) as r:
@@ -436,6 +439,8 @@ def main() -> int:
     ap.add_argument("--scan-only", action="store_true")
     ap.add_argument("--resume", default=None, metavar="FILE", help="Save the progress here; if it exists, go on from it")
     ap.add_argument("--reference", default=None, metavar="URL", help="YouTube Short / Instagram Reel whose edit to follow: cut times, layout, colours, letters intro, photo stack")
+    ap.add_argument("--style", choices=("auto", "classic"), default="auto", help="auto: another mix of styles for every short; classic: the calm cinematic edit")
+    ap.add_argument("--music", default=None, metavar="FILE", help="With --style auto: this song instead of assets/bgm/travel")
     ap.add_argument("--no-ref-song", action="store_true", help="With --reference: our own music instead of its sound")
     a = ap.parse_args()
     try:
@@ -482,7 +487,7 @@ def make(a) -> int:
     labels = {} if shorts else scan(src, work, a.rescan)
     if a.scan_only:
         return 0
-    plan_path = os.path.join(work, "plan.json")
+    plan_path = os.path.join(work, "plan_auto.json" if a.style == "auto" else "plan.json")
     tracks = sorted(os.path.join(BGM, f) for f in os.listdir(BGM) if f.lower().endswith((".mp3", ".m4a", ".wav"))) \
         if os.path.isdir(BGM) else []
     if shorts:
@@ -496,6 +501,11 @@ def make(a) -> int:
                 shorts.append({"n": n, "theme": "reference", "ref": cut})
         if not shorts:
             raise RuntimeError("Not enough good mountain / ride / road / sunset shots in this folder.")
+    elif a.style == "auto" and not (a.only and os.path.exists(plan_path)):
+        import mountain_styles
+
+        shorts = mountain_styles.plan_reels(src, labels, work, a.shorts, title, a.sub, [os.path.abspath(a.music)] if a.music else tracks)
+        save_json(plan_path, shorts)
     elif os.path.exists(plan_path) and not (a.replan or a.rescan or a.resume):
         with open(plan_path, encoding="utf-8") as f:
             shorts = json.load(f)
@@ -514,6 +524,8 @@ def make(a) -> int:
         run_state.update(plan=shorts, highlights=[s["n"] for s in shorts])
         save_json(a.resume, run_state)
     outdir = run_state.get("run_dir") or os.path.join(a.out, f"{name}_travel")
+    if a.style == "auto" and not (ref or run_state):  # every run is a new set: never over the last one
+        outdir += time.strftime(" %Y-%m-%d %H-%M")
     os.makedirs(outdir, exist_ok=True)
     made = []
     for i, sh in enumerate(shorts, 1):
@@ -523,7 +535,12 @@ def make(a) -> int:
             made.append(run_state["done"][str(i)])
             continue
         print(f"[clip/local] {i}/{len(shorts)}: {title} {sh['theme']}", flush=True)
-        if sh.get("ref"):
+        if sh.get("mix"):
+            import mountain_styles
+
+            made.append(mountain_styles.render(sh["mix"], os.path.join(outdir, f"{title.lower()}_{sh['n']}_{sh['theme']}.mp4")))
+            print(f"[short {sh['n']}] {made[-1]} ({sh['mix']['duration']:.1f}s)", flush=True)
+        elif sh.get("ref"):
             import ref_render
 
             made.append(ref_render.render(sh["ref"], os.path.join(outdir, f"{title.lower()}_{sh['n']}_reference.mp4")))
