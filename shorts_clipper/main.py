@@ -155,7 +155,7 @@ def main() -> int:
     parser.add_argument("--broll", nargs="*", default=None, metavar="WHAT", help='Talking head: cut in footage of what the speaker names, found on YouTube. Give searches or YouTube links (a link may carry &t=45 = start there) to use only those, e.g. --broll "https://youtu.be/ID?t=40" "Wolverine PS5 gameplay trailer"')
     parser.add_argument("--summary-words", action="store_true", help="Big-word effects may sum up the point in 1-2 words instead of using only spoken words")
     parser.add_argument("--fix", default=None, metavar="PAIRS", help='Correct misheard words in the captions: "heard=meant; heard two=meant two" (same number of words on both sides)')
-    parser.add_argument("--watermark", default=None, help="Channel handle for the watermark, e.g. @bishakhaplays (default: the last YouTube channel clipped)")
+    parser.add_argument("--watermark", default=None, help="Channel handle for the watermark, e.g. @bishakhaplays (default: the YouTube link's own channel; none for a local file)")
     parser.add_argument("--hook", default=None, help='Hook title for every short, e.g. "Today Livestream Analysis" (default: the highlight title, or one Gemma writes from the words)')
     parser.add_argument("--reference", default=None, metavar="URL", help="YouTube Short / Instagram Reel whose look to follow (captions, colours, emoji, memes, cards, energy); not used with --crop raw")
     parser.add_argument("--resume", default=None, metavar="FILE", help="Save the run's progress in this file; if it already exists, go on from there and skip the shorts that are done")

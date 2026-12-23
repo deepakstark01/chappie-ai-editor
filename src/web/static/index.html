@@ -188,7 +188,7 @@
               <div class="grid gap-3 border-t border-line p-3.5 md:grid-cols-2">
                 <div>
                   <label class="label" for="f-wm">Channel name</label>
-                  <input id="f-wm" class="field" placeholder="e.g. @NomadDeepakLive" autocomplete="off">
+                  <input id="f-wm" class="field" placeholder="Empty = the link's own channel; none for a file" autocomplete="off">
                 </div>
                 <div id="f-secbox">
                   <label class="label" for="f-sec">Part of the video</label>
@@ -642,6 +642,8 @@ async function loadTravelFolders() {
 $("#f-brollon").onchange = () => { $("#f-broll").disabled = !$("#f-brollon").checked; };
 
 function note(text, bad) { const n = $("#f-note"); n.textContent = text; n.className = "hint !mt-0 text-center " + (bad ? "!text-bad" : ""); }
+// the texts belong to one job: empty them once it is accepted, so none slips into the next one
+function clearJobTexts() { for (const id of ["#f-url", "#f-file", "#f-wm", "#f-sec", "#f-ref", "#f-folder", "#f-title", "#f-sub"]) $(id).value = ""; }
 $("#jobform").onsubmit = async (e) => {
   e.preventDefault();
   const common = { num_clips: +$("#f-num").value || 3, crop: $("#f-crop").value, watermark: $("#f-wm").value,
@@ -649,13 +651,13 @@ $("#jobform").onsubmit = async (e) => {
                    reference: src !== "travel" && $("#f-crop").value === "raw" ? "" : $("#f-ref").value.trim() };
   if (src === "link") {
     if (!$("#f-url").value.trim()) return note("Paste a YouTube link first.", true);
-    try { const r = await api("/api/make", { ...common, url: $("#f-url").value, section: $("#f-sec").value }); note(r.reply); toast(r.reply); $("#f-url").value = ""; poll(); }
+    try { const r = await api("/api/make", { ...common, url: $("#f-url").value, section: $("#f-sec").value }); note(r.reply); toast(r.reply); clearJobTexts(); poll(); }
     catch (err) { if (err.message !== "login") note(err.message, true); }
     return;
   }
   if (src === "travel") {
     if (!$("#f-folder").value.trim()) return note("Type or pick the folder first.", true);
-    try { const r = await api("/api/make-travel", { folder: $("#f-folder").value, num_clips: common.num_clips, title: $("#f-title").value, sub: $("#f-sub").value, reference: common.reference, ref_song: $("#f-refsong").checked }); note(r.reply); toast(r.reply); poll(); }
+    try { const r = await api("/api/make-travel", { folder: $("#f-folder").value, num_clips: common.num_clips, title: $("#f-title").value, sub: $("#f-sub").value, reference: common.reference, ref_song: $("#f-refsong").checked }); note(r.reply); toast(r.reply); clearJobTexts(); poll(); }
     catch (err) { if (err.message !== "login") note(err.message, true); }
     return;
   }
@@ -675,7 +677,7 @@ $("#jobform").onsubmit = async (e) => {
     let data = {}; try { data = JSON.parse(xhr.responseText); } catch (err) {}
     if (xhr.status === 401) { done("Log in, then upload again.", true); return showLogin(); }
     if (xhr.status !== 200) return done(data.error || ("Error " + xhr.status), true);
-    $("#f-file").value = ""; done(data.reply); toast(data.reply); poll();
+    clearJobTexts(); done(data.reply); toast(data.reply); poll();
   };
   xhr.onerror = () => done("The upload stopped. Check the connection.", true);
   note("Upload starting…"); $("#f-bar").style.width = "0"; show($("#f-barbox"), true); go.disabled = true;

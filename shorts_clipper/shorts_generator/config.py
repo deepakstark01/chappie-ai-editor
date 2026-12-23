@@ -174,7 +174,7 @@ FX_PYTHON = os.getenv("FX_PYTHON", "").strip() or next(
 FX_MAX = int(os.getenv("FX_MAX", "4"))  # effects per short at most (about one per 9 s)
 
 # Channel watermark: faint vertical text on the right edge.
-#   auto (default) — the YouTube channel handle of the video being clipped (remembered for local files)
+#   auto (default) — the YouTube channel handle of the video being clipped (local files: no watermark)
 #   off / ""       — no watermark;  anything else — that exact text
 WATERMARK_TEXT = os.getenv("WATERMARK_TEXT", "auto").strip()
 WATERMARK_OPACITY = float(os.getenv("WATERMARK_OPACITY", "0.38"))

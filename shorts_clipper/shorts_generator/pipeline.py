@@ -82,7 +82,7 @@ def _run_local(
     from .local import editor
     from .local.checkpoint import Checkpoint
     from .local.clipper import crop_highlights_local
-    from .local.downloader import download_clip_ranges, prepare_source, remembered_channel
+    from .local.downloader import download_clip_ranges, job_channel, prepare_source
     from .local.llm import call_local_llm
     from .local.transcriber import _media_duration, transcribe_local
 
@@ -97,6 +97,11 @@ def _run_local(
             youtube_url, fmt=download_format, section=section,
             live_minutes=live_minutes, audio_first=audio_first,
         )
+    # Watermark "auto" = this job's own channel. channel.json may name an earlier or parallel job's channel,
+    # so a local file (no channel known) gets no watermark instead of someone else's name.
+    channel = saved.data.get("channel") if resuming else job_channel()
+    if os.getenv("WATERMARK_TEXT", "auto").strip().lower() == "auto":
+        os.environ["WATERMARK_TEXT"] = channel or "off"
     # What we transcribe: the audio file (YouTube, audio-first) or the video itself.
     media_path = src.get("audio") or src["video"]
     offset = float(src.get("offset", 0.0))  # where media_path starts in the original video
@@ -137,9 +142,6 @@ def _run_local(
     if resuming:
         top = saved.data["highlights"]
         print(f"[resume] {len(saved.done)} of {len(top)} shorts are already made; going on with the rest", flush=True)
-        # channel.json may name another job's channel by now
-        if saved.data.get("channel") and os.getenv("WATERMARK_TEXT", "auto").strip().lower() == "auto":
-            os.environ["WATERMARK_TEXT"] = saved.data["channel"]
         editor._COLD_OPEN_USED = bool(saved.data.get("cold_open_used"))
         return {
             "mode": "local",
@@ -151,7 +153,7 @@ def _run_local(
         }
 
     def choose(top: List[Dict]) -> List[Dict]:
-        saved.begin(src, run_dir, top, remembered_channel() if src["kind"] == "audio" else None)
+        saved.begin(src, run_dir, top, channel)
         return render(top)
 
     # Short inputs (OBS replay-buffer saves, quick clips): the whole clip is the short.

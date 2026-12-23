@@ -64,16 +64,20 @@ def _section_encode_args() -> Dict[str, List[str]]:
 
 
 CHANNEL_FILE = "channel.json"
+_job_channel: Optional[str] = None  # the channel of the link this run is clipping
 
 
 def remember_channel(info: Dict, out_dir: Optional[str] = None) -> Optional[str]:
-    """Save the video's channel handle (e.g. "@Name") so the watermark can use it, local files too."""
+    """Save the video's channel handle (e.g. "@Name") so the watermark can use it."""
+    global _job_channel
+    _job_channel = None
     handle = str(info.get("uploader_id") or info.get("channel_handle") or "").strip()
     if handle and not handle.startswith("@"):
         handle = ""  # old-style channel ids (UC...) are not readable as a watermark
     handle = handle or ("@" + "".join(str(info.get("channel") or info.get("uploader") or "").split()))
     if len(handle) < 2:
         return None
+    _job_channel = handle
     try:
         path = os.path.join(os.path.abspath(os.path.expanduser(out_dir or LOCAL_OUTPUT_DIR)), CHANNEL_FILE)
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -82,6 +86,11 @@ def remember_channel(info: Dict, out_dir: Optional[str] = None) -> Optional[str]
     except OSError:
         pass
     return handle
+
+
+def job_channel() -> Optional[str]:
+    """The channel of this run's own link; None for a local file. Never an earlier job's channel."""
+    return _job_channel
 
 
 def remembered_channel(out_dir: Optional[str] = None) -> Optional[str]:
