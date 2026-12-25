@@ -722,7 +722,7 @@ def design_all(scenes: List[Dict], words: List[Dict], p: Dict, sight: Dict, ref:
             print(f"[design] {s['t']:.1f}s keeps the {'earlier' if s['page'] is was[0] else 'corrected'} design ({was[2]:.1f} -> {got[0]:.1f})", flush=True)
 
     # better the speaker or the footage than a weak graphic
-    weak = [s for s in done if now[id(s)][0] < 5 and not s.get("say")]
+    weak = [s for s in done if now[id(s)][0] < 4 and not s.get("say")]
     for s in weak:
         print(f"[design] {s['t']:.1f}s left out: {now[id(s)][0]:.1f} points", flush=True)
     done = [s for s in done if s not in weak]
@@ -1138,6 +1138,23 @@ def _part(clip: str, start: float, duration: float, work: str) -> str:
     return out
 
 
+def spell_names(shown: List[Dict], broll: List[Dict]) -> None:
+    """The footage of a product or game carries its real name: a word said there that sounds like it gets that spelling (Razor -> Razer)."""
+    import difflib
+
+    for b in broll:
+        names = {n.lower(): n for n in re.findall(r"[A-Za-z]{5,}", str(b.get("label") or ""))}
+        for w in shown:
+            word = _bare(w["text"])
+            if len(word) < 5 or word in names or not b["t"] - 1.0 <= w["start"] <= b["t"] + b["d"] + 1.0:
+                continue
+            near = [n for n in names if n[:2] == word[:2] and abs(len(n) - len(word)) <= 1 and difflib.SequenceMatcher(None, n, word).ratio() >= 0.8]
+            if near:
+                right = names[near[0]].capitalize()
+                print(f"[video edit] name: {w['text']} -> {right}", flush=True)
+                w["text"] = re.sub(r"[A-Za-z]+", right, w["text"], count=1)
+
+
 def render(clip: str, start: float, duration: float, words: List[Dict], broll: List[Dict], fps: int, out: str, work: str,
            grade: str, mark: Optional[str], cta: str, face: List[tuple], applied: Dict) -> bool:
     """Edit clip[start : start + duration] into `out`. False when it could not be drawn (the caller falls back)."""
@@ -1147,6 +1164,7 @@ def render(clip: str, start: float, duration: float, words: List[Dict], broll: L
     shown = proofread(tidy(words), words)
     if not shown or not available():
         return False
+    spell_names(shown, broll)
     busy = [(b["t"] - 0.1, b["t"] + b["d"] + 0.1) for b in broll]
     sight = watch(clip if start == 0 else _part(clip, start, duration, work), duration)
     end = ending(shown, duration, cta, sight["text"])
