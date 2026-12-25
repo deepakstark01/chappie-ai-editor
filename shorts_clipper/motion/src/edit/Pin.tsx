@@ -70,7 +70,7 @@ export const Pin: React.FC<PinData> = (p) => {
         {p.kind === "date" && (
           <div style={{ width: 250, borderRadius: 34, overflow: "hidden", background: "#fff", boxShadow: glow, textAlign: "center" }}>
             <div style={{ background: p.accent, height: 70, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: '"Inter Tight"', fontWeight: 800, fontSize: 38, letterSpacing: 3, color: "#0b0b0e" }}>{p.small}</div>
-            <div style={{ fontFamily: '"Anton"', fontSize: 132, lineHeight: 1.32, color: "#0b0b0e" }}>{p.big}</div>
+            <div style={{ fontFamily: '"Anton"', fontSize: (p.big ?? "").length > 2 ? 100 : 132, lineHeight: (p.big ?? "").length > 2 ? 1.6 : 1.32, color: "#0b0b0e" }}>{p.big}</div>
           </div>
         )}
       </div>

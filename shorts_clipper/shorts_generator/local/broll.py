@@ -10,6 +10,7 @@ in most places, but a platform can still claim it. Off by default.
 import hashlib
 import json
 import os
+import re
 import subprocess
 from typing import Dict, List, Optional, Tuple
 
@@ -196,8 +197,10 @@ def fetch(items: List[Dict], used: Optional[Dict[str, int]] = None) -> List[Dict
         # A link with a time (…&t=45) starts there instead.
         at = _link_time(it["query"])
         a = (at + n * (it["d"] + 9.0)) if at is not None else max(6.0, hit["duration"] * (0.22 + 0.17 * n))
-        a = min(a, max(0.0, hit["duration"] - it["d"] - 7.0))
-        b = a + it["d"] + 6.0  # extra seconds: prepare() picks the best-lit stretch (no black frames)
+        a = min(a, max(0.0, hit["duration"] - it["d"] - (7.0 if at is not None else 11.0)))
+        if at is None:  # a trailer ends with logos and dates
+            a = min(a, hit["duration"] * 0.7)
+        b = a + it["d"] + (6.0 if at is not None else 10.0)  # extra seconds: prepare() picks the best-lit stretch (no black frames)
         key = hashlib.md5(f"{hit['id']}:{a:.1f}:{b:.1f}".encode()).hexdigest()[:12]
         path = os.path.join(_cache_dir(), f"{hit['id']}_{key}.mp4")
         if not (os.path.isfile(path) and os.path.getsize(path) > 50_000):
@@ -224,9 +227,9 @@ def prepare(item: Dict, out: str, size: Tuple[int, int], fps: int) -> bool:
     """Raw footage → a clip of exactly item["d"] seconds that fills the vertical frame, with a slow push-in."""
     W, H = size
     d = item["d"]
-    start = _best_start(item["raw"], d, timed=_link_time(item.get("query") or "") is not None)
+    start = _best_start(item["raw"], d, timed=_link_time(item.get("query") or "") is not None, what=item.get("label") or "")
     z = f"(1+0.07*t/{d:.2f})"
-    vf = (f"fps={fps},scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
+    vf = (f"{_bars(item['raw'], start, d)}fps={fps},scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
           f"scale=w='trunc({W}*{z}/2)*2':h='trunc({H}*{z}/2)*2':eval=frame:flags=bicubic,crop={W}:{H},setsar=1")
     p = subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{start:.2f}", "-i", item["raw"], "-t", f"{d:.3f}", "-an", "-vf", vf,
                         "-c:v", "libx264", "-preset", "fast", "-crf", "14", "-pix_fmt", "yuv420p", out],
@@ -237,7 +240,61 @@ def prepare(item: Dict, out: str, size: Tuple[int, int], fps: int) -> bool:
     return True
 
 
-def _best_start(path: str, d: float, timed: bool = False) -> float:
+def _bars(path: str, start: float, d: float) -> str:
+    """Filter that takes the black bars of a film picture away ("" when there are none)."""
+    log = subprocess.run(["ffmpeg", "-hide_banner", "-ss", f"{start:.2f}", "-t", f"{d:.2f}", "-i", path, "-an", "-vf", "cropdetect=limit=24:round=2:reset=0", "-f", "null", "-"],
+                         capture_output=True, text=True, encoding="utf-8", errors="replace").stderr
+    size, found = re.search(r"Video:.*? (\d{3,5})x(\d{3,5})", log), re.findall(r"crop=(\d+):(\d+):(\d+):(\d+)", log)
+    if not size or not found:
+        return ""
+    (w, h), (cw, ch, x, y) = map(int, size.groups()), map(int, found[-1])
+    if cw * ch > 0.97 * w * h or cw < 0.4 * w or ch < 0.4 * h:  # no bars, or a dark scene
+        return ""
+    return f"crop={cw}:{ch}:{x}:{y},"
+
+
+LOOK = """The picture shows {n} moments of one trailer or video, numbered 1 to {n}, in rows from the left to the right. One of them is cut to an upright
+picture (only the middle third of the width stays) and shown for two seconds while a speaker names "{what}". Choose the moment that shows the thing
+itself best: people, action, places, the product, clear and bright, with something in the middle. Never one that shows mostly a logo, a title, a date,
+text, a rating, an empty or a blurred picture. Return JSON: {{"best": number, or 0 when every moment is a logo or text}}."""
+
+
+def _clear_start(path: str, d: float, starts: List[float], what: str = "") -> Optional[float]:
+    """Of the possible starts the one Gemma, looking at them, finds clearest (no logo, no title). None: could not look."""
+    from .video_edit import _see
+
+    picks = [starts[0]]
+    for t in starts[1:]:
+        if t - picks[-1] >= 0.8 and len(picks) < 9:
+            picks.append(t)
+    if len(picks) < 2:
+        return None
+    try:
+        import cv2
+        import numpy as np
+
+        cap, tiles = cv2.VideoCapture(path), []
+        for n, t in enumerate(picks):
+            cap.set(cv2.CAP_PROP_POS_MSEC, (t + min(0.8, d / 2)) * 1000)
+            ok, pic = cap.read()
+            pic = cv2.resize(pic, (400, 225)) if ok else np.zeros((225, 400, 3), np.uint8)
+            cv2.rectangle(pic, (0, 0), (44, 42), (0, 0, 0), -1)
+            cv2.putText(pic, str(n + 1), (9, 32), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 255, 255), 2)
+            tiles.append(pic)
+        cap.release()
+        tiles += [np.zeros_like(tiles[0])] * (-len(tiles) % 3)
+        sheet = np.vstack([np.hstack(tiles[k:k + 3]) for k in range(0, len(tiles), 3)])
+        best = int(_see(LOOK.format(n=len(picks), what=what or "it"), cv2.imencode(".jpg", sheet)[1].tobytes()).get("best") or 0)
+    except Exception as e:  # noqa: BLE001
+        print(f"[broll] could not look at the footage: {str(e)[:100]}", flush=True)
+        return None
+    if not 1 <= best <= len(picks):
+        return None
+    print(f"[broll] of {len(picks)} moments number {best} ({picks[best - 1]:.1f}s) shows it best", flush=True)
+    return picks[best - 1]
+
+
+def _best_start(path: str, d: float, timed: bool = False, what: str = "") -> float:
     """Where in the downloaded piece the `d` seconds start: the stretch whose darkest frame is brightest
     (skips fades to black and title cards), earliest when several are fine. `timed`: the link named the
     second to show, so only a fade right at the start is skipped (at most 1.2 s)."""
@@ -256,5 +313,9 @@ def _best_start(path: str, d: float, timed: bool = False) -> float:
     if timed:
         floor = floor[:7]
     good = [i for i, v in enumerate(floor) if v >= 28.0]
+    if not timed and len(good) > 1:
+        seen = _clear_start(path, d, [i / 5.0 for i in good], what)
+        if seen is not None:
+            return seen
     i = good[0] if good else int(max(range(len(floor)), key=lambda k: floor[k]))
     return i / 5.0

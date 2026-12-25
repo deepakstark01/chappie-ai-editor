@@ -124,6 +124,18 @@ def clean_segments(transcript: Dict) -> Dict:
 
 def transcribe_local(media_path: str, language: Optional[str] = None) -> Dict:
     """Run faster-whisper on a local file path, caching the result as .srt."""
+    from .clipper import known_words
+
+    segments: List[Dict] = []
+    for w in known_words(media_path):  # a video the long edit made: its checked words, nothing to listen to again
+        last = segments[-1] if segments else None
+        if last and w["start"] - last["end"] < 0.6 and len(last["text"].split()) < 14:
+            last.update(end=w["end"], text=last["text"] + " " + w["word"].strip())
+        else:
+            segments.append({"start": w["start"], "end": w["end"], "text": w["word"].strip()})
+    if segments:
+        print(f"[transcribe/local] {len(segments)} segments from the checked words of this video", flush=True)
+        return {"duration": _media_duration(media_path), "segments": segments}
     cache_path = _transcript_cache_path(media_path)
     if cache_path.exists():
         source_mtime = os.path.getmtime(media_path)

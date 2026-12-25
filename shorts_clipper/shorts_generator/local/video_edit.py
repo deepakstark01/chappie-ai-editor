@@ -441,6 +441,16 @@ def place_footage(broll: List[Dict], scenes: List[Dict], words: List[Dict], end_
                 continue
             if best is None or d > best[1] + 0.4:
                 best = (t, d, cut)
+        for t in times if not best else []:  # the thing itself is worth more than a graphic: that one goes
+            way = [x for x in scenes if x["t"] < t + 1.8 and t < x["t"] + x["d"]]
+            if t < 1.0 or any(x.get("say") or x["t"] < 1.0 for x in way) or any(o["t"] - 3.0 < t < o["t"] + o["d"] + 3.0 for o in out):
+                continue
+            ends = [x["t"] for x in scenes if x["t"] > t and x not in way] + [o["t"] for o in out if o["t"] > t] + [end_at]
+            d = min(b["d"], min(ends) - 0.05 - t)
+            if d >= 1.5:
+                scenes[:] = [x for x in scenes if x not in way]
+                best = (t, d, None)
+                break
         if best:
             t, d, cut = best
             if cut:
@@ -711,6 +721,13 @@ def design_all(scenes: List[Dict], words: List[Dict], p: Dict, sight: Dict, ref:
                 s["measured"], now[id(s)] = f, got
             print(f"[design] {s['t']:.1f}s keeps the {'earlier' if s['page'] is was[0] else 'corrected'} design ({was[2]:.1f} -> {got[0]:.1f})", flush=True)
 
+    # better the speaker or the footage than a weak graphic
+    weak = [s for s in done if now[id(s)][0] < 5 and not s.get("say")]
+    for s in weak:
+        print(f"[design] {s['t']:.1f}s left out: {now[id(s)][0]:.1f} points", flush=True)
+    done = [s for s in done if s not in weak]
+    if not done:
+        return [], styles[0]
     for s in done:
         gone = design.tidy_page(s, s["measured"], spoken)
         if gone:
@@ -1137,6 +1154,7 @@ def render(clip: str, start: float, duration: float, words: List[Dict], broll: L
     keys, scenes = p["keys"], p["scenes"]
     look = pick_look(p["mood"], sight["colour"])
     broll = p["broll"]
+    applied["footage_at"] = [(round(b["t"], 2), round(b["t"] + b["d"], 2)) for b in broll]
     busy = [(b["t"] - 0.1, b["t"] + b["d"] + 0.1) for b in broll]
 
     # 1. the picture without graphics: camera moves, grade, b-roll
@@ -1155,6 +1173,25 @@ def render(clip: str, start: float, duration: float, words: List[Dict], broll: L
     if r.returncode:
         print(f"[video edit] base picture failed: {r.stderr.strip()[-400:]}", flush=True)
         return False
+
+    from . import signs as sg
+
+    # Instagram, YouTube ... said by name: their sign stands above the head (or beside it); a scene makes room for it, never the opening
+    head = _head(face, 0, duration)
+    top = head[1] - 60 if head else 520
+    k = min(0.95, (top - 110) / 430)
+    places = [(int((W - 700 * k) / 2), int(top - 20 - 500 * k), k)] if k >= 0.5 else []
+    icons = sg.for_short(shown, end["t"], places, [], work, blocked=busy + [(s["t"], s["t"] + s["d"]) for s in scenes if s["t"] < 1.0 or s.get("say")],
+                         head=(head[0], head[2], W) if head and not places else ())
+    scenes = [s for s in scenes if all(s["t"] >= x["t"] + x["d"] or s["t"] + s["d"] <= x["t"] for x in icons)]
+
+    room = max(3, round(duration / 7))  # graphics stay special: about one in seven seconds, spread over the video
+    while len(scenes) > room:
+        free = [s for s in scenes if not s.get("say") and s["t"] >= 1.0]
+        if not free:
+            break
+        times = sorted([s["t"] for s in scenes] + [b["t"] for b in broll])
+        scenes.remove(min(free, key=lambda s: min([abs(s["t"] - t) for t in times if t != s["t"]] or [99])))
 
     for s in scenes:
         s["zone"] = _head(face, s["t"], s["d"])
@@ -1249,7 +1286,13 @@ def render(clip: str, start: float, duration: float, words: List[Dict], broll: L
                   f";[{last}][g{k}]overlay=0:{s['part']['y']}:format=auto:eof_action=pass[z{k}]")
             last, idx = f"z{k}", idx + 1
 
+        for x in icons:
+            inputs += ["-i", x["file"]]
+        more, last = sg.overlay(icons, idx, last)
+        g, idx = g + more, idx + len(icons)
+
         whoosh, pops = sound_times(scenes, cuts, duration, busy)
+        pops = sorted(pops + [x["t"] for x in icons if all(abs(x["t"] - p) > 0.6 for p in pops + whoosh)])
         track, used = ed.build_sfx_track(duration, whoosh, [], pops, outro=False)
         ed.write_wav(os.path.join(work, "sfx.wav"), track * 0.6)
         inputs += ["-i", "sfx.wav"]
@@ -1265,7 +1308,7 @@ def render(clip: str, start: float, duration: float, words: List[Dict], broll: L
     _remember("video_edit_captions.json", f"{style['strong_font']}: {style['strong']}, {style['layout']}")
     _remember("video_edit_endings.json", end["kind"])
     _remember("video_edit_fonts.json", " + ".join(sorted({s["art"]["font"] for s in scenes if s.get("art")})))
-    applied.update(layout="video edit", look=look["id"], mood=p["mood"], sfx=f"{len(whoosh)} soft whoosh, {len(pops)} soft pops", music=None, captions=bool(caps),
+    applied.update(layout="video edit", look=look["id"], mood=p["mood"], sfx=f"{len(whoosh)} soft whoosh, {len(pops)} soft pops", music=None, captions=bool(caps), signs=[f"{x['key']}@{x['t']:.1f}s" for x in icons],
                    caption_words=len(shown), scenes=[f"{s['mode'] or s['type']}@{s['t']:.1f}s+{s['d']:.1f} {s.get('idea') or s.get('text')}"[:140] for s in scenes])
     for line in applied["scenes"]:
         print(f"[video edit] {line}", flush=True)

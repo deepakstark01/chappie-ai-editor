@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import time
 
@@ -43,6 +44,53 @@ def tidy_up(work: str) -> None:
     shutil.rmtree(os.path.join(work, "pieces"), ignore_errors=True)
 
 
+def upright(source: str) -> str:
+    """The video, when it gets the short edit: one upright (9:16) video, or one the user wants as a short (LONG_KIND=short)."""
+    from shorts_generator.local.long_prep import VIDEO, _shape
+
+    files = [os.path.join(source, f) for f in os.listdir(source) if f.lower().endswith(VIDEO)] if os.path.isdir(source) else [source]
+    if os.getenv("LONG_KIND") == "short":
+        if len(files) != 1:
+            raise SystemExit("FAILED: the short edit takes one video, not a folder of clips")
+        return files[0]
+    if len(files) != 1:
+        return ""
+    w, h = _shape(files[0])
+    return files[0] if h > w else ""
+
+
+def short_edit(video: str, a) -> int:
+    """The whole upright video, nothing cut out, with the edit for shorts (main.py)."""
+    print("[clip/local] edited whole, as one short", flush=True)
+    if os.getenv("LONG_FACTS", "").strip():
+        print("[clip/local] the data for cards is only used in wide videos", flush=True)
+    if a.seconds:
+        from shorts_generator.config import LOCAL_OUTPUT_DIR
+
+        part = os.path.join(os.path.abspath(LOCAL_OUTPUT_DIR), "sample_" + os.path.splitext(os.path.basename(video))[0][:60] + ".mp4")
+        if subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", video, "-t", str(a.seconds), "-c:v", "libx264", "-preset", "veryfast", "-crf", "14", "-c:a", "aac", "-b:a", "256k", part]).returncode == 0:
+            video = part
+    args = [sys.executable, "main.py", video, "--full", "--num-clips", "1", "--crop", "face-pro", "--language", "hi"]
+    names = [n.strip() for n in os.getenv("LONG_NAMES", "").splitlines() if n.strip()]
+    for flag, value in (("--reference", a.reference), ("--resume", a.resume)):
+        if value:
+            args += [flag, value]
+    if names:
+        args += ["--broll"] + names[:8]
+    return subprocess.run(args).returncode
+
+
+def keep_for_clips(work: str, run_dir: str, name: str) -> None:
+    """Shorts of this video are cut from the footage without captions and cards: noted beside the finished video."""
+    src = os.path.join(work, "work")
+    video, voice, clean = (os.path.join(src, n) for n in ("joined.mp4", "clean.wav", "for_clips.mp4"))
+    if os.path.isfile(voice):
+        r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", video, "-i", voice, "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", clean])
+        video = video if r.returncode else clean
+    with open(os.path.join(run_dir, "for_clips.json"), "w", encoding="utf-8") as f:
+        json.dump({"name": name, "source": video}, f, ensure_ascii=False)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("source")
@@ -54,6 +102,9 @@ def main() -> int:
     from shorts_generator.local.long_prep import prepare
 
     source = os.path.abspath(a.source)
+    tall = upright(source)
+    if tall:
+        return short_edit(tall, a)
     stem = re.sub(r"[^A-Za-z0-9 _-]+", "_", os.path.splitext(os.path.basename(source))[0]).strip(" ._")[:50] or "video"
     state = {}
     if a.resume and os.path.isfile(a.resume):
@@ -88,6 +139,7 @@ def main() -> int:
     for path, name in ((games, f"{stem}.mp4"), (plain, f"{stem}_no_game_sound.mp4")) if os.path.isfile(games) else ((plain, f"{stem}.mp4"),):
         made.append(os.path.join(state["run_dir"], name))
         shutil.copyfile(path, made[-1])
+    keep_for_clips(state["work"], state["run_dir"], stem)
     tidy_up(folder)
     print("[long] progress 100", flush=True)
     print(f"Shorts folder: {state['run_dir']}")

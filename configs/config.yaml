@@ -19,7 +19,7 @@ shorts:
   # OBS recording / replay-buffer folder (from OBS Settings > Output).
   obs_folder: C:\Users\Deepak\Videos
   num_clips: 3
-  crop: auto          # auto (facecam top + gameplay) | blur | center | face
+  crop: auto-pro      # auto-pro (full edit, finds talking head or gaming itself) | action-pro | clean | raw
   style: clean        # editing tadka: clean | auto (Gemma picks) | hype | meme
   language: hi        # whisper language: hi, en, ...
   live_minutes: 20    # minutes to record when a link is live right now

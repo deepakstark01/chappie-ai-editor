@@ -6,6 +6,7 @@ One password (CHAPPIE_WEB_PASSWORD in .env, made on first start) protects everyt
 Only the standard library is used. Shorts jobs started here run one at a time and
 wait while another shorts run is busy on this PC (16 GB RAM).
 """
+import glob
 import hashlib
 import hmac
 import json
@@ -166,6 +167,9 @@ def save_settings(data: Dict[str, Any]) -> None:
             json.dump(data, f, indent=2)
     except OSError:
         logger.error("could not save web settings")
+
+
+WEB_CROPS = ("auto-pro", "action-pro", "clean", "raw", "auto", "auto-full", "auto-clean", "face", "face-clean", "blur", "action")
 
 
 def footage_choice(on: Any, text: str):
@@ -590,11 +594,12 @@ class App:
         if not link:
             raise ValueError("That is not a valid YouTube link.")
         model = self._edit_model(model)
-        footage = footage if crop in ("face", "face-clean") else None  # b-roll is for talking head only
+        crop, no_broll = crop or "auto-pro", footage is None
+        footage = footage if crop in ("auto-pro", "face", "face-clean") else None  # b-roll is for talking head only
         self.add_message("user", f"{num_clips} shorts: {link}" + footage_note(footage)
                          + (f" (model: {model})" if model else ""))
         self.bot.shorts.make_shorts(
-            source=link, num_clips=max(1, min(60, num_clips)),
+            no_broll=no_broll, source=link, num_clips=max(1, min(60, num_clips)),
             watermark=watermark or None, section_range=section_range or None,
             crop=crop or None, broll=footage, model=model, reference=reference)
         reply = self._queued_reply("Shorts job added.")
@@ -609,10 +614,30 @@ class App:
         self.add_message("chappie", reply)
         return reply
 
-    def make_long(self, source: str, facts: str = "", names: str = "", reference: str = "", seconds: float = 0) -> str:
-        self.bot.shorts.make_long(source, facts, names, reference, seconds)
-        self.add_message("user", f"Long video edit: {os.path.basename(source.rstrip(chr(92) + '/')) or source}")
-        reply = self._queued_reply("Long video job added.")
+    def finished_videos(self) -> List[Dict[str, str]]:
+        """Finished video edits whose footage without captions is still there: shorts can be cut from them."""
+        out = []
+        for note in glob.glob(os.path.join(glob.escape(self.bot.shorts.shorts_folder), "*", "for_clips.json")):
+            try:
+                with open(note, encoding="utf-8") as f:
+                    d = json.load(f)
+                if os.path.isfile(d["source"]):
+                    out.append((os.path.getmtime(note), {"id": os.path.basename(os.path.dirname(note)), "name": str(d["name"]), "source": d["source"]}))
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+        return [x for _, x in sorted(out, key=lambda x: -x[0])][:30]
+
+    def make_clips(self, video_id: str, *rest) -> str:
+        """Shorts from the best moments of a finished video edit."""
+        hit = next((v for v in self.finished_videos() if v["id"] == video_id), None)
+        if not hit:
+            raise ValueError("That video is not there any more. Upload it instead.")
+        return self.make_from_file(hit["source"], *rest, name=hit["name"])
+
+    def make_long(self, source: str, facts: str = "", names: str = "", reference: str = "", seconds: float = 0, short: bool = False) -> str:
+        self.bot.shorts.make_long(source, facts, names, reference, seconds, short)
+        self.add_message("user", f"{'Short' if short else 'Long'} video edit: {os.path.basename(source.rstrip(chr(92) + '/')) or source}")
+        reply = self._queued_reply("Video job added.")
         self.add_message("chappie", reply)
         return reply
 
@@ -666,13 +691,14 @@ class App:
         return os.path.join(self.upload_dir, f"{time.strftime('%Y%m%d_%H%M%S')}_{stem}{ext.lower()}")
 
     def make_from_file(self, path: str, num_clips: int, crop: str, watermark: str,
-                       footage=None, model: str = "", reference: str = "") -> str:
+                       footage=None, model: str = "", reference: str = "", name: str = "") -> str:
         model = self._edit_model(model)
-        footage = footage if crop in ("face", "face-clean") else None  # b-roll is for talking head only
-        self.add_message("user", f"{num_clips} shorts: {os.path.basename(path)} (upload)"
+        crop, no_broll = crop or "auto-pro", footage is None
+        footage = footage if crop in ("auto-pro", "face", "face-clean") else None  # b-roll is for talking head only
+        self.add_message("user", f"{num_clips} shorts: " + (name or f"{os.path.basename(path)} (upload)")
                          + footage_note(footage) + (f" (model: {model})" if model else ""))
         self.bot.shorts.make_shorts(
-            source=path, num_clips=max(1, min(60, num_clips)),
+            no_broll=no_broll, source=path, num_clips=max(1, min(60, num_clips)),
             crop=crop or None, watermark=watermark or None, broll=footage, model=model,
             reference=reference)
         reply = self._queued_reply("Video received.")
@@ -745,6 +771,7 @@ class App:
                 "label": self.source_names.label(job.params.get("source", "")),
                 "num_clips": job.params.get("num_clips"),
                 "crop": job.params.get("crop"),
+                "short": bool(job.params.get("short")),
                 "reference": bool(job.params.get("reference")),
                 "model": job.params.get("model") or self.settings.get("edit_model") or "default",
                 "created": job.created_at.timestamp(),
@@ -1024,6 +1051,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(self.app.state(after))
         if url.path == "/api/travel-folders":
             return self._json({"folders": self.app.travel_folders()})
+        if url.path == "/api/finished":
+            return self._json({"videos": [{"id": v["id"], "name": v["name"]} for v in self.app.finished_videos()]})
         if url.path == "/api/shorts":
             return self._json({"folders": self.app.shorts_list(), "deleted": self.app.deleted_list()})
         if url.path.startswith("/video/"):
@@ -1128,9 +1157,18 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 reply = self.app.make_long(str(data.get("source", "")).strip()[:300], str(data.get("facts") or "")[:12000],
                                            str(data.get("names") or "")[:3000], str(data.get("reference") or "")[:300],
-                                           float(data.get("seconds") or 0))
+                                           float(data.get("seconds") or 0), data.get("short") is True)
             except ValueError as e:
                 return self._json({"error": str(e) if "could not convert" not in str(e) else "bad number"}, 400)
+            return self._json({"ok": True, "reply": reply})
+        if url.path == "/api/make-clips":
+            try:
+                reply = self.app.make_clips(
+                    str(data.get("id", ""))[:200], int(data.get("num_clips") or 3), data.get("crop") if data.get("crop") in WEB_CROPS else "",
+                    str(data.get("watermark", "")).strip()[:60], footage_choice(data.get("broll_on"), str(data.get("broll", ""))[:3000]),
+                    str(data.get("model", "")).strip()[:100], str(data.get("reference") or "")[:300])
+            except ValueError as e:
+                return self._json({"error": str(e) if "invalid literal" not in str(e) else "bad number"}, 400)
             return self._json({"ok": True, "reply": reply})
         if url.path == "/api/make":
             try:
@@ -1140,7 +1178,7 @@ class Handler(BaseHTTPRequestHandler):
                     str(data.get("url", ""))[:300], num,
                     str(data.get("watermark", "")).strip()[:60],
                     str(data.get("section", "")).strip()[:30],
-                    crop if crop in ("auto", "auto-pro", "auto-full", "auto-clean", "face", "face-clean", "blur", "action", "raw") else "",
+                    crop if crop in WEB_CROPS else "",
                     footage_choice(data.get("broll_on"), str(data.get("broll", ""))[:3000]),
                     str(data.get("model", "")).strip()[:100], str(data.get("reference") or "")[:300])
             except ValueError as e:
@@ -1189,7 +1227,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True, "path": target})
         try:
             reply = self.app.make_from_file(
-                target, num, crop if crop in ("auto", "auto-pro", "auto-full", "auto-clean", "face", "face-clean", "blur", "action", "raw") else "", arg("watermark")[:60],
+                target, num, crop if crop in WEB_CROPS else "", arg("watermark")[:60],
                 footage_choice(arg("broll_on"), arg("broll")[:3000]), arg("model")[:100], arg("reference")[:300])
         except ValueError as e:
             return self._json({"error": str(e)}, 400)

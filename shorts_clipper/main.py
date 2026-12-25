@@ -151,7 +151,7 @@ def main() -> int:
     parser.add_argument("--live-minutes", type=float, default=None, help="If the link is live right now, record this many minutes (default: LIVE_RECORD_MINUTES or 20)")
     parser.add_argument("--full-download", action="store_true", help="YouTube: download the whole video first (default: audio first, then only the chosen clips)")
     parser.add_argument("--no-edit", action="store_true", help="Plain cut + crop only (no captions, hook, zoom, music)")
-    parser.add_argument("--crop", choices=["auto", "auto-pro", "auto-full", "auto-clean", "stack", "blur", "center", "face", "face-clean", "action", "raw", "pro", "face-pro", "action-pro"], default=None, help="Layout: pro = Pro edit, talking head or gaming found by itself; face-pro = Pro edit for a talking head (b-roll, stickers and memes clear of the face); action-pro = action scenes with the Pro edit; raw = the chosen moments cut out in the original frame, no captions or effects, for manual editing; action = gaming, Gemma watches the video and clips only fist fights, gunfights and cutscenes (facecam on top like auto, same look); auto (default) = facecam on top + gameplay below if a webcam overlay is found, else blur; gaming uses the fun look (captions, keyword pop-ups, emoji bursts, stickers, screen effects; no cards); auto-full = the same plus cards; auto-clean = captions + effects only (no keyword pop-ups, emoji, stickers or cards); blur = full frame on blurred background; center; face = follow speaker; face-clean = follow speaker, only captions, hook, zoom, sound and face effects (no keyword pop-ups, emoji, stickers or cards)")
+    parser.add_argument("--crop", choices=["auto", "auto-pro", "auto-full", "auto-clean", "stack", "blur", "center", "face", "face-clean", "action", "raw", "pro", "face-pro", "action-pro", "clean"], default=None, help="Layout: auto-pro = pro; clean = captions + effects only, talking head or gaming found by itself; pro = Pro edit, talking head or gaming found by itself; face-pro = Pro edit for a talking head (b-roll, stickers and memes clear of the face); action-pro = action scenes with the Pro edit; raw = the chosen moments cut out in the original frame, no captions or effects, for manual editing; action = gaming, Gemma watches the video and clips only fist fights, gunfights and cutscenes (facecam on top like auto, same look); auto (default) = facecam on top + gameplay below if a webcam overlay is found, else blur; gaming uses the fun look (captions, keyword pop-ups, emoji bursts, stickers, screen effects; no cards); auto-full = the same plus cards; auto-clean = captions + effects only (no keyword pop-ups, emoji, stickers or cards); blur = full frame on blurred background; center; face = follow speaker; face-clean = follow speaker, only captions, hook, zoom, sound and face effects (no keyword pop-ups, emoji, stickers or cards)")
     parser.add_argument("--full", action="store_true", help="Edit the whole video as one short, nothing cut out (up to 3 minutes)")
     parser.add_argument("--watch", default=None, metavar="FOLDER", help="Watch a folder (OBS replay buffer / recordings) and make shorts from every new video")
     parser.add_argument("--watch-interval", type=float, default=3.0, help="Seconds between folder checks in --watch mode")
@@ -175,16 +175,20 @@ def main() -> int:
     # keep the earlier edit (a setting in the environment still wins).
     if args.full:
         os.environ["FULL_VIDEO"] = "on"
+    # "auto-pro" looks at each short: a talking head gets the scenes, captions and b-roll of the Video edit, a stream the gaming edit.
     if args.crop in ("auto-pro", "pro", "face-pro", "action-pro"):
-        if args.crop in ("pro", "face-pro"):  # b-roll only shows on a talking head
+        if args.crop in ("auto-pro", "pro", "face-pro"):  # b-roll only shows on a talking head
             os.environ.setdefault("SHORTS_BROLL", "on")
-        args.crop = {"auto-pro": "auto", "face-pro": "face", "action-pro": "action"}.get(args.crop, "pro")
+        args.crop = {"face-pro": "face", "action-pro": "action"}.get(args.crop, "pro")
         os.environ["EDIT_LOOK"] = "fun"
         os.environ["PRO_EDIT"] = "on"
         for flag in ("COLD_OPEN", "LOOP_END", "SFX_PACK", "MEME_CUTAWAYS", "CAPTION_EMPHASIS", "COLOR_GRADE"):
             os.environ.setdefault(flag, "on")
     else:
         os.environ.setdefault("PRO_EDIT", "off")
+    if args.crop == "clean":
+        args.crop = "pro"  # only the finding of the video type; PRO_EDIT stays off
+        os.environ["EDIT_LOOK"] = "clean"
     if args.crop in ("auto-full", "auto-clean"):
         os.environ["EDIT_LOOK"] = "full" if args.crop == "auto-full" else "clean"
         args.crop = "auto"

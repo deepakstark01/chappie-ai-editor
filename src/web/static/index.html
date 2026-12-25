@@ -119,34 +119,46 @@
         <!-- new job -->
         <div class="card order-2 xl:order-1">
           <h3 class="label">New shorts</h3>
-          <div class="mb-4 flex gap-1 rounded-xl bg-panel2 p-1 text-sm">
-            <button type="button" class="src-tab flex-1 cursor-pointer rounded-lg py-2 font-semibold bg-panel text-accent" data-src="link">🔗 YouTube link</button>
-            <button type="button" class="src-tab flex-1 cursor-pointer rounded-lg py-2 text-dim" data-src="file">📁 Upload video</button>
-            <button type="button" class="src-tab flex-1 cursor-pointer rounded-lg py-2 text-dim" data-src="own">🎬 Video edit</button>
-            <button type="button" class="src-tab flex-1 cursor-pointer rounded-lg py-2 text-dim" data-src="travel">🏔️ Travel vlog</button>
+          <div class="mb-4">
+            <label class="label" for="f-kind">What to make</label>
+            <select id="f-kind" class="field !text-base font-semibold">
+              <option value="gaming">🎮 Gaming / stream</option>
+              <option value="long">🎬 Long video</option>
+              <option value="short">📱 Short video</option>
+              <option value="clips">✂️ Clips from my video</option>
+              <option value="travel">🏔️ Travel vlog</option>
+            </select>
+            <p id="f-kindhint" class="hint"></p>
           </div>
           <form id="jobform" class="grid grid-cols-[minmax(0,1fr)] gap-3.5">
             <div id="f-linkbox">
               <label class="label" for="f-url">YouTube link</label>
               <input id="f-url" class="field" placeholder="Video or live stream link" inputmode="url" autocomplete="off">
             </div>
-            <div id="f-filebox" class="hidden">
-              <label class="label" for="f-file">Video file</label>
+            <div id="f-filebox">
+              <div id="f-donebox" class="mb-3.5 hidden">
+                <label class="label" for="f-done">Video</label>
+                <select id="f-done" class="field"></select>
+                <p class="hint">Videos Chappie edited are cut from the footage without captions, so nothing shows twice.</p>
+              </div>
+              <div id="f-upbox">
+              <label class="label" id="f-filelabel" for="f-file">Video file</label>
               <input id="f-file" type="file" accept="video/*,.mkv" class="field !py-2 file:mr-3 file:rounded-lg file:border-0 file:bg-accent file:px-3 file:py-1.5 file:font-semibold file:text-accent-ink">
-              <p class="hint">The video goes to the PC and is edited there. Keep this page open while it uploads.</p>
+              <p class="hint">The video goes to the PC and is edited there. Keep this page open while it uploads. Best without captions on it: the shorts get their own.</p>
+              </div>
             </div>
             <div id="f-ownbox" class="hidden grid gap-3.5">
-              <p class="hint !mt-0">Any video you talk in: gaming, tech, news, reviews, stories. Edited fully on this PC: footage of what you name (a game, film, phone, place, person) with its own sound, captions, numbers and data cards. Your words are never cut, only long silences.</p>
+              <p id="o-about" class="hint !mt-0">Any video you talk in: gaming, tech, news, reviews, stories. Edited fully on this PC: footage of what you name (a game, film, phone, place, person) with its own sound, captions, numbers and data cards. Your words are never cut, only long silences.</p>
               <div>
                 <label class="label" for="o-file">Video file</label>
                 <input id="o-file" type="file" accept="video/*,.mkv" class="field !py-2 file:mr-3 file:rounded-lg file:border-0 file:bg-accent file:px-3 file:py-1.5 file:font-semibold file:text-accent-ink">
               </div>
-              <div>
+              <div id="o-pathbox">
                 <label class="label" for="o-path">Or a folder on the PC</label>
                 <input id="o-path" class="field" placeholder="D:\my video" autocomplete="off">
                 <p class="hint">Several clips are joined in the order of their names (1, 2, 3 …); a short first clip is the hook. A cleaned voice (Auphonic wav / mp3) in the same folder is used by itself.</p>
               </div>
-              <div>
+              <div id="o-factsbox">
                 <label class="label" for="o-facts">📊 Data for cards <span class="normal-case tracking-normal">(optional)</span></label>
                 <textarea id="o-facts" rows="4" maxlength="12000" class="field" placeholder="Paste a table or notes: prices, sales, dates, specs, scores …"></textarea>
                 <p class="hint">Shown as small cards beside you. Only figures that stand in your text are used.</p>
@@ -177,24 +189,10 @@
                 </select>
               </div>
             </div>
-            <div id="f-numrow" class="grid grid-cols-[88px_minmax(0,1fr)] gap-3">
+            <div id="f-numrow" class="grid grid-cols-[88px] gap-3">
               <div>
                 <label class="label" for="f-num">Shorts</label>
                 <input id="f-num" class="field text-center" type="number" min="1" max="60" value="3" inputmode="numeric">
-              </div>
-              <div id="f-cropbox">
-                <label class="label" for="f-crop">Video type</label>
-                <select id="f-crop" class="field">
-                  <option value="auto-pro">🔴 YouTube stream</option>
-                  <option value="auto">🎮 Gaming (facecam) – stickers &amp; emoji</option>
-                  <option value="auto-full">🎮 Gaming (facecam) – stickers, emoji + cards</option>
-                  <option value="auto-clean">🎮 Gaming (facecam) – clean (captions + effects)</option>
-                  <option value="action">🔫 Gaming – action scenes (fights, gunfights, cutscenes)</option>
-                  <option value="face">🗣️ Talking head / podcast</option>
-                  <option value="face-clean">✨ Talking head – clean (captions + effects)</option>
-                  <option value="blur">🖼️ Full frame, blurred</option>
-                  <option value="raw">✂️ Raw clips – no captions, no effects (for manual edit)</option>
-                </select>
               </div>
             </div>
             <div id="f-refbox" class="rounded-xl border border-line p-3.5">
@@ -215,8 +213,17 @@
               </button>
             </div>
             <details id="f-more" class="rounded-xl border border-line">
-              <summary class="flex cursor-pointer items-center gap-2 px-3.5 py-3 text-sm"><span class="chev text-dim transition">›</span> More options <span class="text-xs text-dim">channel name, part of the video</span></summary>
+              <summary class="flex cursor-pointer items-center gap-2 px-3.5 py-3 text-sm"><span class="chev text-dim transition">›</span> More options <span class="text-xs text-dim">edit, channel name, part of the video</span></summary>
               <div class="grid gap-3 border-t border-line p-3.5 md:grid-cols-2">
+                <div class="md:col-span-2">
+                  <label class="label" for="f-crop">Edit</label>
+                  <select id="f-crop" class="field">
+                    <option value="auto-pro">🔴 Pro – full edit, talking or gaming found by itself</option>
+                    <option value="action-pro">🔫 Action scenes – fights, gunfights, cutscenes</option>
+                    <option value="clean">✨ Clean – captions and light effects only</option>
+                    <option value="raw">✂️ Raw clips – no captions, no effects</option>
+                  </select>
+                </div>
                 <div>
                   <label class="label" for="f-wm">Channel name</label>
                   <input id="f-wm" class="field" placeholder="Empty = the link's own channel; none for a file" autocomplete="off">
@@ -230,7 +237,7 @@
             <div id="f-brollbox" class="hidden rounded-xl border border-line p-3.5">
               <label class="flex items-center gap-2 text-sm"><input type="checkbox" id="f-brollon" class="size-4 accent-[#ffb020]" checked> Add b-roll</label>
               <textarea id="f-broll" rows="3" class="field mt-2" placeholder="Empty = the AI searches YouTube itself&#10;Or your own links, one per line:&#10;Iron Man suit=https://youtu.be/ID?t=40"></textarea>
-              <p class="hint">Footage of what you talk about, cut in between. Your own links give better results (the AI's search can pick other creators' clips). <b>?t=40</b> = start at 40 s.</p>
+              <p class="hint">Footage of what you talk about, cut in between. Your own links give better results (the AI's search can pick other creators' clips). <b>?t=40</b> = start at 40 s. Only for talking videos.</p>
             </div>
             <button id="f-go" class="btn-primary w-full !py-3.5 text-base">Make shorts</button>
             <div id="f-barbox" class="hidden h-2 overflow-hidden rounded-full bg-panel2"><div id="f-bar" class="h-full w-0 rounded-full bg-accent transition-all"></div></div>
@@ -327,7 +334,7 @@ const show = (node, on) => {
   node.classList.toggle("hidden", !on);
   if (OVERLAYS[node.id]) node.classList.toggle(OVERLAYS[node.id], on);
 };
-let lastId = 0, timer = null, thinkEl = null, tab = "chat", src = "link", models = [], skills = {}, state = null;
+let lastId = 0, timer = null, thinkEl = null, tab = "chat", src = "gaming", models = [], skills = {}, state = null;
 let chatModel = "", editModel = "", logId = "", logTimer = null, toastTimer = null;
 
 function toast(text, bad) {
@@ -486,7 +493,7 @@ function bar(percent) {
 }
 function sourceName(s) { return (s || "").split(/[\\/]/).pop() || s; }
 function ago(ts) { const s = Date.now() / 1000 - ts; return s < 90 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 86400 ? Math.round(s / 3600) + " h ago" : new Date(ts * 1000).toLocaleDateString(); }
-const KIND = { face: "Talking head", "face-clean": "Talking head (clean)", blur: "Full frame", auto: "Gaming", "auto-pro": "YouTube stream", "auto-full": "Gaming (+ cards)", "auto-clean": "Gaming (clean)", action: "Gaming (action scenes)", long: "Long video edit (16:9)", travel: "Travel vlog (cinematic)", raw: "Raw clips" };
+const KIND = { face: "Talking head", "face-clean": "Talking head (clean)", blur: "Full frame", auto: "Gaming", "auto-pro": "Pro", "action-pro": "Action scenes", clean: "Clean", "auto-full": "Gaming (+ cards)", "auto-clean": "Gaming (clean)", action: "Gaming (action scenes)", long: "Long video", travel: "Travel vlog (cinematic)", raw: "Raw clips" };
 
 async function stopJob(job) {
   const running = job && job.state === "running";
@@ -529,7 +536,7 @@ function jobCard(j, running) {
     (running ? "bg-accent text-accent-ink" : "bg-line text-dim"), running ? "RUNNING" : "QUEUED"));
   const info = el("div", "min-w-0 flex-1");
   info.append(el("div", "truncate text-sm font-semibold", (j.label || sourceName(j.source))),
-    el("div", "mt-0.5 truncate text-xs text-dim", [j.crop === "long" ? "1 video" : j.num_clips + " shorts", (KIND[j.crop] || "Gaming") + (j.reference ? " + reference" : ""), j.model].join(" · ")));
+    el("div", "mt-0.5 truncate text-xs text-dim", [j.crop === "long" ? "1 video" : j.num_clips + " shorts", (j.short ? "Short video" : KIND[j.crop] || "Gaming") + (j.reference ? " + reference" : ""), j.model].join(" · ")));
   top.append(info); c.append(top);
   if (running) {
     const p = j.progress, box = el("div", "mt-3");
@@ -645,28 +652,44 @@ function openLog(id, quiet) { logId = id; $("#log-pick").value = id; loadLog(); 
 $("#log-pick").onchange = (e) => openLog(e.target.value, true);
 
 // ---------------------------------------------------------------- new job form
-document.querySelectorAll(".src-tab").forEach((b) => b.onclick = () => {
-  src = b.dataset.src;
-  document.querySelectorAll(".src-tab").forEach((x) => x.className = "src-tab flex-1 cursor-pointer rounded-lg py-2 " + (x === b ? "font-semibold bg-panel text-accent" : "text-dim"));
-  show($("#f-linkbox"), src === "link"); show($("#f-secbox"), src === "link"); show($("#f-filebox"), src === "file");
-  $("#f-go").textContent = src === "file" ? "Upload and make shorts" : "Make shorts";
-  const travel = src === "travel", own = src === "own";
-  show($("#f-travelbox"), travel); show($("#f-ownbox"), own); show($("#f-numrow"), !own);
-  if (own) $("#f-go").textContent = "Edit my video";
-  for (const id of ["#f-cropbox", "#f-modelbox", "#f-more"]) show($(id), !travel && !own);
-  showBroll(); showRef();
+const KINDS = { gaming: "Shorts from a stream or video: paste a link or pick a file.", long: "Your whole wide video, fully edited. Your words are never cut.",
+                short: "Your whole video as one short, up to 3 minutes. Nothing is cut out: captions, graphics, icons and footage are added.", clips: "The best moments of a longer video become shorts.", travel: "Cinematic shorts from a folder of travel clips." };
+$("#f-kind").onchange = () => {
+  src = $("#f-kind").value;
+  const own = src === "long" || src === "short", travel = src === "travel", cut = src === "gaming" || src === "clips";
+  $("#f-kindhint").textContent = KINDS[src];
+  show($("#f-linkbox"), src === "gaming"); show($("#f-secbox"), src === "gaming"); show($("#f-filebox"), cut);
+  show($("#f-travelbox"), travel); show($("#f-ownbox"), own); show($("#o-factsbox"), src === "long"); show($("#o-pathbox"), src === "long"); show($("#o-about"), src === "long");
+  show($("#f-numrow"), !own); show($("#f-modelbox"), cut); show($("#f-more"), cut); show($("#f-donebox"), false);
+  $("#f-filelabel").textContent = src === "gaming" ? "Or a video file" : "Video file";
+  $("#f-go").textContent = own ? "Edit my video" : "Make shorts";
+  showUpload(); showBroll(); showRef();
   if (travel) loadTravelFolders();
-});
-function showBroll() { show($("#f-brollbox"), src !== "travel" && src !== "own" && $("#f-crop").value.startsWith("face")); }
+  if (src === "clips") loadFinished();
+};
+async function loadFinished() {
+  const l = $("#f-done");
+  try {
+    const d = await api("/api/finished"), was = l.value; l.textContent = "";
+    for (const v of d.videos) l.append(new Option("🎬 " + v.name, v.id));
+    l.append(new Option("📁 Another video: upload it", ""));
+    if (was && [...l.options].some((o) => o.value === was)) l.value = was;
+    show($("#f-donebox"), src === "clips" && d.videos.length > 0);
+  } catch (err) { l.textContent = ""; }
+  showUpload();
+}
+function showUpload() { show($("#f-upbox"), src !== "clips" || !$("#f-done").value); }
+$("#f-done").onchange = showUpload;
+function showBroll() { show($("#f-brollbox"), (src === "gaming" || src === "clips") && $("#f-crop").value === "auto-pro"); }
 function showRef() {
-  const travel = src === "travel";
-  show($("#f-refbox"), travel || src === "own" || $("#f-crop").value !== "raw");  // raw clips have no edit to style
+  const travel = src === "travel", own = src === "long" || src === "short";
+  show($("#f-refbox"), travel || own || $("#f-crop").value !== "raw");  // raw clips have no edit to style
   $("#f-refsongbox").classList.toggle("flex", travel); $("#f-refsongbox").classList.toggle("hidden", !travel);
-  $("#f-refhint").textContent = src === "own" ? "The AI studies how it is edited and uses its techniques first. Empty = a new mix of styles for every video." : travel ? "Your clips on its cut times, with its layout, colours, letters intro and photo stack. Empty = the style picked above."
+  $("#f-refhint").textContent = own ? "The AI studies how it is edited and uses its techniques first. Empty = a new mix of styles for every video." : travel ? "Your clips on its cut times, with its layout, colours, letters intro and photo stack. Empty = the style picked above."
     : "The AI on this PC looks at it and copies its caption style, colours, emoji, memes and energy. Empty = the video type as it is.";
 }
 $("#f-crop").onchange = () => { showBroll(); showRef(); };
-showRef();
+$("#f-kind").onchange();
 async function loadTravelFolders() {
   try { const d = await api("/api/travel-folders"); const l = $("#f-folders"); l.textContent = ""; for (const f of d.folders) l.append(new Option(f, f)); }
   catch (err) {}
@@ -680,9 +703,10 @@ $("#jobform").onsubmit = async (e) => {
   e.preventDefault();
   const common = { num_clips: +$("#f-num").value || 3, crop: $("#f-crop").value, watermark: $("#f-wm").value,
                    broll_on: $("#f-brollon").checked ? "1" : "", broll: $("#f-broll").value, model: editModel,
-                   reference: src !== "travel" && src !== "own" && $("#f-crop").value === "raw" ? "" : $("#f-ref").value.trim() };
-  if (src === "link") {
-    if (!$("#f-url").value.trim()) return note("Paste a YouTube link first.", true);
+                   reference: (src === "gaming" || src === "clips") && $("#f-crop").value === "raw" ? "" : $("#f-ref").value.trim() };
+  if (src === "gaming" && !$("#f-url").value.trim() && !$("#f-file").files[0]) return note("Paste a link or pick a video file first.", true);
+  if (src === "gaming" && $("#f-url").value.trim()) {
+    if ($("#f-file").files[0]) return note("A link and a file are both there: remove one.", true);
     try { const r = await api("/api/make", { ...common, url: $("#f-url").value, section: $("#f-sec").value }); note(r.reply); toast(r.reply); clearJobTexts(); poll(); }
     catch (err) { if (err.message !== "login") note(err.message, true); }
     return;
@@ -693,13 +717,18 @@ $("#jobform").onsubmit = async (e) => {
     catch (err) { if (err.message !== "login") note(err.message, true); }
     return;
   }
-  const own = src === "own";
+  if (src === "clips" && $("#f-done").value) {
+    try { const r = await api("/api/make-clips", { ...common, id: $("#f-done").value }); note(r.reply); toast(r.reply); clearJobTexts(); poll(); }
+    catch (err) { if (err.message !== "login") note(err.message, true); }
+    return;
+  }
+  const own = src === "long" || src === "short";
   // the long texts of the form are read now: the upload can take a while
-  const long = own && { facts: $("#o-facts").value, names: $("#o-names").value, reference: common.reference, seconds: $("#o-sample").checked ? 60 : 0 };
+  const long = own && { short: src === "short", facts: src === "long" ? $("#o-facts").value : "", names: $("#o-names").value, reference: common.reference, seconds: $("#o-sample").checked ? 60 : 0 };
   const startLong = async (source) => { const r = await api("/api/make-long", { ...long, source }); note(r.reply); toast(r.reply); clearJobTexts(); poll(); };
   const file = $(own ? "#o-file" : "#f-file").files[0];
   if (own && !file) {
-    if (!$("#o-path").value.trim()) return note("Pick a video file or type a folder first.", true);
+    if (src === "short" || !$("#o-path").value.trim()) return note(src === "short" ? "Pick a video file first." : "Pick a video file or type a folder first.", true);
     try { await startLong($("#o-path").value); } catch (err) { if (err.message !== "login") note(err.message, true); }
     return;
   }

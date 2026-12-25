@@ -13,6 +13,7 @@ Crop modes (CROP_MODE in .env or --crop):
   * raw    — only the cut: original frame, no crop, captions or effects,
              for editing by hand.
 """
+import json
 import os
 import re
 import subprocess
@@ -215,6 +216,15 @@ def _reframe_face(in_path: str, out_path: str, aspect_ratio: str) -> str:
     return out_path
 
 
+def known_words(source: str) -> List[Dict]:
+    """The checked words of a video the long edit made (words.json beside its footage), [] for any other video."""
+    path = os.path.join(os.path.dirname(os.path.abspath(source or "")), "words.json")
+    if os.path.basename(source or "").lower() not in ("for_clips.mp4", "joined.mp4") or not os.path.isfile(path):
+        return []
+    with open(path, encoding="utf-8") as f:
+        return [w for w in json.load(f) if str(w.get("word") or "").strip()]
+
+
 def crop_clip_local(
     source_path: str,
     start_time: float,
@@ -246,19 +256,22 @@ def crop_clip_local(
     if edit and _ratio(aspect_ratio) < 1:
         from .editor import render_short
 
+        words = [dict(w, start=max(0.0, w["start"] - start_time), end=min(end_time, w["end"]) - start_time)
+                 for w in known_words(source_path) if w["start"] >= start_time - 0.05 and w["end"] <= end_time + 0.3] or None
+
         if mode == "face":
             # Face-follow first, then edit the already-vertical clip.
             tmp = out_path + ".face.mp4"
             try:
                 crop_clip_local(source_path, start_time, end_time, aspect_ratio, tmp, crop_mode="face", edit=False)
-                return render_short(tmp, 0.0, end_time - start_time, out_path, title=title, language=language)
+                return render_short(tmp, 0.0, end_time - start_time, out_path, title=title, language=language, words=words)
             finally:
                 if os.path.exists(tmp):
                     os.remove(tmp)
         return render_short(
             source_path, start_time, end_time, out_path, title=title,
             layout={"auto": "auto", "stack": "stack", "blur": "blur", "center": "center"}[mode],
-            language=language,
+            language=language, words=words,
         )
 
     if mode in ("blur", "auto", "stack"):

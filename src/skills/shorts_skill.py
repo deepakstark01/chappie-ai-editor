@@ -213,6 +213,7 @@ class ShortsSkill:
         broll=None,
         model: Optional[str] = None,
         reference: str = "",
+        no_broll: bool = False,
     ) -> str:
         """Start a shorts job. Returns the job id (raises ValueError if the source is unclear).
         `model`: the Ollama model that plans the edit (OLLAMA_MODEL for main.py); None = the .env default."""
@@ -222,7 +223,7 @@ class ShortsSkill:
         params = {
             "source": resolved,
             "num_clips": int(num_clips or self.defaults["num_clips"]),
-            "crop": crop if crop in ("auto", "auto-pro", "auto-full", "auto-clean", "stack", "blur", "center", "face", "face-clean", "action", "raw") else self.defaults["crop"],
+            "crop": crop if crop in ("auto", "auto-pro", "auto-full", "auto-clean", "stack", "blur", "center", "face", "face-clean", "action", "action-pro", "clean", "raw") else self.defaults["crop"],
             "language": language or self.defaults["language"],
             "live_minutes": float(live_minutes or self.defaults["live_minutes"]),
             "section": section_range.replace(" ", "") if section_range else None,
@@ -232,6 +233,7 @@ class ShortsSkill:
             "broll": broll_sources(broll, user_text, resolved),
             "model": model or "",
             "reference": reference_link(reference),
+            "no_broll": bool(no_broll),
         }
         return self.start_saved(params, wait=wait)
 
@@ -250,7 +252,7 @@ class ShortsSkill:
                                  "reference": reference_link(reference), "ref_song": bool(ref_song),
                                  "travel_style": "classic" if style == "classic" else "auto"})
 
-    def make_long(self, source: str, facts: str = "", names: str = "", reference: str = "", seconds: float = 0) -> str:
+    def make_long(self, source: str, facts: str = "", names: str = "", reference: str = "", seconds: float = 0, short: bool = False) -> str:
         """The user's own long talking video (one file, or a folder of clips) edited as a wide video (tools/long_video.py)."""
         source = (source or "").strip().strip('"')
         if not re.match(r"^[A-Za-z]:[\\/]", source) or not os.path.exists(source):
@@ -261,7 +263,7 @@ class ShortsSkill:
                 raise ValueError("No video directly in that folder.")
         elif os.path.splitext(source)[1].lower() not in OWN_VIDEO:
             raise ValueError("That is not a video file.")
-        return self.start_saved({"source": source, "num_clips": 1, "crop": "long", "facts": str(facts or "").strip()[:12000],
+        return self.start_saved({"source": source, "num_clips": 1, "crop": "long", "short": bool(short), "facts": str(facts or "").strip()[:12000],
                                  "names": str(names or "").strip()[:3000], "reference": reference_link(reference),
                                  "seconds": max(0, min(600, int(seconds or 0)))})
 
@@ -306,10 +308,11 @@ class ShortsSkill:
 
     def _env_for(self, p: Dict) -> Optional[Dict[str, str]]:
         if p.get("crop") == "long":
-            return {"LONG_FACTS": p.get("facts") or "", "LONG_NAMES": p.get("names") or ""}
+            return {"LONG_KIND": "short" if p.get("short") else "", "LONG_FACTS": p.get("facts") or "", "LONG_NAMES": p.get("names") or ""}
+        env = {"SHORTS_BROLL": "off"} if p.get("no_broll") else {}
         if p.get("model") != "gemma4:12b":
-            return None
-        return {"OLLAMA_MODEL": p["model"], "CAPTION_CHECK_LLM": os.getenv("CAPTION_CHECK_LLM") or "gemma4:12b"}
+            return env or None
+        return {**env, "OLLAMA_MODEL": p["model"], "CAPTION_CHECK_LLM": os.getenv("CAPTION_CHECK_LLM") or "gemma4:12b"}
 
     def start_saved(self, params: Dict, wait: bool = False, job_id: Optional[str] = None) -> str:
         if job_id is None:

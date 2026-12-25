@@ -18,6 +18,7 @@ from . import compose as co
 from . import design
 from . import editor as ed
 from . import video_edit as ve
+from .signs import signs
 
 FPS, W, H = 30, 1920, 1080
 # joined clips have tiny holes between their sounds: they are kept as silence, or the voice would slowly run ahead of the picture
@@ -464,63 +465,6 @@ def numbers(words: List[Dict], moments: List[Dict], end: float) -> List[Dict]:
         out.append({"a": i, "b": j, "t": t, "d": round(d * FPS) / FPS, "mode": "number", "idea": "", "how": {}, "games": [], "icon": "", "clip": "",
                     "wish": {"strong": " ".join(x for x in said.split() if x.isdigit()), "layout": "inline", "paint": "", "move": ""},
                     "art": {"accent": random.choice(("#FFD60A", "#FF8A1F", "#4CC2FF")), "font": "", "second": "", "screen": said}})
-    return out
-
-
-# places and things people talk about -> their sign, drawn by motion/src/edit/Pin.tsx
-SOCIAL = {"instagram": r"insta(?:gram)?", "youtube": r"you ?tube", "facebook": r"facebook|fb", "whatsapp": r"whats ?app", "discord": r"discord", "twitch": r"twitch", "telegram": r"telegram",
-          "tiktok": r"tik ?tok", "x": r"twitter", "clip": r"clips?|reels?|shorts",
-          "like": r"like (?:kar|karo|karna|karke|button)", "share": r"share (?:kar|karo|karna|karke)", "subscribe": r"subscribe|bell icon"}
-SIGNS = {"comment": r"comments?", "Clapperboard": r"trailers?"}
-
-
-def signs(words: List[Dict], moments: List[Dict], end: float, footage: List[Dict] = []) -> List[Dict]:
-    """Instagram, YouTube, clips, comments ... said by name get their sign at that word: several said together come one after the other.
-    Free place: top right beside the head; while a card of data stands on the left, on that card. Never over another graphic."""
-    text, starts = "", []
-    for w in words:
-        starts.append(len(text))
-        text += ve._bare(w["text"]) + " "
-    hits = []
-    for table, group in ((SOCIAL, "social"), (SIGNS, "sign")):
-        for key, rx in table.items():
-            for h in re.finditer(rf"\b(?:{rx})\b", text, re.I):
-                i = max(n for n, x in enumerate(starts) if x <= h.start())
-                hits.append((words[i]["start"], group, key, i))
-    hits.sort()
-    out: List[Dict] = []
-    k = 0
-    while k < len(hits):
-        t0, group, key, i = hits[k]
-        together = [hits[k]]
-        while group == "social" and k + 1 < len(hits) and hits[k + 1][1] == "social" and hits[k + 1][0] - together[-1][0] < 2.6 and len(together) < 4:
-            k += 1
-            if hits[k][2] not in [x[2] for x in together]:
-                together.append(hits[k])
-        k += 1
-        named = any(x[2] in SOCIAL and x[2] != "clip" for x in together)
-        t = round(max(0.0, t0 - 0.15) * FPS) / FPS
-        if out and t < out[-1]["t"] + out[-1]["d"] + (0.3 if named else 6.0) or any(o["key"] == key and t - o["t"] < (20 if named or key == "comment" else 60) for o in out):
-            continue
-        card = next((m for m in moments if m["mode"] == "fact" and m["t"] + 1.5 <= t and together[-1][0] + 1.0 < m["t"] + m["d"]), None)
-        if card and group != "social" or any(m is not card and m["t"] <= t < m["t"] + m["d"] for m in moments):
-            continue
-        if group == "sign" and key != "comment" and any(f["t"] - 0.6 < t < f["t"] + f["d"] for f in footage):
-            continue  # the trailer itself is on the screen
-        stop = min([m["t"] for m in moments if m["t"] > t] + [end])
-        if card:
-            stop = min(stop, card["t"] + card["d"] - 0.6)
-        d = round(min(together[-1][0] - t + (1.9 if group == "social" else 2.4), stop - t - 0.05) * FPS) / FPS
-        if d < 1.3:
-            continue
-        pin = {"t": t, "d": d, "key": key, "mode": "pin", "at": [82, 94] if card else [1190, 30],
-               "props": {"kind": "panel" if card else "social" if group == "social" else "comment" if key == "comment" else "icon", "d": d, "accent": ("#FFD60A", "#4CC2FF")[len(out) % 2]}}
-        if group == "social":
-            pin["props"]["items"] = [{"id": x[2], "t": round(max(0.0, x[0] - 0.12 - t), 2)} for x in together]
-        elif key != "comment":
-            pin["props"]["icon"] = key
-        out.append(pin)
-        print(f"[long] {t:.0f}s sign: {', '.join(x[2] for x in together)}", flush=True)
     return out
 
 

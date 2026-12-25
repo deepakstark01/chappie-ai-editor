@@ -1738,7 +1738,7 @@ def render_short(
         clear = face_occ + [(b["t"] - 0.2, b["t"] + b["d"] + 0.2, 0, 0, OUT_W, OUT_H, "b-roll") for b in broll_items]
 
         # Video edit: scenes, captions and look of its own (video_edit.py); the layers below are for shorts
-        if full and pro and vertical and words and os.getenv("VIDEO_EDIT", "on").strip().lower() == "on":
+        if pro and vertical and words and os.getenv("VIDEO_EDIT", "on").strip().lower() == "on":
             from . import video_edit
 
             clips = [dict(b, file=os.path.join(work, b["file"])) for b in broll_items]
@@ -1746,12 +1746,17 @@ def render_short(
                                  grade_filter(grade_look, FACECAM_STRENGTH), os.path.join(work, "mark.png") if mark else None,
                                  mark_text or "", face_occ, applied):
                 applied["duration"] = duration
+                moved = [(a - 0.1, b + 0.1) for a, b in applied.get("footage_at", [])]  # the edit placed the footage anew
+                if cold and any(cold["start"] < b1 and cold["end"] > b0 for b0, b1 in moved):
+                    cold = pick_cold_open(clip_src, clip_start, duration, words, beats, not_before=0.5, blocked=moved)
                 if cold:
                     done = hook_loop_pass(os.path.abspath(out_path), work, fps, cold, False)
                     if done:
+                        globals()["_COLD_OPEN_USED"] = True
                         applied.update(cold_open=f"peak {cold['peak']:.1f}s + rewind", timeline_shift=done["shift"],
                                        duration=done["duration"])
-                _remember_cold_open(bool(applied.get("cold_open")))
+                if full:
+                    _remember_cold_open(bool(applied.get("cold_open")))
                 return applied
             print("[video edit] not possible here: edited like a short instead", flush=True)
 
@@ -1893,6 +1898,21 @@ def render_short(
             if meme_items:
                 applied["memes"] = [f"{m['label']} ({m['tag']})@{m['t']:.1f}s: {m['why']}" for m in meme_items]
 
+        # 4d. Instagram, YouTube, "subscribe karo" ... said by name: a small sign at the top of the game, at most two a short
+        sign_items: List[Dict] = []
+        if pro and not clean_look and words and MOTION_GFX:
+            from . import fun_pass, signs as sg
+
+            lay = props or {"width": OUT_W, "height": OUT_H, "gameTop": pos["game"][0], "gameHeight": pos["game"][1], "captionY": pos["caption_y"]}
+            occ = fun_pass._occupied(lay, [], [(p["start"], p["end"]) for p in fx_plan]) + clear
+            occ += [(s["t"], s["t"] + s["d"], s["x"], s["y"], s["x"] + s["size"], s["y"] + s["size"] * 1.4) for s in fun["stickers"] if "x" in s]
+            y = int(pos["game"][0] + 30) if cam else 420
+            sign_items = sg.for_short(words, duration, [(OUT_W - 400, y, 0.55), (15, y, 0.55), (int(OUT_W / 2 - 192), y, 0.55)], occ, work, most=2,
+                                      blocked=[(0, (min(HOOK_SECONDS, duration) + 0.3) if hook else 0.5)] + [(m["t"], m["t"] + m["d"]) for m in meme_items]
+                                      + [(i["start"], i["start"] + i["frames"] / 30) for i in opus_items])
+            if sign_items:
+                applied["signs"] = [f"{s['key']}@{s['t']:.1f}s" for s in sign_items]
+
         # 5. sound: whoosh into each punch-in, boom on the big hit, the emotion's sound on each emoji /
         # sticker / mark, an impact on each keyword
         sfx_path = None
@@ -1910,7 +1930,7 @@ def render_short(
             pops = (([0.05] if hook else []) + [k["t"] for k in moments["keywords"]]
                     + [e["t"] for e in moments["emojis"] if e["t"] not in meme_times]
                     + [m["t"] for m in moments["marks"]] + [s["t"] for s in fun["stickers"]]
-                    + [m["t"] for m in meme_items])
+                    + [m["t"] for m in meme_items] + [s["t"] for s in sign_items])
             fx, used = build_sfx_track(duration, whooshes, hits, pops,
                                        funny=memes["funny"], wait=memes["wait"], events=events, pack=pack,
                                        outro=not loop_on)
@@ -1956,6 +1976,10 @@ def render_short(
             inputs += ["-i", m["path"]]
             meme_inputs.append(idx)
             idx += 1
+        sign_idx = idx
+        for s in sign_items:
+            inputs += ["-i", s["file"]]
+            idx += 1
         inputs += ["-f", "lavfi", "-i", f"color=c=0xFFE500:s={OUT_W}x12:r={fps}:d={duration:.3f}"]
         bar_idx, idx = idx, idx + 1
         if track:
@@ -1994,6 +2018,9 @@ def render_short(
             from . import meme_pass
 
             piece, last = meme_pass.filters(meme_items, meme_inputs, last)
+            chain += piece
+        if sign_items:
+            piece, last = sg.overlay(sign_items, sign_idx, last)
             chain += piece
         flash = "".join(f",eq=brightness=0.35:enable='between(t,{h:.2f},{h + 0.07:.2f})'" for h in hits)
         # white flash in; a looping short without a cold open starts on a real frame (it is the loop seam)
