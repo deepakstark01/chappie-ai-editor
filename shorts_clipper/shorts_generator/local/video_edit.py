@@ -722,7 +722,7 @@ def design_all(scenes: List[Dict], words: List[Dict], p: Dict, sight: Dict, ref:
             print(f"[design] {s['t']:.1f}s keeps the {'earlier' if s['page'] is was[0] else 'corrected'} design ({was[2]:.1f} -> {got[0]:.1f})", flush=True)
 
     # better the speaker or the footage than a weak graphic
-    weak = [s for s in done if now[id(s)][0] < 4 and not s.get("say")]
+    weak = [s for s in done if now[id(s)][0] < 5 and not s.get("say")]
     for s in weak:
         print(f"[design] {s['t']:.1f}s left out: {now[id(s)][0]:.1f} points", flush=True)
     done = [s for s in done if s not in weak]
