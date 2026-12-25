@@ -1,0 +1,216 @@
+{
+ "LyAoEo4NnDc": {
+  "techniques": [
+   {
+    "name": "Dynamic Text Overlay",
+    "look": "Large, bold white sans-serif font centered or slightly offset over the speaker's chest/shoulder area.",
+    "use": "Strong claims or key thematic words (e.g., 'QUALITY', 'INCORPORATE')."
+   },
+   {
+    "name": "Color Tint Overlay",
+    "look": "A solid lime green wash over the entire frame, maintaining the speaker's visibility.",
+    "use": "Emphasizing a specific point or creating a visual break for a 'wins' moment."
+   },
+   {
+    "name": "Graphic Pop-up",
+    "look": "A rounded rectangular bubble with a red heart icon and a number, positioned at the bottom center.",
+    "use": "Representing a specific metric, like likes or a numerical value."
+   },
+   {
+    "name": "Digital Matrix Effect",
+    "look": "A falling green/gold binary-style code overlaying the speaker's face and background.",
+    "use": "Visualizing complex data, technology, or a 'system' concept."
+   },
+   {
+    "name": "Split/Contrast Frame",
+    "look": "Juxtaposition of text and speaker with varying background clarity (blurred vs. sharp).",
+    "use": "Contrasting two different ideas or showing a transition in thought."
+   }
+  ],
+  "captions": "Small white sans-serif text inside rounded black/white bubbles near the speaker's mouth.",
+  "feel": "Fast-paced, high-energy, modern, informative."
+ },
+ "MoVlt-ptxIk": {
+  "techniques": [
+   {
+    "name": "Full-screen text",
+    "look": "Large, bold sans-serif font centered on a solid cream or white background, occupying the entire frame.",
+    "use": "A strong claim or a single emphatic word."
+   },
+   {
+    "name": "Split-screen overlay",
+    "look": "The speaker is positioned on one side (left or right) while the other half features a solid color block or a different visual.",
+    "use": "A contrast or a shift in topic."
+   },
+   {
+    "name": "Dynamic text overlay",
+    "look": "Small, white sans-serif text placed directly over the speaker's body or the background, often in a single line.",
+    "use": "Natural speech flow or a specific detail."
+   },
+   {
+    "name": "Graphic text block",
+    "look": "Text contained within a colored rectangle (blue/red) overlaid on a video of the speaker.",
+    "use": "A key concept or a specific term."
+   }
+  ],
+  "captions": "Small white sans-serif text overlaid on the speaker's chest or background.",
+  "feel": "Clean, modern, and highly structured."
+ },
+ "U19CfIxYJQs": {
+  "techniques": [
+   {
+    "name": "Split Screen Overlay",
+    "look": "Speaker on one side, graphic or text on the other; high contrast black/white/red colors; bold sans-serif font.",
+    "use": "A strong claim or a core concept definition."
+   },
+   {
+    "name": "Dynamic Text Pop-ups",
+    "look": "Single words or short phrases appearing over the speaker's chest or face; white text with slight drop shadow.",
+    "use": "A list or a step-by-step sequence of actions."
+   },
+   {
+    "name": "Graphic Illustration",
+    "look": "Stylized line art (e.g., hands holding money) integrated into the frame; monochromatic style.",
+    "use": "A conceptual metaphor or a specific action."
+   },
+   {
+    "name": "Data Visualization",
+    "look": "A glowing green line graph overlaid on a dark background; high-contrast colors.",
+    "use": "A trend, a number, or a growth metric."
+   },
+   {
+    "name": "Object Insertion",
+    "look": "Photorealistic images of items (purses, houses) superimposed over the speaker's body.",
+    "use": "A concrete example or a physical asset."
+   }
+  ],
+  "captions": "White sans-serif text centered or bottom-aligned over the speaker's torso.",
+  "feel": "Urgent, educational, and high-energy."
+ },
+ "aTF6WGVsNH8": {
+  "techniques": [
+   {
+    "name": "Dynamic Text Overlays",
+    "look": "Large, bold sans-serif and serif fonts in white and orange, varying sizes, centered or left-aligned over dark backgrounds.",
+    "use": "Strong claims and emphatic statements."
+   },
+   {
+    "name": "Circular Masking",
+    "look": "Content (logos, icons, or text) encased in a glowing orange circle with a soft outer glow.",
+    "use": "Highlighting specific brands or key icons."
+   },
+   {
+    "name": "Motion Graphics Elements",
+    "look": "Abstract orange shapes, lines, and 'X' symbols floating around the main subject.",
+    "use": "Adding visual energy and movement to transitions."
+   },
+   {
+    "name": "Split Screen / Layouts",
+    "look": "Divided frames showing UI elements (like Claude or After Effects) next to large text or logos.",
+    "use": "Comparing tools or showing software interfaces."
+   },
+   {
+    "name": "Contrast Typography",
+    "look": "Mixing thin, elegant serif fonts with heavy, blocky sans-serif fonts in white against black.",
+    "use": "Emphasizing contrast or emotional shifts."
+   }
+  ],
+  "captions": "None",
+  "feel": "High energy, sleek, modern, bold."
+ },
+ "rii5YptGx2g": {
+  "techniques": [
+   {
+    "name": "Split Screen Layout",
+    "look": "Vertical panels dividing the screen into 2 or 3 sections, showing different angles or scenes simultaneously.",
+    "use": "To show a contrast between a speaker's face and a cinematic B-roll shot."
+   },
+   {
+    "name": "Dynamic Text Overlay",
+    "look": "Large, bold, sans-serif white text centered over the speaker's chest or the background.",
+    "use": "To emphasize key emotional keywords or core concepts in a sentence."
+   }
+  ],
+  "captions": "Large, bold, white sans-serif text centered on the lower-middle of the frame.",
+  "feel": "Dramatic, intense, and highly polished."
+ },
+ "vkQXGPUVsfs": {
+  "techniques": [
+   {
+    "name": "Split Screen Layout",
+    "look": "Vertical division of the frame, often with a white background on one side and a product or graphic on the other.",
+    "use": "A contrast or comparison between two different products or concepts."
+   },
+   {
+    "name": "Dynamic Product Overlay",
+    "look": "Product cans (Red Bull, Monster) placed at various angles, sometimes overlapping text or decorative elements like ribbons.",
+    "use": "A strong claim or brand identification."
+   },
+   {
+    "name": "Minimalist Typography",
+    "look": "Sans-serif font, all lowercase or sentence case, centered or left-aligned, white or black color.",
+    "use": "A list or a series of short, punchy statements."
+   },
+   {
+    "name": "Graphic Element Accents",
+    "look": "Black floral/leaf silhouettes and thin white lines used as decorative borders or background textures.",
+    "use": "An emotion or to create a sophisticated, high-end aesthetic."
+   },
+   {
+    "name": "Progressive Visual Build",
+    "look": "The bottom row shows a sequence where more items (Sugar, Coffee, Ingredients) are added to the frame one by one.",
+    "use": "A list or a step-by-step breakdown."
+   }
+  ],
+  "captions": "None",
+  "feel": "Clean, modern, and sophisticated."
+ },
+ "LVaGwcafmWM": {
+  "techniques": [
+   {
+    "name": "Picture-in-Picture",
+    "look": "Small rectangular video overlay in the top left corner, showing gameplay footage with a semi-transparent black background and white text.",
+    "use": "A named game or specific gameplay moment being discussed."
+   }
+  ],
+  "captions": "None",
+  "feel": "Dynamic, informative, and highly engaging."
+ },
+ "3wd7pBjXK-c": {
+  "techniques": [
+   {
+    "name": "Picture-in-Picture",
+    "look": "Small circular or rectangular overlay of the speaker's face in the corner of a full-screen software demo, maintaining the speaker's presence.",
+    "use": "A software walkthrough or live demonstration."
+   },
+   {
+    "name": "Full Screen Overlay",
+    "look": "A large, centered screenshot of a website or application interface covering most of the frame, often with a slight drop shadow.",
+    "use": "Showing a specific website, a product page, or a complex UI."
+   },
+   {
+    "name": "Split Screen Layout",
+    "look": "A vertical or horizontal division where the speaker is on one side and a list or code block is on the other.",
+    "use": "Comparing two items or showing a list of features/requirements."
+   }
+  ],
+  "captions": "none",
+  "feel": "Informative, clean, and highly structured."
+ },
+ "P4OfLDG2P-4": {
+  "techniques": [
+   {
+    "name": "Split Screen",
+    "look": "Side-by-side comparison of a person's face and a game scene, equal proportions.",
+    "use": "Reacting to a specific moment in real-time"
+   },
+   {
+    "name": "Game UI Overlay",
+    "look": "Promotional graphics with bold white and yellow text, 'Pre-Order' buttons, and high-contrast logos.",
+    "use": "Introducing a new game or product"
+   }
+  ],
+  "captions": "none",
+  "feel": "Dynamic, informative, and highly engaging"
+ }
+}

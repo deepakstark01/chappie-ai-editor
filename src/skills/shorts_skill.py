@@ -25,6 +25,7 @@ from src.utils.logger import get_logger
 logger = get_logger("shorts_skill")
 
 VIDEO_EXTS = {".mp4", ".mkv", ".mov", ".flv", ".ts", ".webm"}
+OWN_VIDEO = {".mp4", ".mov", ".mkv", ".webm", ".m4v"}
 YOUTUBE_URL_RE = re.compile(r"https?://(?:www\.|m\.)?(?:youtube\.com|youtu\.be)/\S+", re.IGNORECASE)
 REFERENCE_RE = re.compile(r"^https://(?:(?:www\.|m\.)?youtube\.com|youtu\.be|(?:www\.)?instagram\.com)/[^\s\"'<>]{3,250}$", re.IGNORECASE)
 SECTION_RE = re.compile(r"^\d{1,2}(?::\d{1,2}){0,2}-\d{1,2}(?::\d{1,2}){0,2}$")
@@ -249,7 +250,29 @@ class ShortsSkill:
                                  "reference": reference_link(reference), "ref_song": bool(ref_song),
                                  "travel_style": "classic" if style == "classic" else "auto"})
 
+    def make_long(self, source: str, facts: str = "", names: str = "", reference: str = "", seconds: float = 0) -> str:
+        """The user's own long talking video (one file, or a folder of clips) edited as a wide video (tools/long_video.py)."""
+        source = (source or "").strip().strip('"')
+        if not re.match(r"^[A-Za-z]:[\\/]", source) or not os.path.exists(source):
+            raise ValueError("Video or folder not found on the PC. Example: D:\\my video")
+        source = os.path.abspath(source)
+        if os.path.isdir(source):
+            if not any(os.path.splitext(n)[1].lower() in OWN_VIDEO for n in os.listdir(source)):
+                raise ValueError("No video directly in that folder.")
+        elif os.path.splitext(source)[1].lower() not in OWN_VIDEO:
+            raise ValueError("That is not a video file.")
+        return self.start_saved({"source": source, "num_clips": 1, "crop": "long", "facts": str(facts or "").strip()[:12000],
+                                 "names": str(names or "").strip()[:3000], "reference": reference_link(reference),
+                                 "seconds": max(0, min(600, int(seconds or 0)))})
+
     def _args_for(self, p: Dict) -> List[str]:
+        if p.get("crop") == "long":
+            args = [self.python, os.path.join("tools", "long_video.py"), p["source"]]
+            if p.get("seconds"):
+                args += ["--seconds", str(p["seconds"])]
+            if p.get("reference"):
+                args += ["--reference", p["reference"]]
+            return args
         if p.get("crop") == "travel":
             # "--title=..." so a title that starts with "-" is not read as a flag
             args = [self.python, os.path.join("tools", "travel_cinematic.py"), p["source"],
@@ -282,6 +305,8 @@ class ShortsSkill:
         return args
 
     def _env_for(self, p: Dict) -> Optional[Dict[str, str]]:
+        if p.get("crop") == "long":
+            return {"LONG_FACTS": p.get("facts") or "", "LONG_NAMES": p.get("names") or ""}
         if p.get("model") != "gemma4:12b":
             return None
         return {"OLLAMA_MODEL": p["model"], "CAPTION_CHECK_LLM": os.getenv("CAPTION_CHECK_LLM") or "gemma4:12b"}

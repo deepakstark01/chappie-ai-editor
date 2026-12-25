@@ -185,6 +185,7 @@ def footage_note(footage) -> str:
 
 # --------------------------------------------------------------------------- progress
 CLIP_RE = re.compile(r"\[clip/local\] (\d+)/(\d+)")
+LONG_RE = re.compile(r"\[long\] progress (\d+)([^\n]*)")
 ACTION_RE = re.compile(r"\[action\] Gemma is watching part (\d+)/(\d+)")
 SCAN_RE = re.compile(r"\[scan (\d+)/(\d+)\]")
 CHUNK_RE = re.compile(r"\[highlights\] chunk (\d+)/(\d+)")
@@ -214,6 +215,9 @@ def read_tail(path: str, size: int = 300_000) -> str:
 
 def parse_progress(text: str) -> Dict[str, Any]:
     """Where a shorts run is, read from its log: stage, short i of n, rough percent."""
+    steps = LONG_RE.findall(text)
+    if steps:
+        return {"stage": "long", "percent": min(99, int(steps[-1][0])), "what": steps[-1][1].strip()[:60]}
     clips = CLIP_RE.findall(text)
     if clips:
         i, n = int(clips[-1][0]), max(1, int(clips[-1][1]))
@@ -299,7 +303,7 @@ class ExternalRuns:
 
     def check(self) -> bool:
         cmd = ("Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | "
-               "Where-Object { $_.CommandLine -match 'main\\.py|travel_cinematic\\.py' } | "
+               "Where-Object { $_.CommandLine -match 'main\\.py|travel_cinematic\\.py|long_video\\.py' } | "
                "ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId)\" }")
         try:
             out = subprocess.run(
@@ -602,6 +606,13 @@ class App:
         self.bot.shorts.make_travel(folder, num_clips, title, sub, reference, ref_song, style)
         self.add_message("user", f"{num_clips} travel shorts: {folder}")
         reply = self._queued_reply("Travel job added.")
+        self.add_message("chappie", reply)
+        return reply
+
+    def make_long(self, source: str, facts: str = "", names: str = "", reference: str = "", seconds: float = 0) -> str:
+        self.bot.shorts.make_long(source, facts, names, reference, seconds)
+        self.add_message("user", f"Long video edit: {os.path.basename(source.rstrip(chr(92) + '/')) or source}")
+        reply = self._queued_reply("Long video job added.")
         self.add_message("chappie", reply)
         return reply
 
@@ -1113,6 +1124,14 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as e:
                 return self._json({"error": str(e) if "invalid literal" not in str(e) else "bad number"}, 400)
             return self._json({"ok": True, "reply": reply})
+        if url.path == "/api/make-long":
+            try:
+                reply = self.app.make_long(str(data.get("source", "")).strip()[:300], str(data.get("facts") or "")[:12000],
+                                           str(data.get("names") or "")[:3000], str(data.get("reference") or "")[:300],
+                                           float(data.get("seconds") or 0))
+            except ValueError as e:
+                return self._json({"error": str(e) if "could not convert" not in str(e) else "bad number"}, 400)
+            return self._json({"ok": True, "reply": reply})
         if url.path == "/api/make":
             try:
                 num = int(data.get("num_clips") or 3)
@@ -1166,6 +1185,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": "The upload stopped halfway."}, 400)
         self.close_connection = False
         crop = arg("crop")
+        if crop == "file-only":  # the page starts the long edit itself, with its longer texts
+            return self._json({"ok": True, "path": target})
         try:
             reply = self.app.make_from_file(
                 target, num, crop if crop in ("auto", "auto-pro", "auto-full", "auto-clean", "face", "face-clean", "blur", "action", "raw") else "", arg("watermark")[:60],

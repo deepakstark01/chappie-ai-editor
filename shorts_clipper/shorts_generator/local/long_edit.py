@@ -531,12 +531,26 @@ def captions(words: List[Dict], moments: List[Dict], end: float, names: Dict[str
     return out
 
 
-def _draw(items: List[Dict], assets: str, work: str, stills: bool) -> str:
+def progress(percent: float, what: str = "") -> None:
+    print(f"[long] progress {percent:.0f} {what}".rstrip(), flush=True)
+
+
+def _draw(items: List[Dict], assets: str, work: str, stills: bool, span: Tuple[int, int] = (0, 0)) -> str:
     path = os.path.join(work, "draw.json")
     with open(path, "w", encoding="utf-8") as f:
         json.dump({"assets": assets, "stills": stills, "items": items}, f, ensure_ascii=False)
     ve._free_memory()
-    return _run(["node", "render_long.mjs", path], cwd=ve.MOTION_DIR)
+    p, log = subprocess.Popen(["node", "render_long.mjs", path], cwd=ve.MOTION_DIR, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace"), []
+    for line in p.stdout:
+        log.append(line)
+        if line.startswith("DONE "):  # noted at once: a stopped run keeps every finished one
+            if not stills:
+                open(line[5:].strip() + ".ok", "w").close()
+            n = sum(x.startswith("DONE ") for x in log)
+            progress(span[0] + (span[1] - span[0]) * n / len(items), f"graphics {n}/{len(items)}")
+    if p.wait():
+        raise RuntimeError("graphics not drawn: " + "".join(log)[-600:])
+    return "".join(log)
 
 
 def _props(m: Dict) -> Dict:
@@ -799,6 +813,7 @@ def edit(folder: str, upto: Optional[float] = None) -> str:
     found = _load(work, "mentions.json", lambda: mentions(words, info["names"], info["also"]))
     print("[long] named: " + ", ".join(f"{m['key']}@{words[m['i']]['start']:.0f}" for m in found), flush=True)
     end = total / FPS
+    progress(24, "planning the edit")
     footage = _load(work, "footage.json", lambda: place_footage(found, pool, words, end, hook_end))
     print(f"[long] {len(footage)} pieces of footage, {sum(f['d'] for f in footage):.0f} s", flush=True)
     cards = fact_cards(info.get("facts", {}), found, footage, words, keep, end, hook_end)
@@ -823,7 +838,7 @@ def edit(folder: str, upto: Optional[float] = None) -> str:
     files = [os.path.join(work, f"g_{n:03d}.mov") for n in range(len(moments))]
     todo = [{"file": f, "props": _props(m)} for n, (f, m) in enumerate(zip(files, moments)) if not os.path.isfile(f + ".ok")]
     if todo:
-        log = _draw(todo, os.path.join(work, "assets"), work, False)
+        log = _draw(todo, os.path.join(work, "assets"), work, False, (28, 70))
         for f in re.findall(r"DONE (.+\.mov)", log):
             open(f.strip() + ".ok", "w").close()
         for line in re.findall(r"BROKEN .*", log):
@@ -832,6 +847,7 @@ def edit(folder: str, upto: Optional[float] = None) -> str:
     look = _load(work, "caplook.json", lambda: {"looks": random.sample(("inline", "box", "stack", "under"), 2), "font": next((m["art"]["font"] for m in moments if m["art"]["font"] and not m.get("fixed")), "Montserrat"),
                                                "second": random.choice(("Inter Tight", "Poppins", "Outfit")), "accents": random.sample(("#FFD60A", "#FF8A1F", "#4CC2FF", "#3DDC97"), 2)})
     print(f"[long] {len(caps)} captions, look {look}", flush=True)
+    progress(70, "captions")
     strips = []
     for n, a in enumerate(range(0, int(end) + 1, 30)):
         part = [dict(c, t0=c["t0"] - a, t1=c["t1"] - a, n=k, words=[dict(w, t=w["t"] - a) for w in c["words"]]) for k, c in enumerate(caps) if a <= c["t0"] < a + 30]
@@ -839,7 +855,7 @@ def edit(folder: str, upto: Optional[float] = None) -> str:
             strips.append((a, os.path.join(work, f"cap_{n:03d}.mov"), {"caps": part, "look": look, "d": round(max(c["t1"] for c in part) + 0.1, 2)}))
     todo = [{"id": "Caps", "file": f, "props": q} for _, f, q in strips if not os.path.isfile(f + ".ok")]
     if todo:
-        log = _draw(todo, os.path.join(work, "assets"), work, False)
+        log = _draw(todo, os.path.join(work, "assets"), work, False, (70, 84))
         for f in re.findall(r"DONE (.+\.mov)", log):
             open(f.strip() + ".ok", "w").close()
         for line in re.findall(r"BROKEN .*", log):
@@ -847,6 +863,7 @@ def edit(folder: str, upto: Optional[float] = None) -> str:
     pairs = [(m, f) for m, f in zip(moments, files) if os.path.isfile(f + ".ok")]
     from .faces import face_track
 
+    progress(84, "putting the video together")
     face = _load(work, "face.json", lambda: [list(x) for x in face_track(video, 0, length, (W, H))])
     base = base_picture(video, keep, footage, [m for m, _ in pairs], face, total, work, pool, clips)
     music = game_sound(footage, os.path.join(folder, "broll_audio"), total, hook_end)
@@ -877,6 +894,7 @@ def edit(folder: str, upto: Optional[float] = None) -> str:
         _run(["ffmpeg", "-y", "-v", "error"] + inp + (["-filter_complex", g + f"[{last}]format=yuv420p[o]", "-map", "[o]"] if g else ["-map", "0:v"]) + ["-an", "-r", str(FPS), "-frames:v", str(b - a)] + ENC + [out])
         names_.append(out)
         a = b
+    progress(97, "sound")
     with open(os.path.join(work, "parts.txt"), "w", encoding="utf-8") as f:
         f.write("\n".join(f"file '{n.replace(chr(92), '/')}'" for n in names_))
     for name, voice in voices.items():

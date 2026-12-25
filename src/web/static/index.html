@@ -122,6 +122,7 @@
           <div class="mb-4 flex gap-1 rounded-xl bg-panel2 p-1 text-sm">
             <button type="button" class="src-tab flex-1 cursor-pointer rounded-lg py-2 font-semibold bg-panel text-accent" data-src="link">🔗 YouTube link</button>
             <button type="button" class="src-tab flex-1 cursor-pointer rounded-lg py-2 text-dim" data-src="file">📁 Upload video</button>
+            <button type="button" class="src-tab flex-1 cursor-pointer rounded-lg py-2 text-dim" data-src="own">🎬 Video edit</button>
             <button type="button" class="src-tab flex-1 cursor-pointer rounded-lg py-2 text-dim" data-src="travel">🏔️ Travel vlog</button>
           </div>
           <form id="jobform" class="grid grid-cols-[minmax(0,1fr)] gap-3.5">
@@ -133,6 +134,29 @@
               <label class="label" for="f-file">Video file</label>
               <input id="f-file" type="file" accept="video/*,.mkv" class="field !py-2 file:mr-3 file:rounded-lg file:border-0 file:bg-accent file:px-3 file:py-1.5 file:font-semibold file:text-accent-ink">
               <p class="hint">The video goes to the PC and is edited there. Keep this page open while it uploads.</p>
+            </div>
+            <div id="f-ownbox" class="hidden grid gap-3.5">
+              <p class="hint !mt-0">Your own talking video, fully edited on this PC: footage of every game you name with its own sound, captions, numbers and data cards. Your words are never cut, only long silences.</p>
+              <div>
+                <label class="label" for="o-file">Video file</label>
+                <input id="o-file" type="file" accept="video/*,.mkv" class="field !py-2 file:mr-3 file:rounded-lg file:border-0 file:bg-accent file:px-3 file:py-1.5 file:font-semibold file:text-accent-ink">
+              </div>
+              <div>
+                <label class="label" for="o-path">Or a folder on the PC</label>
+                <input id="o-path" class="field" placeholder="D:\my video" autocomplete="off">
+                <p class="hint">Several clips are joined in the order of their names (1, 2, 3 …); a short first clip is the hook. A cleaned voice (Auphonic wav / mp3) in the same folder is used by itself.</p>
+              </div>
+              <div>
+                <label class="label" for="o-facts">📊 Data for cards <span class="normal-case tracking-normal">(optional)</span></label>
+                <textarea id="o-facts" rows="4" maxlength="12000" class="field" placeholder="Paste a table or notes: sales, dates, platforms …"></textarea>
+                <p class="hint">Shown as small cards beside you. Only figures that stand in your text are used.</p>
+              </div>
+              <div>
+                <label class="label" for="o-names">Names to show <span class="normal-case tracking-normal">(optional, one per line)</span></label>
+                <textarea id="o-names" rows="3" maxlength="3000" class="field" placeholder="Empty = the AI finds them itself&#10;Marvel's Iron Man&#10;GTA 6=https://youtu.be/ID"></textarea>
+                <p class="hint">Helps when a name is misheard. With a link, that video is the footage.</p>
+              </div>
+              <label class="flex items-center gap-2 text-sm"><input type="checkbox" id="o-sample" class="size-4 accent-[#ffb020]"> Only a sample of the first minute</label>
             </div>
             <div id="f-travelbox" class="hidden grid gap-3">
               <div>
@@ -153,7 +177,7 @@
                 </select>
               </div>
             </div>
-            <div class="grid grid-cols-[88px_minmax(0,1fr)] gap-3">
+            <div id="f-numrow" class="grid grid-cols-[88px_minmax(0,1fr)] gap-3">
               <div>
                 <label class="label" for="f-num">Shorts</label>
                 <input id="f-num" class="field text-center" type="number" min="1" max="60" value="3" inputmode="numeric">
@@ -455,14 +479,14 @@ document.querySelectorAll("[data-say]").forEach((b) => b.onclick = () => say(b.d
 const STAGES = { download: "Downloading the video", action: "Gemma is watching for action scenes", travel: "Gemma is looking at your travel clips", transcribe: "Turning speech into text",
                  highlights: "AI is picking the best moments", cut: "Preparing the chosen clips" };
 function mins(sec) { const m = Math.round(sec / 60); return m < 1 ? "under 1 min" : m < 60 ? m + " min" : Math.floor(m / 60) + " h " + (m % 60) + " min"; }
-function stageText(p) { return !p ? "Starting…" : p.stage === "clip" ? `Short ${p.clip} of ${p.total}` : STAGES[p.stage] || "Working"; }
+function stageText(p) { return !p ? "Starting…" : p.stage === "long" ? (p.what || "Editing") : p.stage === "clip" ? `Short ${p.clip} of ${p.total}` : STAGES[p.stage] || "Working"; }
 function bar(percent) {
   const b = el("div", "h-2 overflow-hidden rounded-full bg-ink"), f = el("div", "h-full rounded-full bg-accent transition-all");
   f.style.width = Math.max(3, percent || 0) + "%"; b.append(f); return b;
 }
 function sourceName(s) { return (s || "").split(/[\\/]/).pop() || s; }
 function ago(ts) { const s = Date.now() / 1000 - ts; return s < 90 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 86400 ? Math.round(s / 3600) + " h ago" : new Date(ts * 1000).toLocaleDateString(); }
-const KIND = { face: "Talking head", "face-clean": "Talking head (clean)", blur: "Full frame", auto: "Gaming", "auto-pro": "Gaming (Pro edit v1)", "auto-full": "Gaming (+ cards)", "auto-clean": "Gaming (clean)", action: "Gaming (action scenes)", travel: "Travel vlog (cinematic)", raw: "Raw clips" };
+const KIND = { face: "Talking head", "face-clean": "Talking head (clean)", blur: "Full frame", auto: "Gaming", "auto-pro": "Gaming (Pro edit v1)", "auto-full": "Gaming (+ cards)", "auto-clean": "Gaming (clean)", action: "Gaming (action scenes)", long: "Long video edit (16:9)", travel: "Travel vlog (cinematic)", raw: "Raw clips" };
 
 async function stopJob(job) {
   const running = job && job.state === "running";
@@ -505,7 +529,7 @@ function jobCard(j, running) {
     (running ? "bg-accent text-accent-ink" : "bg-line text-dim"), running ? "RUNNING" : "QUEUED"));
   const info = el("div", "min-w-0 flex-1");
   info.append(el("div", "truncate text-sm font-semibold", (j.label || sourceName(j.source))),
-    el("div", "mt-0.5 truncate text-xs text-dim", [j.num_clips + " shorts", (KIND[j.crop] || "Gaming") + (j.reference ? " + reference" : ""), j.model].join(" · ")));
+    el("div", "mt-0.5 truncate text-xs text-dim", [j.crop === "long" ? "1 video" : j.num_clips + " shorts", (KIND[j.crop] || "Gaming") + (j.reference ? " + reference" : ""), j.model].join(" · ")));
   top.append(info); c.append(top);
   if (running) {
     const p = j.progress, box = el("div", "mt-3");
@@ -626,18 +650,19 @@ document.querySelectorAll(".src-tab").forEach((b) => b.onclick = () => {
   document.querySelectorAll(".src-tab").forEach((x) => x.className = "src-tab flex-1 cursor-pointer rounded-lg py-2 " + (x === b ? "font-semibold bg-panel text-accent" : "text-dim"));
   show($("#f-linkbox"), src === "link"); show($("#f-secbox"), src === "link"); show($("#f-filebox"), src === "file");
   $("#f-go").textContent = src === "file" ? "Upload and make shorts" : "Make shorts";
-  const travel = src === "travel";
-  show($("#f-travelbox"), travel);
-  for (const id of ["#f-cropbox", "#f-modelbox", "#f-more"]) show($(id), !travel);
+  const travel = src === "travel", own = src === "own";
+  show($("#f-travelbox"), travel); show($("#f-ownbox"), own); show($("#f-numrow"), !own);
+  if (own) $("#f-go").textContent = "Edit my video";
+  for (const id of ["#f-cropbox", "#f-modelbox", "#f-more"]) show($(id), !travel && !own);
   showBroll(); showRef();
   if (travel) loadTravelFolders();
 });
-function showBroll() { show($("#f-brollbox"), src !== "travel" && $("#f-crop").value.startsWith("face")); }
+function showBroll() { show($("#f-brollbox"), src !== "travel" && src !== "own" && $("#f-crop").value.startsWith("face")); }
 function showRef() {
   const travel = src === "travel";
-  show($("#f-refbox"), travel || $("#f-crop").value !== "raw");  // raw clips have no edit to style
+  show($("#f-refbox"), travel || src === "own" || $("#f-crop").value !== "raw");  // raw clips have no edit to style
   $("#f-refsongbox").classList.toggle("flex", travel); $("#f-refsongbox").classList.toggle("hidden", !travel);
-  $("#f-refhint").textContent = travel ? "Your clips on its cut times, with its layout, colours, letters intro and photo stack. Empty = the style picked above."
+  $("#f-refhint").textContent = src === "own" ? "The AI studies how it is edited and uses its techniques first. Empty = a new mix of styles for every video." : travel ? "Your clips on its cut times, with its layout, colours, letters intro and photo stack. Empty = the style picked above."
     : "The AI on this PC looks at it and copies its caption style, colours, emoji, memes and energy. Empty = the video type as it is.";
 }
 $("#f-crop").onchange = () => { showBroll(); showRef(); };
@@ -650,12 +675,12 @@ $("#f-brollon").onchange = () => { $("#f-broll").disabled = !$("#f-brollon").che
 
 function note(text, bad) { const n = $("#f-note"); n.textContent = text; n.className = "hint !mt-0 text-center " + (bad ? "!text-bad" : ""); }
 // the texts belong to one job: empty them once it is accepted, so none slips into the next one
-function clearJobTexts() { for (const id of ["#f-url", "#f-file", "#f-wm", "#f-sec", "#f-ref", "#f-folder", "#f-title", "#f-sub"]) $(id).value = ""; }
+function clearJobTexts() { for (const id of ["#f-url", "#f-file", "#f-wm", "#f-sec", "#f-ref", "#f-folder", "#f-title", "#f-sub", "#o-file", "#o-path", "#o-facts", "#o-names"]) $(id).value = ""; }
 $("#jobform").onsubmit = async (e) => {
   e.preventDefault();
   const common = { num_clips: +$("#f-num").value || 3, crop: $("#f-crop").value, watermark: $("#f-wm").value,
                    broll_on: $("#f-brollon").checked ? "1" : "", broll: $("#f-broll").value, model: editModel,
-                   reference: src !== "travel" && $("#f-crop").value === "raw" ? "" : $("#f-ref").value.trim() };
+                   reference: src !== "travel" && src !== "own" && $("#f-crop").value === "raw" ? "" : $("#f-ref").value.trim() };
   if (src === "link") {
     if (!$("#f-url").value.trim()) return note("Paste a YouTube link first.", true);
     try { const r = await api("/api/make", { ...common, url: $("#f-url").value, section: $("#f-sec").value }); note(r.reply); toast(r.reply); clearJobTexts(); poll(); }
@@ -668,9 +693,18 @@ $("#jobform").onsubmit = async (e) => {
     catch (err) { if (err.message !== "login") note(err.message, true); }
     return;
   }
-  const file = $("#f-file").files[0];
+  const own = src === "own";
+  // the long texts of the form are read now: the upload can take a while
+  const long = own && { facts: $("#o-facts").value, names: $("#o-names").value, reference: common.reference, seconds: $("#o-sample").checked ? 60 : 0 };
+  const startLong = async (source) => { const r = await api("/api/make-long", { ...long, source }); note(r.reply); toast(r.reply); clearJobTexts(); poll(); };
+  const file = $(own ? "#o-file" : "#f-file").files[0];
+  if (own && !file) {
+    if (!$("#o-path").value.trim()) return note("Pick a video file or type a folder first.", true);
+    try { await startLong($("#o-path").value); } catch (err) { if (err.message !== "login") note(err.message, true); }
+    return;
+  }
   if (!file) return note("Pick a video file first.", true);
-  const q = new URLSearchParams({ name: file.name, ...common });
+  const q = new URLSearchParams(own ? { name: file.name, crop: "file-only", reference: common.reference } : { name: file.name, ...common });
   const xhr = new XMLHttpRequest(), go = $("#f-go");
   const done = (text, bad) => { note(text, bad); show($("#f-barbox"), false); go.disabled = false; };
   xhr.open("POST", "/api/upload?" + q);
@@ -684,6 +718,7 @@ $("#jobform").onsubmit = async (e) => {
     let data = {}; try { data = JSON.parse(xhr.responseText); } catch (err) {}
     if (xhr.status === 401) { done("Log in, then upload again.", true); return showLogin(); }
     if (xhr.status !== 200) return done(data.error || ("Error " + xhr.status), true);
+    if (own) { done("Starting…"); return startLong(data.path).catch((err) => { if (err.message !== "login") note(err.message, true); }); }
     clearJobTexts(); done(data.reply); toast(data.reply); poll();
   };
   xhr.onerror = () => done("The upload stopped. Check the connection.", true);
