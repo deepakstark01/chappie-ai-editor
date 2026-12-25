@@ -16,7 +16,9 @@ Crop modes (CROP_MODE in .env or --crop):
 import json
 import os
 import re
+import shutil
 import subprocess
+import tempfile
 from typing import Callable, Dict, List, Optional, Tuple
 
 from ..config import AUDIO_BITRATE, CROP_MODE, EDIT_ENABLED, FACE_MODEL_PATH, LOCAL_OUTPUT_DIR, VIDEO_CRF, VIDEO_PRESET
@@ -225,7 +227,19 @@ def known_words(source: str) -> List[Dict]:
         return [w for w in json.load(f) if str(w.get("word") or "").strip()]
 
 
-def crop_clip_local(
+def crop_clip_local(source_path: str, start_time: float, end_time: float, aspect_ratio: str, out_path: str, **kwargs) -> Dict:
+    """Cut + reframe (+ edit) one highlight. It is made in a temporary folder: only the finished short appears at `out_path`,
+    so nobody opens a half-made file (an open one cannot be removed on Windows, and the run failed)."""
+    out_path = os.path.abspath(os.path.expanduser(out_path))
+    with tempfile.TemporaryDirectory(prefix="clip_", ignore_cleanup_errors=True) as work:
+        made = os.path.join(work, "short.mp4")
+        applied = _crop_clip(source_path, start_time, end_time, aspect_ratio, made, **kwargs)
+        shutil.move(made, out_path + ".part")
+        os.replace(out_path + ".part", out_path)
+    return applied
+
+
+def _crop_clip(
     source_path: str,
     start_time: float,
     end_time: float,
@@ -263,7 +277,7 @@ def crop_clip_local(
             # Face-follow first, then edit the already-vertical clip.
             tmp = out_path + ".face.mp4"
             try:
-                crop_clip_local(source_path, start_time, end_time, aspect_ratio, tmp, crop_mode="face", edit=False)
+                _crop_clip(source_path, start_time, end_time, aspect_ratio, tmp, crop_mode="face", edit=False)
                 return render_short(tmp, 0.0, end_time - start_time, out_path, title=title, language=language, words=words)
             finally:
                 if os.path.exists(tmp):

@@ -856,7 +856,7 @@ class App:
                 folder = os.path.join(root, *parts)
                 files = []
                 for f in sorted(os.listdir(folder)):
-                    if f.lower().endswith(".mp4"):
+                    if f.lower().endswith(".mp4") and ".mp4." not in f.lower():  # "x.mp4.cut.mp4" is a half-made file
                         files.append({
                             "name": f,
                             "mb": round(os.path.getsize(os.path.join(folder, f)) / 1048576, 1),
