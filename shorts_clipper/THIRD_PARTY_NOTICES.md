@@ -68,3 +68,5 @@ subscribe-like-bell) and the core helpers they import, copied with the library's
 https://github.com/GovinduSasanka/opus-motion-library (v1.2.0). Copyright (c) 2026 Govindu Sasanka.
 License text: motion/src/opus/LICENSE. hanazi-caption has a small change (transparent background, `y`).
 Its fonts load from Google Fonts at render time (@remotion/google-fonts, SIL OFL fonts).
+
+- 3D object pictures in `assets/objects3d`: Microsoft Fluent Emoji (MIT). Line icons: Lucide (ISC).

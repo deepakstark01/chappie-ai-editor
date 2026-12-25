@@ -20,7 +20,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from ..config import AUDIO_BITRATE, CROP_MODE, EDIT_ENABLED, FACE_MODEL_PATH, LOCAL_OUTPUT_DIR, VIDEO_CRF, VIDEO_PRESET
 
-CROP_MODES = ("auto", "stack", "blur", "center", "face", "raw")
+CROP_MODES = ("auto", "stack", "blur", "center", "face", "raw", "pro")
 RAW_CRF = "16"  # raw clips are encoded again after the manual edit, so keep more quality
 OUT_WIDTH = 1080  # Shorts / Reels / TikTok render width
 
@@ -233,6 +233,11 @@ def crop_clip_local(
     mode = (crop_mode or CROP_MODE or "auto").lower()
     if mode not in CROP_MODES:
         raise ValueError(f"Unknown crop mode {mode!r}. Use one of: {', '.join(CROP_MODES)}")
+    if mode == "pro":  # Pro edit: talking head or gaming, found from the picture
+        from .faces import is_talking_head
+
+        mode = "face" if is_talking_head(source_path, start_time, end_time) else "auto"
+        print(f"[clip/local] video type: {'talking head' if mode == 'face' else 'gaming / full frame'}", flush=True)
     if mode == "raw":
         _cut_and_filter(source_path, start_time, end_time, out_path, crf=RAW_CRF)
         return {}

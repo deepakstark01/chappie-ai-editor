@@ -15,6 +15,7 @@ from typing import Dict, List, Optional
 
 from .clipper import crop_highlights
 from .config import (
+    FULL_VIDEO_MAX_SECONDS,
     LLM_PROVIDER,
     LOCAL_OUTPUT_DIR,
     SHORTS_DIR,
@@ -160,9 +161,13 @@ def _run_local(
     duration = _media_duration(media_path)
     if os.getenv("SHORTS_PICK", "").strip().lower() == "action":
         duration = 0  # action scan picks its own scenes, even from a short input
-    if 0 < duration <= WHOLE_CLIP_MAX_SECONDS:
+    full = os.getenv("FULL_VIDEO", "off").strip().lower() == "on"
+    if full and duration > FULL_VIDEO_MAX_SECONDS + 1:
+        raise RuntimeError(f"This video is {duration / 60:.1f} minutes long. The full edit without cuts takes up to "
+                           f"{FULL_VIDEO_MAX_SECONDS / 60:.0f} minutes; use shorts for longer videos.")
+    if full or 0 < duration <= WHOLE_CLIP_MAX_SECONDS:
         print(
-            f"[pipeline/local] input is {duration:.0f}s (≤ {WHOLE_CLIP_MAX_SECONDS:.0f}s) — "
+            f"[pipeline/local] input is {duration:.0f}s ({'full edit, no cuts' if full else 'short input'}) — "
             "reframing the whole clip as one short",
             flush=True,
         )

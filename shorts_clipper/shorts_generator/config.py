@@ -105,6 +105,9 @@ LIVE_RECORD_MINUTES = float(os.getenv("LIVE_RECORD_MINUTES", "20"))
 # and become a single short covering the whole clip.
 WHOLE_CLIP_MAX_SECONDS = float(os.getenv("WHOLE_CLIP_MAX_SECONDS", "90"))
 
+# FULL_VIDEO=on (main.py --full): edit the whole input as one video, nothing cut out (no highlight search, no
+# jump cuts), up to this length (the longest YouTube Short).
+FULL_VIDEO_MAX_SECONDS = float(os.getenv("FULL_VIDEO_MAX_SECONDS", "180"))
 # Audio-first mode: extra seconds of video fetched around each clip (trimmed precisely afterwards).
 CLIP_PAD_SECONDS = float(os.getenv("CLIP_PAD_SECONDS", "2"))
 

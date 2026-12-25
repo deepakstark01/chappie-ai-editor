@@ -1,0 +1,21 @@
+import React from "react";
+import { Composition, registerRoot } from "remotion";
+import { Edit } from "./Edit";
+import { Page } from "./Html";
+import { Caps, Long } from "./Long";
+import type { EditProps } from "./types";
+
+registerRoot(() => (
+  <>
+  <Composition id="Page" component={Page as unknown as React.FC<Record<string, unknown>>} width={1080} height={1920} fps={30} durationInFrames={120} defaultProps={{}} />
+  <Composition id="Caps" component={Caps as unknown as React.FC<Record<string, unknown>>} width={1920} height={300} fps={30} durationInFrames={30} defaultProps={{}}
+    calculateMetadata={({ props }) => ({ durationInFrames: Math.max(1, Math.round((props as { d: number }).d * 30)) })} />
+  <Composition id="Long" component={Long as unknown as React.FC<Record<string, unknown>>} width={1920} height={1080} fps={30} durationInFrames={30} defaultProps={{}}
+    calculateMetadata={({ props }) => ({ durationInFrames: Math.max(1, Math.round((props as { d: number }).d * 30)) })} />
+  <Composition id="Edit" component={Edit as unknown as React.FC<Record<string, unknown>>} width={1080} height={1920} fps={30} durationInFrames={30} defaultProps={{}}
+    calculateMetadata={({ props }) => {
+      const p = props as unknown as EditProps;
+      return { fps: p.fps, width: p.width, height: p.regionH, durationInFrames: Math.max(1, Math.round(p.duration * p.fps)) };
+    }} />
+  </>
+));

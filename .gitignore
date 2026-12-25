@@ -33,3 +33,4 @@ shorts_clipper/assets/memes/_raw/
 
 # person cutout model: fetched on first use by shorts_clipper/tools/mountain_styles.py
 shorts_clipper/assets/models/
+shorts_clipper/motion/src/edit/gen/

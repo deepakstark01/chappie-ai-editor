@@ -36,7 +36,10 @@ def _reference(argv: list) -> dict:
         return {}
     try:
         crop = argv[argv.index("--crop") + 1] if "--crop" in argv[:-1] else ""
-        env = style_ref.edit_env(style_ref.profile(argv[argv.index("--reference") + 1]), not crop.startswith("face"))
+        look = style_ref.profile(argv[argv.index("--reference") + 1])
+        env = style_ref.edit_env(look, not crop.startswith("face"))
+        # Video edit: Gemma designs from this description
+        env["STYLE_REFERENCE"] = f"{style_ref.describe(look)}; caption colour {look.get('caption_color', '')}"
     except Exception as e:  # noqa: BLE001 - Chappie web shows this line
         print(f"FAILED: {e}", flush=True)
         sys.exit(1)
@@ -148,7 +151,8 @@ def main() -> int:
     parser.add_argument("--live-minutes", type=float, default=None, help="If the link is live right now, record this many minutes (default: LIVE_RECORD_MINUTES or 20)")
     parser.add_argument("--full-download", action="store_true", help="YouTube: download the whole video first (default: audio first, then only the chosen clips)")
     parser.add_argument("--no-edit", action="store_true", help="Plain cut + crop only (no captions, hook, zoom, music)")
-    parser.add_argument("--crop", choices=["auto", "auto-pro", "auto-full", "auto-clean", "stack", "blur", "center", "face", "face-clean", "action", "raw"], default=None, help="Layout: raw = the chosen moments cut out in the original frame, no captions or effects, for manual editing; action = gaming, Gemma watches the video and clips only fist fights, gunfights and cutscenes (facecam on top like auto, same look); auto (default) = facecam on top + gameplay below if a webcam overlay is found, else blur; gaming uses the fun look (captions, keyword pop-ups, emoji bursts, stickers, screen effects; no cards); auto-full = the same plus cards; auto-clean = captions + effects only (no keyword pop-ups, emoji, stickers or cards); blur = full frame on blurred background; center; face = follow speaker; face-clean = follow speaker, only captions, hook, zoom, sound and face effects (no keyword pop-ups, emoji, stickers or cards)")
+    parser.add_argument("--crop", choices=["auto", "auto-pro", "auto-full", "auto-clean", "stack", "blur", "center", "face", "face-clean", "action", "raw", "pro", "face-pro", "action-pro"], default=None, help="Layout: pro = Pro edit, talking head or gaming found by itself; face-pro = Pro edit for a talking head (b-roll, stickers and memes clear of the face); action-pro = action scenes with the Pro edit; raw = the chosen moments cut out in the original frame, no captions or effects, for manual editing; action = gaming, Gemma watches the video and clips only fist fights, gunfights and cutscenes (facecam on top like auto, same look); auto (default) = facecam on top + gameplay below if a webcam overlay is found, else blur; gaming uses the fun look (captions, keyword pop-ups, emoji bursts, stickers, screen effects; no cards); auto-full = the same plus cards; auto-clean = captions + effects only (no keyword pop-ups, emoji, stickers or cards); blur = full frame on blurred background; center; face = follow speaker; face-clean = follow speaker, only captions, hook, zoom, sound and face effects (no keyword pop-ups, emoji, stickers or cards)")
+    parser.add_argument("--full", action="store_true", help="Edit the whole video as one short, nothing cut out (up to 3 minutes)")
     parser.add_argument("--watch", default=None, metavar="FOLDER", help="Watch a folder (OBS replay buffer / recordings) and make shorts from every new video")
     parser.add_argument("--watch-interval", type=float, default=3.0, help="Seconds between folder checks in --watch mode")
     parser.add_argument("--style", choices=["auto", "hype", "meme", "clean"], default=None, help="Editing style tadka: clean (default) | auto (Gemma picks per short) | hype | meme")
@@ -169,8 +173,12 @@ def main() -> int:
     # "auto-pro" = Pro edit v1: the fun look plus cold open + rewind, loop ending, per-emotion SFX pack, meme
     # cutaways, caption emphasis, per-creator colour grade and varied motion-graphics themes. The other looks
     # keep the earlier edit (a setting in the environment still wins).
-    if args.crop == "auto-pro":
-        args.crop = "auto"
+    if args.full:
+        os.environ["FULL_VIDEO"] = "on"
+    if args.crop in ("auto-pro", "pro", "face-pro", "action-pro"):
+        if args.crop in ("pro", "face-pro"):  # b-roll only shows on a talking head
+            os.environ.setdefault("SHORTS_BROLL", "on")
+        args.crop = {"auto-pro": "auto", "face-pro": "face", "action-pro": "action"}.get(args.crop, "pro")
         os.environ["EDIT_LOOK"] = "fun"
         os.environ["PRO_EDIT"] = "on"
         for flag in ("COLD_OPEN", "LOOP_END", "SFX_PACK", "MEME_CUTAWAYS", "CAPTION_EMPHASIS", "COLOR_GRADE"):

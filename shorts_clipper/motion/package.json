@@ -8,6 +8,22 @@
     "overlay": "node render.mjs"
   },
   "dependencies": {
+    "@fontsource/anton": "5.3.1",
+    "@fontsource/archivo-black": "5.3.1",
+    "@fontsource/baloo-2": "5.3.1",
+    "@fontsource/bangers": "5.3.1",
+    "@fontsource/bebas-neue": "5.3.1",
+    "@fontsource/instrument-serif": "5.3.1",
+    "@fontsource/inter-tight": "5.3.1",
+    "@fontsource/kanit": "5.3.1",
+    "@fontsource/luckiest-guy": "5.3.1",
+    "@fontsource/montserrat": "5.3.1",
+    "@fontsource/outfit": "5.3.1",
+    "@fontsource/permanent-marker": "5.3.1",
+    "@fontsource/playfair-display": "5.3.1",
+    "@fontsource/poppins": "5.3.1",
+    "@fontsource/sora": "5.3.1",
+    "@fontsource/space-grotesk": "5.3.1",
     "@remotion/bundler": "4.0.548",
     "@remotion/cli": "4.0.548",
     "@remotion/gif": "4.0.548",
@@ -15,10 +31,13 @@
     "@remotion/lottie": "4.0.548",
     "@remotion/noise": "^4.0.548",
     "@remotion/renderer": "4.0.548",
+    "@remotion/tailwind-v4": "4.0.548",
     "lottie-web": "5.13.0",
+    "lucide-react": "1.96.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "remotion": "4.0.548"
+    "remotion": "4.0.548",
+    "tailwindcss": "4.3.5"
   },
   "devDependencies": {
     "@types/react": "19.3.3",

@@ -243,10 +243,12 @@ def _spot(t: float, d: float, w: int, h: int, layout: Dict, occ: List[tuple], pr
 
 def plan(words: List[Dict], duration: float, not_before: float, busy: List[float], end_card: float = 2.4,
          layout: Optional[Dict] = None, cards: Optional[List[Dict]] = None,
-         spans: Optional[List[tuple]] = None, avoid: Optional[List[str]] = None) -> Dict:
+         spans: Optional[List[tuple]] = None, avoid: Optional[List[str]] = None,
+         keep_clear: Optional[List[tuple]] = None) -> Dict:
     """{"fx": [{t, fx, d}], "stickers": [{t, d, kind, src, w, h, x, y, size}]} — empty lists when nothing fits.
     With `layout` (the overlay props: captions, keywords, emoji bursts, marks), `cards` and `spans` (face
-    effects), every sticker gets a screen place where it touches nothing else."""
+    effects), every sticker gets a screen place where it touches nothing else. `keep_clear`: more areas
+    in the form of _occupied (talking head: the face, b-roll)."""
     from .llm import call_local_llm
     from .motion import _lines, grounded, history as emoji_history
 
@@ -273,7 +275,7 @@ def plan(words: List[Dict], duration: float, not_before: float, busy: List[float
     fx_at: List[float] = []
     taken: List[float] = []  # sticker times
     last_short = set(hist[-1].get("fx", [])) if hist else set()
-    occ = _occupied(layout, cards or [], spans or []) if layout else None
+    occ = _occupied(layout, cards or [], spans or []) + list(keep_clear or []) if layout else None
 
     def free(t) -> Optional[float]:
         try:

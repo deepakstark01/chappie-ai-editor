@@ -1105,9 +1105,9 @@ def center_layout(src_w: int, src_h: int, zexpr: str, grade: str = "") -> Tuple[
     return graph, {"caption_y": int(OUT_H * 0.70), "hook_y": int(OUT_H * 0.12), "game": (0, OUT_H)}
 
 
-def vertical_layout(zexpr: str) -> Tuple[str, Dict]:
+def vertical_layout(zexpr: str, grade: str = "") -> Tuple[str, Dict]:
     """Input is already 9:16 (e.g. face-tracked render)."""
-    return (f"[0:v]{_zoomed(OUT_W, OUT_H, zexpr)},setsar=1[base]",
+    return (f"[0:v]{grade + ',' if grade else ''}{_zoomed(OUT_W, OUT_H, zexpr)},setsar=1[base]",
             {"caption_y": int(OUT_H * 0.70), "hook_y": int(OUT_H * 0.12), "game": (0, OUT_H)})
 
 
@@ -1530,6 +1530,8 @@ def pick_bgm() -> Optional[str]:
         return None
     tracks = []
     for root, _dirs, files in os.walk(BGM_DIR):
+        if "travel" in _dirs:  # songs of the travel vlogs, not a bed for talking / gaming shorts
+            _dirs.remove("travel")
         tracks += [os.path.join(root, f) for f in files if f.lower().endswith((".mp3", ".m4a", ".wav", ".ogg"))]
     return random.choice(tracks) if tracks else None
 
@@ -1615,7 +1617,8 @@ def render_short(
         # 1. words → captions
         if words is None:
             # talking head (vertical source) only: gameplay keeps the transcription it always had
-            words = clip_words(source, start, end, language, dense=src_h > src_w)
+            # (a full video too: its words get the doubt check, wrong ones are not shown)
+            words = clip_words(source, start, end, language, dense=src_h > src_w and os.getenv("FULL_VIDEO", "off") != "on")
         script = (caption_script or CAPTION_SCRIPT or "roman").lower()
         if words and script == "roman":
             words = romanize_words(words, names=src_h > src_w)
@@ -1636,7 +1639,8 @@ def render_short(
         # 3. jump cuts: drop the pauses, retime the words
         clip_src, clip_start, duration = source, start, end - start
         segments: List[Tuple[float, float]] = []
-        if JUMP_CUTS and words:
+        full = os.getenv("FULL_VIDEO", "off").strip().lower() == "on"  # --full: nothing is cut out
+        if JUMP_CUTS and words and not full:
             tight = os.path.join(work, "tight.mkv")
             retimed, segments, new_dur = apply_jump_cuts(source, start, end, words, tight, fps)
             if segments:
@@ -1657,10 +1661,13 @@ def render_short(
         # 4'. retention: cold open on the biggest moment (added in front at the very end, so nothing here
         # moves) and a loop ending (no outro sound, follow card leaves before the seam, no white flash in)
         loop_on = os.getenv("LOOP_END", "off").strip().lower() == "on"
+        if full and loop_on and words and float(words[-1]["end"]) > duration - 0.45:
+            loop_on = False  # the loop fades the last 0.4 s out: never over the last word of a full video
         cold = None
         # once per job (one main.py run): a rewind in every short reads as a gimmick (owner: Pro edit must
         # never repeat a style). The shorts come best first, so the first strong moment gets it.
-        if os.getenv("COLD_OPEN", "off").strip().lower() == "on" and not _COLD_OPEN_USED:
+        if os.getenv("COLD_OPEN", "off").strip().lower() == "on" and not _COLD_OPEN_USED \
+                and not (full and any(_cold_open_history()[-COLD_OPEN_REST:])):
             cold = pick_cold_open(clip_src, clip_start, duration, words, beats,
                                   not_before=(min(HOOK_SECONDS, duration) + 0.2) if title else 0.5)
 
@@ -1669,12 +1676,12 @@ def render_short(
 
         mark_text = watermark_text()
         pro = os.getenv("PRO_EDIT", "off").strip().lower() == "on"  # Pro edit v1 (crop auto-pro) only
-        grade_look = None if vertical or not pro else pick_look(mark_text)  # not `look`: that is the edit look below
+        grade_look = pick_look(mark_text) if pro else None  # not `look`: that is the edit look below
         grade = grade_filter(grade_look)
         if grade_look:
             applied["grade"] = grade_look
         if vertical:
-            graph, pos = vertical_layout(motion)
+            graph, pos = vertical_layout(motion, grade_filter(grade_look, FACECAM_STRENGTH))  # gentle on skin
             applied["layout"] = "vertical"
         elif cam:
             graph, pos = stack_layout(src_w, src_h, cam, motion, grade, grade_filter(grade_look, FACECAM_STRENGTH))
@@ -1713,6 +1720,40 @@ def render_short(
                     broll_items.append(dict(it, file=f"broll_{k}.mp4"))
             if broll_items:
                 applied["broll"] = [f"{b['label'] or b['query']}@{b['t']:.1f}s" for b in broll_items]
+
+        # the teaser shows the creator, never the b-roll: look for another moment when they meet
+        shown = [(b["t"] - 0.1, b["t"] + b["d"] + 0.1) for b in broll_items]
+        if cold and any(cold["start"] < b1 and cold["end"] > b0 for b0, b1 in shown):
+            cold = pick_cold_open(clip_src, clip_start, duration, words, beats,
+                                  not_before=(min(HOOK_SECONDS, duration) + 0.2) if title else 0.5, blocked=shown)
+
+        # Pro edit on a talking head: stickers, memes and keywords stay off the face and the b-roll
+        face_occ: List[tuple] = []
+        key_y: Optional[int] = None
+        if pro and vertical:
+            from .faces import face_track, keyword_y
+
+            face_occ = face_track(clip_src, clip_start, duration, (OUT_W, OUT_H))
+            key_y = keyword_y(face_occ, int(OUT_H * 0.40))
+        clear = face_occ + [(b["t"] - 0.2, b["t"] + b["d"] + 0.2, 0, 0, OUT_W, OUT_H, "b-roll") for b in broll_items]
+
+        # Video edit: scenes, captions and look of its own (video_edit.py); the layers below are for shorts
+        if full and pro and vertical and words and os.getenv("VIDEO_EDIT", "on").strip().lower() == "on":
+            from . import video_edit
+
+            clips = [dict(b, file=os.path.join(work, b["file"])) for b in broll_items]
+            if video_edit.render(clip_src, clip_start, duration, words, clips, fps, out_path, work,
+                                 grade_filter(grade_look, FACECAM_STRENGTH), os.path.join(work, "mark.png") if mark else None,
+                                 mark_text or "", face_occ, applied):
+                applied["duration"] = duration
+                if cold:
+                    done = hook_loop_pass(os.path.abspath(out_path), work, fps, cold, False)
+                    if done:
+                        applied.update(cold_open=f"peak {cold['peak']:.1f}s + rewind", timeline_shift=done["shift"],
+                                       duration=done["duration"])
+                _remember_cold_open(bool(applied.get("cold_open")))
+                return applied
+            print("[video edit] not possible here: edited like a short instead", flush=True)
 
         fx_plan: List[Dict] = []
         if FX_EFFECTS in ("on", "auto"):  # talking head and the facecam of gaming shorts
@@ -1768,6 +1809,13 @@ def render_short(
                                    caption_preset or CAPTION_PRESET, **cap_args)
                 if clean_look:
                     moments = {"keywords": [], "emojis": [], "marks": []}
+                elif pro and vertical:  # big words above the head, one at a time, not over b-roll
+                    busy_at = [(p["start"], p["end"]) for p in fx_plan] + [(b["t"], b["t"] + b["d"]) for b in broll_items]
+                    moments["keywords"] = [] if key_y is None else [
+                        k for k in moments["keywords"] if all(not (a - 1.5 < k["t"] < b + 0.5) for a, b in busy_at)]
+                    for kind in ("emojis", "marks"):
+                        moments[kind] = [m for m in moments[kind] if all(
+                            not (b["t"] - 1.4 < m["t"] < b["t"] + b["d"]) for b in broll_items)]
                 elif fx_plan and vertical and not cam:  # talking head: effects are the big words, keywords would cover the face
                     moments["keywords"] = []
                 elif fx_plan:  # gaming: one big word at a time
@@ -1777,7 +1825,7 @@ def render_short(
                     moments["keywords"] = [k for k in moments["keywords"] if all(
                         not (i["start"] - 1.2 < k["t"] < i["start"] + i["frames"] / 30 + 0.6) for i in opus_items)]
                 # clean look keeps the gaming screen effects (impact, glitch, …) but no stickers / GIFs
-                if (os.getenv("FUN_FX") or FUN_FX) == "on" and cam and UI_CARDS == "on" and mg.available("remotion"):
+                if (os.getenv("FUN_FX") or FUN_FX) == "on" and (cam or pro) and UI_CARDS == "on" and mg.available("remotion"):
                     from . import fun_pass
 
                     # fun layer (drawn with the cards later). A new sticker and an old emoji burst do the same job,
@@ -1785,8 +1833,11 @@ def render_short(
                     # marks, face effects) and the emoji burst that would overlap it is dropped.
                     lay = mg.build_props(fps, duration, pos["game"], pos["caption_y"], dict(moments, emojis=[]),
                                          [], hits, (OUT_W, OUT_H), theme=theme)
+                    if key_y:
+                        lay["keywordY"] = key_y
                     spans = [(p["start"], p["end"]) for p in fx_plan]
-                    fun = fun_pass.plan(words, duration, not_before=hook_end, busy=[a + 0.5 for a, _ in spans],
+                    fun = fun_pass.plan(words, duration, not_before=hook_end, busy=[a + 0.5 for a, _ in spans]
+                                        + [b["t"] + b["d"] * k / 2 for b in broll_items for k in range(3)], keep_clear=clear,
                                         layout=lay, cards=[], spans=spans,
                                         avoid=[e["emoji"] for e in moments["emojis"]])
                     if clean_look:
@@ -1800,6 +1851,8 @@ def render_short(
                             + [s["label"] for s in fun["stickers"] if s.get("kind") == "lottie"])
                 props = mg.build_props(fps, duration, pos["game"], pos["caption_y"], moments,
                                        [a for a, _ in segments[1:]], hits, (OUT_W, OUT_H), theme=theme)
+                if key_y:
+                    props["keywordY"] = key_y
                 if loop_on and props.get("endCard"):  # lighter: shorter, and gone before the loop seam
                     props.update(endCardAt=round(duration - 0.8 - 1.8, 3), endCardLen=1.8)
                 motion_segs = mg.render_overlay(props, os.path.join(work, "motion"))
@@ -1820,12 +1873,12 @@ def render_short(
         # 4c. meme cutaways (gaming, fun / full look): a 2 s reaction meme over the gameplay where the words call
         # for it, on a free spot (not over captions, keyword pop-ups, emoji bursts, marks, stickers, face effects)
         meme_items: List[Dict] = []
-        if pro and (os.getenv("MEME_CUTAWAYS") or MEME_CUTAWAYS) == "on" and look in ("fun", "full") and not vertical and words:
+        if pro and (os.getenv("MEME_CUTAWAYS") or MEME_CUTAWAYS) == "on" and look in ("fun", "full") and words:
             from . import fun_pass, meme_pass
 
             lay = props or {"width": OUT_W, "height": OUT_H, "gameTop": pos["game"][0],
                             "gameHeight": pos["game"][1], "captionY": pos["caption_y"]}
-            occ = fun_pass._occupied(lay, [], [(p["start"], p["end"]) for p in fx_plan])
+            occ = fun_pass._occupied(lay, [], [(p["start"], p["end"]) for p in fx_plan]) + clear
             for st in fun["stickers"]:
                 if "x" in st:
                     sh = int(st["size"] * (st.get("h") or 1) / (st.get("w") or 1)) if st["kind"] == "gif" else st["size"]
@@ -2024,6 +2077,8 @@ def render_short(
                 applied["timeline_shift"] = done["shift"]
                 applied["loop"] = loop_on
                 applied["duration"] = done["duration"]
+        if full and pro:
+            _remember_cold_open(bool(applied.get("cold_open")))
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return applied
@@ -2112,10 +2167,11 @@ COLD_OPEN_TAIL = 2.9   # ... and ends before the follow card / loop seam
 
 
 def pick_cold_open(source: str, start: float, duration: float, words: List[Dict], beats: List[float],
-                   not_before: float) -> Optional[Dict]:
+                   not_before: float, blocked: Optional[List[tuple]] = None) -> Optional[Dict]:
     """The clip's single biggest moment for the cold open, from what is already known: the loudness peaks
     (`beats`, plus the envelope's own maxima) scored by how far they stand above the clip's typical level,
     a bit more when a reaction line is said there. None when the short is too short or nothing stands out.
+    `blocked` [(t0, t1)]: other footage (b-roll) is on screen there, so the teaser may not touch it.
     Returns {"peak", "start", "end", "score"} in short time."""
     from ..config import COLD_OPEN_MIN_CLIP, COLD_OPEN_MIN_PEAK, COLD_OPEN_SECONDS
 
@@ -2151,6 +2207,8 @@ def pick_cold_open(source: str, start: float, duration: float, words: List[Dict]
     best = None
     for t in sorted(cands):
         if not lo <= t <= hi:
+            continue
+        if any(t - COLD_OPEN_PRE < b1 and t - COLD_OPEN_PRE + COLD_OPEN_SECONDS > b0 for b0, b1 in blocked or []):
             continue
         score = level(t) / typical
         said = [re.sub(r"[^\w]", "", str(w["word"]).lower()) for w in words if t - 0.6 <= w["start"] <= t + 1.0]
@@ -2214,6 +2272,34 @@ def _frame_count(path: str, fps: int) -> int:
         return int(round(float(s["duration"]) * fps))
     except Exception:
         return 0
+
+
+COLD_OPEN_REST = 2  # --full makes one video per run: after a cold open the next 2 videos go without
+
+
+def _cold_open_file() -> str:
+    from ..config import LOCAL_OUTPUT_DIR
+
+    return os.path.join(LOCAL_OUTPUT_DIR, "cold_open_history.json")
+
+
+def _cold_open_history() -> List[bool]:
+    """Did the last full videos open with the teaser + rewind? Oldest first."""
+    try:
+        with open(_cold_open_file(), encoding="utf-8") as f:
+            data = json.load(f)
+        return [bool(x) for x in data] if isinstance(data, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def _remember_cold_open(used: bool) -> None:
+    history = _cold_open_history()[-9:] + [used]
+    try:
+        with open(_cold_open_file(), "w", encoding="utf-8") as f:
+            json.dump(history, f)
+    except OSError:
+        pass
 
 
 _COLD_OPEN_USED = False  # set once a short of this run got the cold open + rewind
