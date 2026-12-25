@@ -659,7 +659,7 @@ $("#f-kind").onchange = () => {
   const own = src === "long" || src === "short", travel = src === "travel", cut = src === "gaming" || src === "clips";
   $("#f-kindhint").textContent = KINDS[src];
   show($("#f-linkbox"), src === "gaming"); show($("#f-secbox"), src === "gaming"); show($("#f-filebox"), cut);
-  show($("#f-travelbox"), travel); show($("#f-ownbox"), own); show($("#o-factsbox"), src === "long"); show($("#o-pathbox"), src === "long"); show($("#o-about"), src === "long");
+  show($("#f-travelbox"), travel); show($("#f-ownbox"), own); show($("#o-factsbox"), own); show($("#o-pathbox"), src === "long"); show($("#o-about"), src === "long");
   show($("#f-numrow"), !own); show($("#f-modelbox"), cut); show($("#f-more"), cut); show($("#f-donebox"), false);
   $("#f-filelabel").textContent = src === "gaming" ? "Or a video file" : "Video file";
   $("#f-go").textContent = own ? "Edit my video" : "Make shorts";
@@ -724,7 +724,7 @@ $("#jobform").onsubmit = async (e) => {
   }
   const own = src === "long" || src === "short";
   // the long texts of the form are read now: the upload can take a while
-  const long = own && { short: src === "short", facts: src === "long" ? $("#o-facts").value : "", names: $("#o-names").value, reference: common.reference, seconds: $("#o-sample").checked ? 60 : 0 };
+  const long = own && { short: src === "short", facts: $("#o-facts").value, names: $("#o-names").value, reference: common.reference, seconds: $("#o-sample").checked ? 60 : 0 };
   const startLong = async (source) => { const r = await api("/api/make-long", { ...long, source }); note(r.reply); toast(r.reply); clearJobTexts(); poll(); };
   const file = $(own ? "#o-file" : "#f-file").files[0];
   if (own && !file) {

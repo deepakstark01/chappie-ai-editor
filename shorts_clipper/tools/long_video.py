@@ -62,8 +62,6 @@ def upright(source: str) -> str:
 def short_edit(video: str, a) -> int:
     """The whole upright video, nothing cut out, with the edit for shorts (main.py)."""
     print("[clip/local] edited whole, as one short", flush=True)
-    if os.getenv("LONG_FACTS", "").strip():
-        print("[clip/local] the data for cards is only used in wide videos", flush=True)
     if a.seconds:
         from shorts_generator.config import LOCAL_OUTPUT_DIR
 

@@ -550,7 +550,7 @@ PICK = """Three caption styles for the same video, side by side: 1 left, 2 middl
 Return JSON: {"best": 1}"""
 
 
-def _stills(scenes: List[Dict], styles: List[Dict], base: str, work: str, tag: str) -> Tuple[Dict[int, bytes], List[List[str]], List]:
+def _stills(scenes: List[Dict], styles: List[Dict], base: str, work: str, tag: str, length: float = 2.0) -> Tuple[Dict[int, bytes], List[List[str]], List]:
     """Draws every scene and caption style once over the real picture: the pictures, the measured faults, the caption pictures with their contrast."""
     import cv2
     import numpy as np
@@ -562,7 +562,7 @@ def _stills(scenes: List[Dict], styles: List[Dict], base: str, work: str, tag: s
     for s in scenes:
         props["scenes"].append({"type": "free", "mode": s["mode"], "t": round(s["t"], 3), "d": round(s["d"], 3), "words": [], "page": s["page"],
                                 "h": design.PANEL if s["mode"] == "split" else None})
-    props["duration"] = max(s["t"] + s["d"] for s in scenes) + 5
+    props["duration"] = max([s["t"] + s["d"] for s in scenes] or [length]) + 5
     stills = [{"file": os.path.join(work, f"{tag}_{n}.png"), "layer": "scene", "frame": int((s["t"] + s["d"] * 0.8) * fps)}
               for n, s in enumerate(scenes)]
     sample = {"t": 0, "d": 5, "words": [{"text": "bilkul", "t": 0}, {"text": "sahi", "t": 0, "key": True}, {"text": "baat", "t": 0}]}
@@ -655,7 +655,8 @@ def design_all(scenes: List[Dict], words: List[Dict], p: Dict, sight: Dict, ref:
     for _ in range(3):
         styles.append(design.caption_style(_ask, p["mood"], sight["text"], ref, old + [f"{x['strong_font']}: {x['strong']}, {x['layout']}" for x in styles], under))
 
-    design.storyboard(_ask, scenes, words, sight["text"], ref, ", ".join(look_history("video_edit_fonts.json")[-3:]), have, co.find_name)
+    if scenes:
+        design.storyboard(_ask, scenes, words, sight["text"], ref, ", ".join(look_history("video_edit_fonts.json")[-3:]), have, co.find_name)
     done, used = [], []
 
     def write(s: Dict, faults: Optional[List[str]] = None) -> Optional[Dict]:
@@ -673,8 +674,6 @@ def design_all(scenes: List[Dict], words: List[Dict], p: Dict, sight: Dict, ref:
             used += design.labels(s["page"], spoken)
             done.append(s)
             print(f"[design] {s['t']:.1f}s {s['mode']} | {design.summary(s['page'])}", flush=True)
-    if not done:
-        return [], styles[0]
 
     def judge(pics: Dict[int, bytes], found: List[List[str]], todo: List[Dict]) -> List[Tuple[float, List[str]]]:
         out = []
@@ -692,7 +691,7 @@ def design_all(scenes: List[Dict], words: List[Dict], p: Dict, sight: Dict, ref:
         return out
     def filler(s: Dict) -> List[str]:
         return [f'"{t[:30]}" is empty filler: say something about the topic or leave it out' for t in design.texts(s["page"]) if design.FILLER.search(t)][:3]
-    pics, found, tried = _stills(done, styles, base, work, "look1")
+    pics, found, tried = _stills(done, styles, base, work, "look1", words[-1]["start"])
     for s, f in zip(done, found):
         f += filler(s)
         s["measured"] = list(f)
@@ -726,14 +725,13 @@ def design_all(scenes: List[Dict], words: List[Dict], p: Dict, sight: Dict, ref:
     for s in weak:
         print(f"[design] {s['t']:.1f}s left out: {now[id(s)][0]:.1f} points", flush=True)
     done = [s for s in done if s not in weak]
-    if not done:
-        return [], styles[0]
     for s in done:
         gone = design.tidy_page(s, s["measured"], spoken)
         if gone:
             print(f"[design] {s['t']:.1f}s: {gone} useless or hidden texts taken out", flush=True)
-    design.untrue(_ask, done, spoken)
-    _stills(done, [], base, work, "final")
+    if done:
+        design.untrue(_ask, done, spoken)
+        _stills(done, [], base, work, "final")
 
     style = styles[0]
     if tried:
@@ -1159,6 +1157,7 @@ def render(clip: str, start: float, duration: float, words: List[Dict], broll: L
            grade: str, mark: Optional[str], cta: str, face: List[tuple], applied: Dict) -> bool:
     """Edit clip[start : start + duration] into `out`. False when it could not be drawn (the caller falls back)."""
     from . import design
+    from . import details as dt
     from . import editor as ed
 
     shown = proofread(tidy(words), words)
@@ -1172,12 +1171,20 @@ def render(clip: str, start: float, duration: float, words: List[Dict], broll: L
     keys, scenes = p["keys"], p["scenes"]
     look = pick_look(p["mood"], sight["colour"])
     broll = p["broll"]
+    # finished graphics with the specs of what is named and what is said (details.py); Gemma's own drawings only where there are few of them
+    try:
+        info, broll = dt.plan(shown, broll, end["t"] - 0.1, look, work)
+        info = dt.draw(info, work)
+    except Exception as e:  # noqa: BLE001 - an edit without details is better than none
+        print(f"[details] not possible: {str(e)[:200]}", flush=True)
+        info = []
+    scenes = [] if len(info) >= 2 else [s for s in scenes if all(s["t"] >= x["t"] + x["d"] + 0.4 or s["t"] + s["d"] <= x["t"] - 0.4 for x in info)]
     applied["footage_at"] = [(round(b["t"], 2), round(b["t"] + b["d"], 2)) for b in broll]
     busy = [(b["t"] - 0.1, b["t"] + b["d"] + 0.1) for b in broll]
 
     # 1. the picture without graphics: camera moves, grade, b-roll
     base = os.path.join(work, "base.mp4")
-    marks = [s["t"] for s in scenes] + [s["t"] + s["d"] for s in scenes]
+    marks = [x for s in scenes + info for x in (s["t"], s["t"] + s["d"])]
     cuts = zoom_cuts(duration, marks)
     graph = f"[0:v]{grade + ',' if grade else ''}{ed._zoomed(W, H, (zoom_expr(duration, cuts), '0', '0'))},setsar=1,fps={fps}[v0]"
     inputs, last = ["-ss", f"{start:.3f}", "-t", f"{duration:.3f}", "-i", os.path.abspath(clip)], "v0"
@@ -1199,7 +1206,7 @@ def render(clip: str, start: float, duration: float, words: List[Dict], broll: L
     top = head[1] - 60 if head else 520
     k = min(0.95, (top - 110) / 430)
     places = [(int((W - 700 * k) / 2), int(top - 20 - 500 * k), k)] if k >= 0.5 else []
-    icons = sg.for_short(shown, end["t"], places, [], work, blocked=busy + [(s["t"], s["t"] + s["d"]) for s in scenes if s["t"] < 1.0 or s.get("say")],
+    icons = sg.for_short(shown, end["t"], places, [], work, blocked=busy + [(x["t"], x["t"] + x["d"]) for x in info] + [(s["t"], s["t"] + s["d"]) for s in scenes if s["t"] < 1.0 or s.get("say")],
                          head=(head[0], head[2], W) if head and not places else ())
     scenes = [s for s in scenes if all(s["t"] >= x["t"] + x["d"] or s["t"] + s["d"] <= x["t"] for x in icons)]
 
@@ -1230,6 +1237,10 @@ def render(clip: str, start: float, duration: float, words: List[Dict], broll: L
 
     for s in scenes:
         s["keys"] = keys
+    for x in info:  # the speaker moves down under a panel of its own height
+        zone = _head(face, x["t"], x["d"])
+        x.update(type="detail", mode="split", page=None, down=max(0, min(500, round(x["h"] + 50 - (zone[1] - 60 if zone else 520)))))
+    scenes = sorted(scenes + info, key=lambda s: s["t"])
     end.update(mode="", page=None)
     scenes.append(end)
     pops: List[float] = []
@@ -1247,12 +1258,15 @@ def render(clip: str, start: float, duration: float, words: List[Dict], broll: L
         props = {"fps": fps, "duration": duration, "width": W, "height": H, "look": look, "captionY": CAPTION_Y, "blocks": caps,
                  "shade": [{"t": round(a, 3), "d": round(b - a, 3)} for a, b in busy],
                  "scenes": [{"type": "free", "mode": s["mode"], "t": round(s["t"], 3), "d": round(s["d"], 3), "words": [], "page": s["page"], "h": design.PANEL if s["mode"] == "split" else None} if s["page"] else {"type": "cta", "t": round(s["t"], 3), "d": round(s["d"], 3), "words": [{"text": s["text"], "t": 0}],
-                                                              "kind": s["kind"], "handle": cta} for s in scenes]}
+                                                              "kind": s["kind"], "handle": cta} for s in scenes if s["type"] != "detail"]}
         total = int(round(duration * fps))
         cap_y = CAPTION_Y - 230
         cap_h = min(H - cap_y, 460 + 270)
         parts = [{"file": os.path.join(work, "caps.mov"), "layer": "captions", "y": cap_y, "h": cap_h, "from": 0, "to": total - 1}]
         for s in scenes:
+            if s["type"] == "detail":  # drawn already
+                s["back"], s["part"] = None, {"file": s["file"], "y": 0, "from": round(s["t"] * fps)}
+                continue
             a, b = round(s["t"] * fps), min(total - 1, int((s["t"] + s["d"]) * fps) + 1)
             y, h = (1400, 440) if s["type"] == "cta" else (0, design.PANEL * 3 + 60) if s["mode"] == "split" else (0, H)
             name = os.path.join(work, f"part_{s.get('a', 'end')}")
