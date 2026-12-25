@@ -365,7 +365,7 @@ def plan(words: List[Dict], footage: List[Dict], refs: Dict, names: Dict[str, st
             if dur < 1.5:
                 continue
             accent = m["accent"] if hexa.fullmatch(str(m.get("accent"))) and design.lum(m["accent"]) > 0.18 else "#ffd60a"
-            before = next((f["key"] for f in reversed(footage) if f["t"] <= t and t - f["t"] < 30), None)
+            before = next((f["key"] for f in reversed(footage) if f.get("key") in pool and f["t"] <= t and t - f["t"] < 30), None)
             games = [g for g in m.get("games") or [] if g in pool and g not in ("tga", "joystick")][:3] or ([before] if before else [])
             mode = m.get("mode") if m.get("mode") in MODES else "side"
             if re.search(r"\b(cancel|band kar|delay)", " ".join(w["text"] for w in words[i:j + 1]).lower()):  # never a game beside "cancel" that was not cancelled
@@ -404,6 +404,85 @@ def plan(words: List[Dict], footage: List[Dict], refs: Dict, names: Dict[str, st
         print(f"[long] {words[a]['start']:.0f}-{words[b]['end']:.0f}s: {len(got)} moments planned", flush=True)
         a = b + 1
     return out
+
+
+def kit_cards(facts: List[Dict], footage: List[Dict], words: List[Dict], end: float, hook_end: float, names: Dict[str, str], work: str) -> List[Dict]:
+    """The data cards and cards about what is said, from the parts in kit.py. When that fails, the finished data cards stay as they were."""
+    from . import kit
+
+    def tells(m: Dict) -> bool:
+        """Beside the user's own data only cards with figures, a comparison, steps or real names: "Upcoming Games: Information / Games List" says nothing."""
+        named = [i for i in m["items"] if any(ve._bare(q) in ve.NAMES for q in i["label"].split())]
+        ok = any(i.get("value") for i in m["items"]) or m["kind"] in ("versus", "steps", "before_after") or len(named) * 2 > len(m["items"])
+        if not ok:
+            print(f"[kit] left out, no names or figures: {kit.say(m)}", flush=True)
+        return ok
+    try:
+        out = [dict(kit.from_fact(m["fact"], m["t"], m["d"], m["a"]), place="side", key=m["key"]) for m in facts]
+        a = 1.0
+        while a < end - 6:
+            b = min(end, a + 50) if end - a > 75 else end
+            taken = [(f["t"], f["t"] + f["d"]) for f in footage] + [(m["t"] - 0.8, m["t"] + m["d"] + 0.8) for m in out]
+            free = (b - a) - sum(max(0.0, min(y, b) - max(x, a)) for x, y in taken)
+            out += [dict(m, place="side") for m in kit.moments(words, round(free / 11), taken, a, b) if not facts or tells(m)]
+            a = b
+        out.sort(key=lambda m: m["t"])
+        wide = 0
+        for n, m in enumerate(out):  # every third card over the whole picture, the speaker soft behind it
+            if n - wide >= 2 and not m.get("own") and m["kind"] in ("versus", "compare", "timeline", "steps", "before_after", "number", "percent", "fact"):
+                m["place"], wide = "full", n
+        about = ", ".join(names.values())
+        for n in range(0, len(out), 8):  # another look after eight cards
+            kit.dress(out[n:n + 8], words[max(0, out[n]["a"] - 60):out[min(len(out), n + 8) - 1]["b"] + 60], "engaging", f"a creator talking to the camera about {about}"[:300], os.path.join(work, "assets"), "wide",
+                      ve.style_text())
+        return [{"a": m["a"], "b": m["b"], "t": m["t"], "d": m["d"], "mode": "kit", "place": m["place"], "key": m.get("key", ""), "idea": "", "how": {}, "games": [], "icon": "", "clip": "",
+                 "wish": {"strong": "", "layout": "", "paint": "", "move": ""}, "art": {"accent": "", "font": "", "second": "", "screen": m["title"] + " " + " ".join(i["label"] + " " + i.get("value", "") for i in m["items"])},
+                 "props": m["props"]} for m in out]
+    except Exception as e:  # noqa: BLE001
+        print(f"[long] cards from parts not possible, the finished ones stay: {str(e)[:200]}", flush=True)
+        return facts
+
+
+def caption_design(words: List[Dict], moments: List[Dict], video: str, keep: List[List[int]], end: float, work: str) -> Dict:
+    """The captions of this video: one or two that Gemma invents and two known builds, drawn over the video; Gemma takes the best. {} = the captions as before."""
+    import cv2
+    import numpy as np
+
+    from . import kit
+
+    try:
+        accent = next((m["props"]["accent"] for m in moments if m["mode"] == "kit"), "#FFD60A")
+        said, seen, old = kit.reference(), "a creator talking to the camera, wide video", ve.look_history("video_edit_captions_own.json")
+        ref = f"The creator wants the lettering and captions of a reference video; at least four of the ideas follow it closely: {said}" if said else ""
+        styles = []
+        for idea in design.caption_ideas(ve._ask, "engaging", seen, ref, old, "#444444")[:4]:
+            new = design.own_caption("engaging", seen, ref, old, "#444444", idea)
+            styles += [new] if new else []
+            if len(styles) == 2:
+                break
+        styles += kit.caption_builds(2, accent)
+        sample = {"t": 0, "d": 5, "words": [{"text": "yeh", "t": 0}, {"text": "bilkul", "t": 0}, {"text": "sahi", "t": 0, "key": True}, {"text": "baat", "t": 0}]}
+        trees = [design.caption(sample, st, 700) for st in styles]
+        ve._gen([], [{"tree": t} for t in trees])
+        files = [os.path.join(work, f"capdraft_{n}.png") for n in range(len(styles))]
+        _draw([{"id": "Caps", "file": f, "props": {"d": 3, "caps": [{"t0": 0, "t1": 3, "n": 0, "words": [], "tree": t}], "look": {}}} for f, t in zip(files, trees)], os.path.join(work, "assets"), work, True)
+        under = cv2.resize(cv2.imdecode(np.frombuffer(ve._jpg(video, keep[0][0] / FPS + min(end, 20) / 2, "scale=960:540"), np.uint8), 1), (960, 540))[380:530].astype(np.float32)
+        shown, good = [], []
+        for n, f in enumerate(files):
+            png = cv2.imread(f, cv2.IMREAD_UNCHANGED)
+            if png is None or png.shape[2] < 4 or not (png[:, :, 3] > 200).any():
+                continue
+            al = png[:, :, 3:].astype(np.float32) / 255
+            good.append(n)
+            shown.append((under * (1 - al) + png[:, :, :3] * al).astype(np.uint8)[:, 180:780])
+        n = int(ve._see(ve.PICK.replace("side by side, number 1 on the left", "one below the other, number 1 at the top"), cv2.imencode(".jpg", np.vstack(shown))[1].tobytes()).get("best") or 1) - 1
+        style = styles[good[n if 0 <= n < len(good) else 0]]
+        cv2.imwrite(os.path.join(work, "captions.jpg"), np.vstack(shown))
+        ve._remember("kit_captions.json", style["build"]) if style.get("build") else ve._remember("video_edit_captions_own.json", style["html"][:330])
+        return style
+    except Exception as e:  # noqa: BLE001
+        print(f"[long] captions as before: {str(e)[:200]}", flush=True)
+        return {}
 
 
 def fact_cards(facts: Dict[str, Dict], found: List[Dict], footage: List[Dict], words: List[Dict], keep: List[List[int]], end: float, hook_end: float) -> List[Dict]:
@@ -508,12 +587,12 @@ ROMAN = {"jit": "jeet", "thik": "theek", "tin": "teen", "kaaphi": "kaafi", "shaa
 
 
 PLAIN = set("hai hain ho ka ke ki ko se mein par aur to jo yeh woh is us ek ne bhi hi na tha thi the kya kar raha rahi rahe gaya gayi matlab bhai main aap log hum jaise kuch ye wo raha apna apne"
-            " wala wale wali uske uski uska unke unki inke iske iski jinko jinka jisne jiska haan aage hoon hue hua hui hota hoti hote rahegi rahega rahenge chuka chuki tak kaafi kaaphi bola bolta wahan yahan apni humara humari iska uska jis jiske liye kyunki".split())
+            " wala wale wali uske uski uska unke unki inke iske iski jinko jinka jisne jiska haan aage hoon hue hua hui hota hoti hote rahegi rahega rahenge chuka chuki tak kaafi kaaphi bola bolta wahan yahan apni humara humari iska uska jis jiske liye kyunki jinhonne inhone unhone isko usko baad".split())
 
 
 def captions(words: List[Dict], moments: List[Dict], end: float, names: Dict[str, str] = {}) -> List[Dict]:
     """What is said, two to four words at a time, wherever no other words stand on the screen. One word of each carries the weight."""
-    busy = [(m["t"] - 0.05, m["t"] + m["d"] - 0.1) for m in moments if m["mode"] != "fact"]
+    busy = [(m["t"] - 0.05, m["t"] + m["d"] - 0.1) for m in moments if m["mode"] != "fact" and m.get("place") != "side"]
     # words that belong to one name are never torn apart
     pairs = {(ve._bare(a), ve._bare(b)) for n in [*names.values(), "Call of Duty Modern Warfare 4", "Game of the Year", "Assassins Creed", "Big Walk"] for a, b in zip(n.split(), n.split()[1:])}
     whole = lambda a, b: (ve._bare(a["text"]), ve._bare(b["text"])) in pairs  # noqa: E731
@@ -566,6 +645,8 @@ def _draw(items: List[Dict], assets: str, work: str, stills: bool, span: Tuple[i
 
 
 def _props(m: Dict) -> Dict:
+    if m["mode"] == "kit":
+        return m["props"]
     return {"type": m["type"], "d": m["d"], "mode": m["mode"]}
 
 
@@ -596,6 +677,8 @@ def dress(moments: List[Dict], words: List[Dict], work: str, names: Dict[str, st
         return name
 
     for m in moments:
+        if m["mode"] == "kit":
+            continue
         if m["mode"] == "fact":
             f = next((x["art"] for x in moments if x["art"]["font"] and not x.get("fixed")), {"font": "Montserrat"})
             m["type"] = {"fact": m["fact"], "font": f["font"], "accent": {"re9": "#FF453A", "crimson": "#FF8A1F", "bond": "#4CC2FF", "forza": "#3DDC97", "cod": "#FFD60A", "gta6": "#B79CFF",
@@ -633,7 +716,7 @@ def dress(moments: List[Dict], words: List[Dict], work: str, names: Dict[str, st
             look["layout"] = "block"
         if m["mode"] == "number":
             look["paint"] = random.choice([x for x in ("accent", "gradient", "box") if x not in [y["paint"] for y in last[-3:-1]]])
-        fonts = next((x["art"] for x in moments if x["art"]["font"] and not x.get("fixed") and x["mode"] != "fact"), {"font": "Montserrat", "second": "Space Grotesk"})
+        fonts = next((x["art"] for x in moments if x["art"]["font"] and not x.get("fixed") and x["mode"] not in ("fact", "kit")), {"font": "Montserrat", "second": "Space Grotesk"})
         m["art"]["font"], m["art"]["second"] = m["art"]["font"] or fonts["font"], m["art"]["second"] or fonts["second"]
         if re.search(r"kharaab|cancel|down|flop|band ", m["art"]["screen"].lower() + " ") and re.search(r"up|check|heart|star|trophy|smile", m.get("icon") or ""):
             m["icon"] = "triangle-alert"  # never a happy sign beside bad news
@@ -703,9 +786,9 @@ def base_picture(video: str, keep: List[List[int]], footage: List[Dict], moments
             now = [x for x in face if x[0] <= src / FPS <= x[1]] or face
             fx = (now[0][2] + now[0][4]) / 2 / W if now else 0.52
             inp = ["-ss", f"{src / FPS:.4f}", "-i", video]
-            side = bool(m and m["mode"] in ("side", "fact"))
+            side = bool(m and (m["mode"] in ("side", "fact") or m.get("place") == "side"))
             vf = _speaker(1.32 if side else 1.45 if m and m.get("zoom") else 1.0 if wide else 1.16, fx, side, 0.0 if side else 0.02, b - a)
-            if m and m["mode"] in ("wide_over", "cards", "people"):
+            if m and (m["mode"] in ("wide_over", "cards", "people") or m.get("place") == "full"):
                 vf += f",scale={W // 4}:{H // 4},gblur=sigma=5,eq=brightness=-0.1:contrast=0.8:saturation=0.9,scale={W}:{H}"
         _run(["ffmpeg", "-y", "-v", "error"] + inp + ["-an", "-vf", vf + ",setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=3", "-r", str(FPS), "-frames:v", str(b - a)] + ENC + [out])
     with open(os.path.join(work, "pieces.txt"), "w", encoding="utf-8") as f:
@@ -763,7 +846,7 @@ def sound(video: str, keep: List[List[int]], footage: List[Dict], moments: List[
     whoosh, pops, last = [], [], -9.0
     for m in sorted(moments, key=lambda x: x["t"]):
         if m["t"] - last >= 5.0:
-            (whoosh if m["mode"] in ("wide_full", "wide_over", "cards", "people", "clip") else pops).append(round(m["t"] + (0.12 if m["mode"].startswith("wide") else 0), 2))
+            (whoosh if m["mode"] in ("wide_full", "wide_over", "cards", "people", "clip") or m.get("place") == "full" else pops).append(round(m["t"] + (0.12 if m["mode"].startswith("wide") else 0), 2))
             last = m["t"]
     fx = os.path.join(work, "sfx.wav")
     track, _ = ed.build_sfx_track(total / FPS, whoosh, [], pops, outro=False)
@@ -829,6 +912,7 @@ def edit(folder: str, upto: Optional[float] = None) -> str:
     footage = _load(work, "footage.json", lambda: place_footage(found, pool, words, end, hook_end))
     print(f"[long] {len(footage)} pieces of footage, {sum(f['d'] for f in footage):.0f} s", flush=True)
     cards = fact_cards(info.get("facts", {}), found, footage, words, keep, end, hook_end)
+    cards = _load(work, "kit.json", lambda: kit_cards(cards, footage, words, end, hook_end, info["names"], work))
     moments = _load(work, "plan.json", lambda: plan(words, sorted(footage + cards, key=lambda f: f["t"]), refs, info["names"], end, hook_end, pool, info.get("cancelled", []), clips))
     for x in info.get("fixed", []):
         t = to_out(x["near"], keep)
@@ -848,7 +932,7 @@ def edit(folder: str, upto: Optional[float] = None) -> str:
     moments = _load(work, "moments.json", lambda: dress(moments, words, work, info["names"], pool))
 
     files = [os.path.join(work, f"g_{n:03d}.mov") for n in range(len(moments))]
-    todo = [{"file": f, "props": _props(m)} for n, (f, m) in enumerate(zip(files, moments)) if not os.path.isfile(f + ".ok")]
+    todo = [{"id": "Kit" if m["mode"] == "kit" else "Long", "file": f, "props": _props(m)} for n, (f, m) in enumerate(zip(files, moments)) if not os.path.isfile(f + ".ok")]
     if todo:
         log = _draw(todo, os.path.join(work, "assets"), work, False, (28, 70))
         for f in re.findall(r"DONE (.+\.mov)", log):
@@ -856,13 +940,23 @@ def edit(folder: str, upto: Optional[float] = None) -> str:
         for line in re.findall(r"BROKEN .*", log):
             print(f"[long] {line}", flush=True)
     caps = _load(work, "caps.json", lambda: captions(spelled(words, info["names"]), moments, end, info["names"]))
-    look = _load(work, "caplook.json", lambda: {"looks": random.sample(("inline", "box", "stack", "under"), 2), "font": next((m["art"]["font"] for m in moments if m["art"]["font"] and not m.get("fixed")), "Montserrat"),
-                                               "second": random.choice(("Inter Tight", "Poppins", "Outfit")), "accents": random.sample(("#FFD60A", "#FF8A1F", "#4CC2FF", "#3DDC97"), 2)})
-    print(f"[long] {len(caps)} captions, look {look}", flush=True)
+    from . import kit
+
+    look = _load(work, "caplook.json", lambda: {q: v for q, v in kit.house(False).items() if q in ("looks", "font", "second", "accents")})
+    style: Dict = {}  # the captions the user likes; designs of their own (caption_design) were not
+    if style:
+        for c in caps:
+            k = max(range(len(c["words"])), key=lambda i: (bool(c["words"][i].get("strong")), len(c["words"][i]["text"])))
+            for i, w in enumerate(c["words"]):
+                w["key"] = i == k
+        ve._gen([], [{"tree": design.caption(c, style, 700)} for c in caps[:40]])
+    print(f"[long] {len(caps)} captions, look {style.get('build') or 'invented by Gemma' if style else look}", flush=True)
     progress(70, "captions")
     strips = []
     for n, a in enumerate(range(0, int(end) + 1, 30)):
         part = [dict(c, t0=c["t0"] - a, t1=c["t1"] - a, n=k, words=[dict(w, t=w["t"] - a) for w in c["words"]]) for k, c in enumerate(caps) if a <= c["t0"] < a + 30]
+        for c in part if style else ():
+            c["tree"] = design.caption(c, style, 700)
         if part:
             strips.append((a, os.path.join(work, f"cap_{n:03d}.mov"), {"caps": part, "look": look, "d": round(max(c["t1"] for c in part) + 0.1, 2)}))
     todo = [{"id": "Caps", "file": f, "props": q} for _, f, q in strips if not os.path.isfile(f + ".ok")]

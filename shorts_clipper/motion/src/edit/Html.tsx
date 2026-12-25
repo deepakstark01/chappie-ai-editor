@@ -179,7 +179,7 @@ export const Html: React.FC<{ root: Node; t0: number; w?: number; h?: number; k?
   );
 };
 export const FONTS = ["Inter Tight:800", "Inter Tight:500", "Poppins:800", "Poppins:600", "Montserrat:900", "Montserrat:600", "Bangers:400", "Luckiest Guy:400", "Bebas Neue:400",
-  "Archivo Black:400", "Outfit:800", "Outfit:500", "Space Grotesk:700", "Space Grotesk:500", "Sora:800", "Sora:600", "Baloo 2:600", "Permanent Marker:400", "Anton:400",
+  "Archivo Black:400", "Outfit:800", "Outfit:500", "Space Grotesk:700", "Space Grotesk:500", "Sora:800", "Sora:600", "Baloo 2:600", "Permanent Marker:400", "Anton:400", "Kalam:700",
   "italic Kanit:800", "italic Kanit:500", "italic Instrument Serif:400", "italic Playfair Display:600"];
 /** Waits until every font a design may use is there. */
 export const useFonts = () => {

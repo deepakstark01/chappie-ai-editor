@@ -21,3 +21,4 @@ import "@fontsource/permanent-marker/400.css";
 import "@fontsource/kanit/500-italic.css";
 import "@fontsource/kanit/800-italic.css";
 import "@fontsource/anton/400.css";
+import "@fontsource/kalam/700.css";

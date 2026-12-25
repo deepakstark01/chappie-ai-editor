@@ -31,7 +31,7 @@ from typing import Dict, List, Optional, Tuple
 from ..config import AUDIO_BITRATE, FACE_MODEL_PATH, LOCAL_OUTPUT_DIR, MOTION_DIR, VIDEO_CRF, VIDEO_PRESET, video_encode_args  # noqa: F401
 
 W, H = 1080, 1920
-CAPTION_Y = 1290
+CAPTION_Y = 1350
 KEEP = 5  # a look stays away for this many videos
 
 
@@ -194,10 +194,16 @@ def tidy(words: List[Dict]) -> List[Dict]:
             text = text[:-1]  # the sentence goes on
         if _bare(text) in capitals:
             text = text.upper()  # PC / pc
+        clock = re.fullmatch(r"0?(\d):(\d\d)", text)
+        if clock and not any(_bare(x["word"]) in ("baje", "bajey", "am", "pm", "bajkar", "minute") for x in words[max(0, n - 2):n + 3]):
+            text = clock[1] + clock[2]  # paracetamol 650 is no time of day
         if not text or (w.get("hide") and not _same_sound(w)):
             continue
         if out and re.fullmatch(r"\d{1,2}", text) and out[-1]["text"].isupper() and len(out[-1]["text"]) > 1:
             out[-1].update(text=f"{out[-1]['text']} {text}", end=float(w["end"]))  # GTA 6
+            continue
+        if out and re.fullmatch(r"[1-9]", out[-1]["text"]) and re.fullmatch(r"\d\d", text) and float(w["start"]) - out[-1]["end"] < 0.3:
+            out[-1].update(text=out[-1]["text"] + text, end=float(w["end"]))  # "3 74" views are 374
             continue
         if out and _bare(out[-1]["text"]) == _bare(text):
             out[-1].update(text=text, end=float(w["end"]))
@@ -225,7 +231,7 @@ Do not change style, do not translate, do not change correct words, never add wo
 was said, give "" for it. Return JSON: {{"fixes": [{{"n": 0, "heard": "", "right": ""}}]}} (an empty list when all is right)."""
 
 
-def proofread(words: List[Dict], raw: List[Dict]) -> List[Dict]:
+def proofread(words: List[Dict], raw: List[Dict], seen: str = "") -> List[Dict]:
     """Gemma reads the words in their sentences. Only a word that sounds like the heard one may replace it, so
     nothing is made up; a word it calls nonsense is not shown."""
     alts = {round(float(w["start"]), 2): str(w.get("alt") or "") for w in raw if w.get("doubt") or w.get("hide")}
@@ -238,6 +244,7 @@ def proofread(words: List[Dict], raw: List[Dict]) -> List[Dict]:
         print(f"[video edit] proofreading ignored: {len(fixes)} changes is a rewrite", flush=True)
         return words
     out, gone = [dict(w) for w in words], set()
+    in_sight = {_bare(x) for x in seen.split() if len(x) > 3}  # "Santa" said by someone in a Santa hat is right
     for f in fixes:
         i, right = _int(f.get("n")), str(f.get("right") or "").strip()
         if i is None or not 0 <= i < len(words) or _bare(f.get("heard")) != _bare(words[i]["text"]):
@@ -247,8 +254,11 @@ def proofread(words: List[Dict], raw: List[Dict]) -> List[Dict]:
             gone.add(i)
             print(f"[video edit] word not shown: {old}", flush=True)
             continue
+        me = {_bare(x["text"]) for x in words[max(0, i - 3):i + 3]}
+        if right[:1].isupper() and _bare(right) not in NAMES or me & {"hoon", "hun"} and me & {"main", "mein", "mai", "naam"} and _bare(old) not in SMALL:
+            continue  # the name of a person: the model knows no better than what was heard
         near = max(difflib.SequenceMatcher(None, _bare(h), _bare(right)).ratio() for h in (old, alts.get(round(words[i]["start"], 2)) or old))
-        if len(right.split()) == len(old.split()) and right.isascii() and near >= 0.6 and _bare(right) != _bare(old):
+        if len(right.split()) == len(old.split()) and right.isascii() and near >= 0.65 and _bare(old) not in in_sight and _bare(right) != _bare(old):
             out[i]["text"] = right + ("?" if old.endswith("?") and not right.endswith("?") else "")
             print(f"[video edit] word put right: {old} -> {right}", flush=True)
     return [w for i, w in enumerate(out) if i not in gone]
@@ -555,7 +565,7 @@ def _gen(scenes: List[Dict], caps: List[Dict]) -> None:
 JUDGE = """One picture of a vertical short video{where}. Spoken here: "{words}". It should show: {idea}
 It is one still of an animation: do not judge movement, texture or realism, only the layout. Judge it like a strict art director. Return JSON: {{"score": 1 to 10, "problems": ["short and concrete: what is empty, unreadable, cut off, ugly, or does not show the
 idea"]}}. A score of 8 or more only for a picture a professional would publish."""
-PICK = """Three caption styles for the same video, side by side: 1 left, 2 middle, 3 right. Which one is the easiest to read on a phone and looks the most professional?
+PICK = """Caption styles for the same video, side by side, number 1 on the left. Which one is the easiest to read on a phone and looks the most professional?
 Return JSON: {"best": 1}"""
 
 
@@ -619,16 +629,35 @@ def _stills(scenes: List[Dict], styles: List[Dict], base: str, work: str, tag: s
     for k in range(len(caps)):
         png = cv2.imread(os.path.join(work, f"{tag}_cap{k}.png"), cv2.IMREAD_UNCHANGED)
         lin = lambda x: (((x / 255) ** 2.2) * (0.0722, 0.7152, 0.2126)).sum(axis=-1)  # noqa: E731
-        sure = png[:, :, 3] > 250
-        ink = lin(png[:, :, :3][sure].astype(np.float32)) if sure.any() else np.array([0.0])
-        ink = ink[ink > 0.01] if (ink > 0.01).any() else ink
+        near = cv2.dilate((png[:, :, 3] > 250).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
         worst = 99.0
         for t in (2.0, 6.5, 14.2, 21.8):
             under = frame(min(t, props["duration"] - 5.2))
-            y = CAPTION_Y // 2
-            worst = min(worst, design.contrast(float(np.percentile(ink, 25)), float(np.median(lin(under[y - 70:y + 70, 90:-90])))))
+            if near.any():
+                seen_ = lin(lay(under, png)[near])
+                worst = min(worst, design.contrast(float(np.percentile(seen_, 88)), float(np.percentile(seen_, 14))))
         tried.append((worst, lay(under, png)[CAPTION_Y // 2 - 170:CAPTION_Y // 2 + 130].astype(np.uint8)))
     return pics, found, tried
+
+
+def style_text() -> str:
+    """The style for Gemma's designs: the user's reference, else a new mix of techniques from professional videos in every video."""
+    ref = os.getenv("STYLE_REFERENCE", "").strip()
+    if ref:
+        return f"\nThe creator wants this video in the style of a reference video. Copy that style closely (not its content): its colours, its kind of cards, lettering and layout: {ref}"
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "assets", "long_styles.json"), encoding="utf-8") as f:
+            videos = json.load(f)
+        recent = look_history("short_styles.json")[-5:]
+        name = random.choice([k for k in videos if k not in recent] or list(videos))
+        _remember("short_styles.json", name)
+        other = random.choice([k for k in videos if k != name])
+        mix = videos[name]["techniques"][:4] + random.sample(videos[other]["techniques"], 1)
+    except (OSError, ValueError, KeyError, IndexError) as e:
+        print(f"[video edit] no techniques: {e}", flush=True)
+        return ""
+    print("[video edit] techniques: " + ", ".join(str(t["name"]) for t in mix), flush=True)
+    return "\nTechniques of a professional editor for this video, use them where they fit: " + "; ".join(f"{t['name']} ({t['look']})" for t in mix)
 
 
 def design_all(scenes: List[Dict], words: List[Dict], p: Dict, sight: Dict, ref: str, base: str, work: str) -> Tuple[List[Dict], Dict]:
@@ -661,11 +690,17 @@ def design_all(scenes: List[Dict], words: List[Dict], p: Dict, sight: Dict, ref:
     y = CAPTION_Y // 4
     under = "#%02x%02x%02x" % tuple(int(v) for v in np.median(pic[y - 35:y + 35, 45:-45].reshape(-1, 3), axis=0)[::-1])
     styles, old = [], look_history("video_edit_captions.json")
-    for _ in range(3):
-        styles.append(design.caption_style(_ask, p["mood"], sight["text"], ref, old + [f"{x['strong_font']}: {x['strong']}, {x['layout']}" for x in styles], under))
+    from . import kit
+
+    styles = [kit.house(True)]  # the build the user likes, other letters and colours in every video
 
     if scenes:
         design.storyboard(_ask, scenes, words, sight["text"], ref, ", ".join(look_history("video_edit_fonts.json")[-3:]), have, co.find_name)
+        # the cards have a plan of their own: one style, another layout each
+        try:
+            design.card_ideas(_ask, [s for s in scenes if s.get("must")], ref, look_history("video_edit_cards.json"))
+        except Exception as e:  # noqa: BLE001 - then the storyboard's plan stands
+            print(f"[design] cards not planned: {str(e)[:100]}", flush=True)
     done, used = [], []
 
     def write(s: Dict, faults: Optional[List[str]] = None) -> Optional[Dict]:
@@ -691,7 +726,7 @@ def design_all(scenes: List[Dict], words: List[Dict], p: Dict, sight: Dict, ref:
             if n in pics:
                 try:
                     d = _see(JUDGE.format(where=", graphics above, the speaker below" if s["mode"] == "split" else "",
-                                          words=" ".join(words[i]["text"] for i in range(s["a"], s["b"] + 1)), idea=s["idea"]), pics[n])
+                                          words=" ".join(words[i]["text"] for i in range(s["a"], s["b"] + 1)), idea=f"an info card: {s['must']}" if s.get("must") else s["idea"]), pics[n])
                     score, says = float(d.get("score") or 5), [str(x)[:160] for x in d.get("problems") or []][:3]
                 except Exception as e:  # noqa: BLE001
                     print(f"[design] could not look: {str(e)[:100]}", flush=True)
@@ -742,10 +777,12 @@ def design_all(scenes: List[Dict], words: List[Dict], p: Dict, sight: Dict, ref:
         design.untrue(_ask, done, spoken)
         _stills(done, [], base, work, "final")
 
+    for s in done:
+        s["points"] = now[id(s)][0] - (1 if s["measured"] else 0)
     style = styles[0]
     if tried:
         good = [k for k, (c, _) in enumerate(tried) if c >= 3.0]
-        best = max(range(len(tried)), key=lambda k: tried[k][0])
+        best = max(good or range(len(tried)), key=lambda k: tried[k][0])
         if len(good) > 1:
             try:
                 n = int(_see(PICK, cv2.imencode(".jpg", np.hstack([t[1] for t in tried]))[1].tobytes()).get("best") or 0) - 1
@@ -755,7 +792,7 @@ def design_all(scenes: List[Dict], words: List[Dict], p: Dict, sight: Dict, ref:
         cv2.imwrite(os.path.join(work, "captions.jpg"), np.hstack([t[1] for t in tried]))
         style = styles[best]
         print(f"[design] caption styles, contrast {[round(c, 1) for c, _ in tried]}: number {best + 1}", flush=True)
-        if tried[best][0] < 3.0:  # none can be read: the same design in light shades
+        if tried[best][0] < 3.0 and style["layout"] != "house":  # none can be read: the same design in light shades
             for k in ("strong", "other"):
                 style[k] = re.sub(r"-(4|5|6|7|8|9)(00|50)\b", "-200", style[k])
     return done, style
@@ -954,7 +991,7 @@ def _fill(scenes: List[Dict], words: List[Dict], keys: set, busy: List[Tuple[flo
     return sorted(scenes + extra, key=lambda x: x["t"])
 
 
-def blocks(words: List[Dict], keys: set, hidden: List[Tuple[float, float]], shown: set = frozenset()) -> List[Dict]:
+def blocks(words: List[Dict], keys: set, hidden: List[Tuple[float, float]], shown: set = frozenset(), most: int = 4, letters: int = 20) -> List[Dict]:
     """Captions: short phrases with one big word. Not shown while a scene spells the words out itself."""
     groups: List[List[int]] = []
     for i, w in enumerate(words):
@@ -963,8 +1000,8 @@ def blocks(words: List[Dict], keys: set, hidden: List[Tuple[float, float]], show
         if inside[0]:
             groups.append([])  # the phrase ends where the scene begins
             continue
-        if not g or len(g) >= 4 or w["start"] - words[g[-1]]["end"] > 0.45 or sum(len(words[k]["text"]) for k in g) + len(w["text"]) > 20 \
-                or (any(k in keys for k in g) and i in keys) or str(words[g[-1]]["text"]).endswith(("?", "!")):
+        if not g or len(g) >= most or w["start"] - words[g[-1]]["end"] > 0.45 or sum(len(words[k]["text"]) for k in g) + len(w["text"]) > letters \
+                or (most == 4 and any(k in keys for k in g) and i in keys) or str(words[g[-1]]["text"]).endswith(("?", "!")):
             groups.append([i])
         else:
             g.append(i)
@@ -1168,32 +1205,48 @@ def render(clip: str, start: float, duration: float, words: List[Dict], broll: L
     from . import design
     from . import details as dt
     from . import editor as ed
+    from . import kit
 
-    shown = enemies(proofread(tidy(words), words))
-    if not shown or not available():
+    if not words or not available():
+        return False
+    sight = watch(clip if start == 0 else _part(clip, start, duration, work), duration)
+    shown = enemies(proofread(tidy(words), words, sight["text"]))
+    if not shown:
         return False
     spell_names(shown, broll)
     busy = [(b["t"] - 0.1, b["t"] + b["d"] + 0.1) for b in broll]
-    sight = watch(clip if start == 0 else _part(clip, start, duration, work), duration)
     end = ending(shown, duration, cta, sight["text"])
     p = free_plan(shown, duration, sight["text"], face, end["t"] - 0.1, broll)
     keys, scenes = p["keys"], p["scenes"]
     look = pick_look(p["mood"], sight["colour"])
     broll = p["broll"]
     # finished graphics with the specs of what is named and what is said (details.py); Gemma's own drawings only where there are few of them
-    try:
-        info, broll = dt.plan(shown, broll, end["t"] - 0.1, look, work)
-        info = dt.draw(info, work)
+    ref = style_text()
+    try:  # cards from finished parts that Gemma puts together (kit.py); figures only from the speech or the user's own data
+        stop, own = end["t"] - 0.1, kit.data(os.getenv("LONG_FACTS", ""), shown, max(1, round(duration / 12)), 1.4, end["t"] - 0.1)
+        broll = [b for b in broll if all(b["t"] + b["d"] <= x["t"] + 0.05 or b["t"] >= x["t"] + x["d"] + 0.3 for x in own)]
+        taken = [(b["t"], b["t"] + b["d"]) for b in broll] + [(x["t"] - 0.6, x["t"] + x["d"] + 0.6) for x in own]
+        info = sorted(own + kit.moments(shown, max(2, min(8, round(duration / 7))) - len(own), taken, 1.2, stop), key=lambda x: x["t"])
+        info = kit.dress(info, shown, p["mood"], sight["text"], os.path.join(work, "assets"), "top", ref)
+        for x in info:
+            x.update(id="Kit", idea=kit.say(x))
     except Exception as e:  # noqa: BLE001 - an edit without details is better than none
         print(f"[details] not possible: {str(e)[:200]}", flush=True)
         info = []
-    scenes = [] if len(info) >= 2 else [s for s in scenes if all(s["t"] >= x["t"] + x["d"] + 0.4 or s["t"] + s["d"] <= x["t"] - 0.4 for x in info)]
+    scenes = [s for s in scenes if all(s["t"] >= x["t"] + x["d"] + 0.4 or s["t"] + s["d"] <= x["t"] - 0.4 for x in info)]
+    # Gemma's freely drawn scenes took minutes and never got more than 4 of 10 points: only the one that says stop
+    scenes = [s for s in scenes if s.get("say")] if info else [s for s in scenes if s["t"] >= 1.0][:2]
     applied["footage_at"] = [(round(b["t"], 2), round(b["t"] + b["d"], 2)) for b in broll]
     busy = [(b["t"] - 0.1, b["t"] + b["d"] + 0.1) for b in broll]
 
     # 1. the picture without graphics: camera moves, grade, b-roll
     base = os.path.join(work, "base.mp4")
     marks = [x for s in scenes + info for x in (s["t"], s["t"] + s["d"])]
+    pace = float(os.getenv("STYLE_PACE", "0") or 0)  # seconds between two cuts of the reference: the camera moves as often
+    if pace:
+        for w in shown:
+            if all(abs(w["start"] - m) >= max(1.8, min(6.0, pace)) for m in marks + [0.0]) and w["start"] < end["t"] - 1.0:
+                marks.append(w["start"])
     cuts = zoom_cuts(duration, marks)
     graph = f"[0:v]{grade + ',' if grade else ''}{ed._zoomed(W, H, (zoom_expr(duration, cuts), '0', '0'))},setsar=1,fps={fps}[v0]"
     inputs, last = ["-ss", f"{start:.3f}", "-t", f"{duration:.3f}", "-i", os.path.abspath(clip)], "v0"
@@ -1221,7 +1274,7 @@ def render(clip: str, start: float, duration: float, words: List[Dict], broll: L
 
     room = max(3, round(duration / 7))  # graphics stay special: about one in seven seconds, spread over the video
     while len(scenes) > room:
-        free = [s for s in scenes if not s.get("say") and s["t"] >= 1.0]
+        free = [s for s in scenes if not s.get("say") and s["t"] >= 1.0 and not s.get("card")]
         if not free:
             break
         times = sorted([s["t"] for s in scenes] + [b["t"] for b in broll])
@@ -1230,10 +1283,17 @@ def render(clip: str, start: float, duration: float, words: List[Dict], broll: L
     for s in scenes:
         s["zone"] = _head(face, s["t"], s["d"])
         s["down"] = max(0, min(420, round(design.PANEL * 3 + 50 - (s["zone"][1] - 60 if s["zone"] else 520))))  # hair just under the panel
-    mood, ref = p["mood"], os.getenv("STYLE_REFERENCE", "").strip()
-    ref = f"\nThe creator likes the style of a reference video: {ref}. Take over its colours, pace and energy." if ref else ""
+    mood = p["mood"]
+    p["accent"] = info[0]["props"]["accent"] if info else ""
+    ref += f"\nThe whole video says: {' '.join(w['text'] for w in shown)[:700]}\nEvery picture, object and icon belongs to this topic."
     scenes, style = design_all(scenes, shown, p, sight, ref, base, work)
-    print(f"[video edit] captions by Gemma: {style['strong_font']} [{style['strong']}] + {style['other_font']} [{style['other']}], {style['layout']}", flush=True)
+    good = [s for s in scenes if s.get("card") and s["points"] >= 6]
+    for s in good:
+        _remember("video_edit_cards.json", f"{str(s.get('layout') or '')[:200]} (background {s['art']['bg']}, {s['art']['font']})")
+        print(f"[video edit] card by Gemma at {s['t']:.1f}s, {s['points']:.1f} points", flush=True)
+    scenes = [s for s in scenes if not s.get("card") or s in good]
+    info = dt.draw([x for x in info if not any(s.get("card") is x for s in good)], work)
+    print(f"[video edit] captions, {'build ' + style['build'] if style.get('build') else 'invented by Gemma'}: {style['strong_font']} [{style['strong']}] + {style['other_font']} [{style['other']}], {style['layout']}", flush=True)
 
     # 2. the speaker cut out for the scenes behind the head
     for k, s in enumerate(scenes):
@@ -1257,12 +1317,16 @@ def render(clip: str, start: float, duration: float, words: List[Dict], broll: L
         hidden = [(s["t"], s["t"] + s["d"]) for s in scenes if s["mode"] in ("full", "over")]
         big = {i for s in scenes if s["page"] for i in range(s["a"], s["b"] + 1)
                if _bare(shown[i]["text"]) not in SMALL and _bare(shown[i]["text"]) in {_bare(x) for t in design.texts(s["page"]) for x in t.split()}}
-        caps = blocks(shown, keys, hidden, big)
+        caps = blocks(shown, keys, hidden, big, *((style["words"], style["letters"]) if style["layout"] in ("own", "house") else design.LAYOUTS[style["layout"]][1:]))
+        if style["layout"] == "house":
+            kit.house_words(caps, NAMES)
         for c in caps:
             c["tree"] = design.caption(c, style)
             for s in scenes:
                 if s["mode"] == "split" and min(c["t"] + c["d"], s["t"] + s["d"]) - max(c["t"], s["t"]) > 0.15:
-                    c["dy"] = min(300, s["down"])  # with the speaker
+                    c["dy"] = min(130, s["down"])  # with the speaker
+            if c["t"] + c["d"] > end["t"]:
+                c["dy"] = -80  # the closing line stands below
         _gen(scenes, caps)
         props = {"fps": fps, "duration": duration, "width": W, "height": H, "look": look, "captionY": CAPTION_Y, "blocks": caps,
                  "shade": [{"t": round(a, 3), "d": round(b - a, 3)} for a, b in busy],
@@ -1346,6 +1410,10 @@ def render(clip: str, start: float, duration: float, words: List[Dict], broll: L
             return False
         break
     remember_look(look["id"])
+    if style["layout"] == "own":
+        _remember("video_edit_captions_own.json", style["html"][:330])
+    if style.get("build"):
+        _remember("kit_captions.json", style["build"])
     _remember("video_edit_captions.json", f"{style['strong_font']}: {style['strong']}, {style['layout']}")
     _remember("video_edit_endings.json", end["kind"])
     _remember("video_edit_fonts.json", " + ".join(sorted({s["art"]["font"] for s in scenes if s.get("art")})))

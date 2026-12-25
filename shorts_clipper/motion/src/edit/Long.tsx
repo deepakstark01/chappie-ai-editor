@@ -1,14 +1,14 @@
 import React from "react";
 import { AbsoluteFill, Easing, Img, interpolate, staticFile, useCurrentFrame } from "remotion";
 import { icons } from "lucide-react";
-import { useFonts } from "./Html";
+import { Html, useFonts, type Node } from "./Html";
 
 type Word = { text: string; t: number; strong?: boolean };
 export type Type = {
   layout: "block" | "inline" | "giant" | "echo" | "bar"; paint: "plain" | "accent" | "box" | "outline" | "gradient"; align: "left" | "center";
   move: "rise" | "slam" | "blur" | "slide" | "wipe"; font: string; second: string; accent: string; words: Word[]; cards: { src: string; name: string }[]; icon?: string; fact?: FactData;
 };
-const WEIGHT: Record<string, number> = { "Archivo Black": 400, Montserrat: 900, Poppins: 800, Outfit: 800, Sora: 800, "Space Grotesk": 700, "Inter Tight": 800, Anton: 400, Kanit: 800, "Instrument Serif": 400, "Playfair Display": 600 };
+const WEIGHT: Record<string, number> = { "Archivo Black": 400, Montserrat: 900, Poppins: 800, Outfit: 800, Sora: 800, "Space Grotesk": 700, "Inter Tight": 800, Anton: 400, Kanit: 800, "Instrument Serif": 400, "Playfair Display": 600, Kalam: 700 };
 const ITALIC = ["Kanit", "Instrument Serif", "Playfair Display"];
 const LOW = ["Instrument Serif", "Playfair Display"]; // elegant small words stay in small letters
 const c = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
@@ -202,13 +202,14 @@ export const Long: React.FC<{ type: Type; d: number; mode: string }> = ({ type: 
   );
 };
 
-type Cap = { t0: number; t1: number; n: number; words: Word[] };
+type Cap = { t0: number; t1: number; n: number; words: Word[]; tree?: Node };
 /** The running captions, a strip of 1920 x 300: a few words at a time, one of them strong, each coming when it is spoken. */
 export const Caps: React.FC<{ caps: Cap[]; look: { looks: string[]; font: string; second: string; accents: string[] } }> = ({ caps, look }) => {
   const now = useCurrentFrame() / 30;
   if (!useFonts()) return null;
   const g = caps.find((x) => now >= x.t0 && now < x.t1);
   if (!g) return null;
+  if (g.tree) return <div style={{ opacity: interpolate(now, [g.t1 - 0.1, g.t1], [1, 0], c) }}><Html root={g.tree} t0={0} w={960} h={150} k={2} /></div>; // a design of its own (design.py, kit.py)
   const kind = look.looks[Math.floor(g.n / 3) % 2], accent = look.accents[Math.floor(g.n / 6) % 2];
   const firstS = g.words.findIndex((w) => w.strong), lastS = g.words.length - 1 - [...g.words].reverse().findIndex((w) => w.strong);
   // two lines only where the order of the words stays as it is spoken

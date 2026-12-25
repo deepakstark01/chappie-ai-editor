@@ -76,6 +76,7 @@ def _plan(words: List[Dict], duration: float, not_before: float, end_card: float
     """→ [{t, d, query, label}] in the short's timeline; [] when Gemma fails or nothing is named.
     `only` (--broll "..." "..."): searches or YouTube links; the cut-ins use these and nothing else."""
     given = [s.strip() for s in (only or []) if s.strip()]
+    said = {s: q for s, q in zip(given, _in_topic(given, words))} if given and not any("=" in s and "://" not in s.split("=")[0] for s in given) else {}
     only, names = [], []
     for s in given:
         # "what it shows=search or link": your own description of the footage, for Gemma to match to the words
@@ -85,7 +86,7 @@ def _plan(words: List[Dict], duration: float, not_before: float, end_card: float
             names.append(desc.strip())
             continue
         hit = _search(s) if s.startswith(("http://", "https://")) else None  # a bare link: the video's title
-        only.append(s)
+        only.append(said.get(s, s))
         names.append(hit["title"] if hit else s)
     if not words or duration < 12:
         return []
@@ -146,7 +147,40 @@ def _cache_dir() -> str:
     return path
 
 
-def _search(query: str) -> Optional[Dict]:
+TOPIC = """A creator says in a short video: {text}
+Footage is wanted for these words: {names}
+Write for each one an English YouTube search (3 to 6 words) that finds footage of what is meant IN THIS VIDEO, never of another field: in a video about medicine
+"Manufacturing" becomes "tablet manufacturing pharma factory", "Branding" becomes "medicine packaging line". Names of real games, films, products stay as they are,
+with "official trailer" or "official video". Return JSON: {{"searches": ["one per word, in the same order"]}}"""
+FITS = """A creator says in a short video: {text}
+Footage of "{what}" is wanted. Videos found:
+{rows}
+Which one surely shows it as it is meant in this video? It must be real filmed pictures (a factory, a shop, hands, machines, the product), never a lecture, an explanation, slides or an animation: words like "explained", "lecture", "class", "notes" in a title are a bad sign. Return JSON: {{"best": number, or 0 when none belongs to this topic}}"""
+
+
+def _in_topic(names: List[str], words: List[Dict]) -> List[str]:
+    """Searches that carry the topic of the video: the bare word "Manufacturing" once brought an egg factory into a video about medicine."""
+    plain = [n for n in names if not n.startswith(("http://", "https://"))]
+    if not plain:
+        return names
+    try:
+        from .llm import call_local_llm
+
+        got = json.loads(call_local_llm(TOPIC.format(text=" ".join(str(w["word"]).strip() for w in words)[:1500], names="; ".join(plain)))).get("searches") or []
+        if len(got) != len(plain) or not all(isinstance(x, str) and x.strip() for x in got):
+            return names
+    except Exception as e:  # noqa: BLE001 - the words themselves are searched then
+        print(f"[broll] searches without the topic: {str(e)[:100]}", flush=True)
+        return names
+    print("[broll] searches: " + "; ".join(f"{a} -> {b}" for a, b in zip(plain, got)), flush=True)
+    new = dict(zip(plain, (" ".join(x.split())[:80] for x in got)))
+    return [new.get(n, n) for n in names]
+
+
+REFUSED: set = set()  # videos that were looked at and show nothing but text or a speaker
+
+
+def _search(query: str, spoken: str = "", what: str = "") -> Optional[Dict]:
     """The first YouTube result that looks like usable footage (20 s - 20 min, not live, not a Short)."""
     from .downloader import _import_ytdlp, _js_opts
 
@@ -159,12 +193,25 @@ def _search(query: str) -> Optional[Dict]:
     except Exception as e:
         print(f"[broll] search failed ({query}): {str(e)[:120]}", flush=True)
         return None
+    good = []
     for e in ([info] if link else (info or {}).get("entries") or []):
-        dur = e.get("duration") or 0
-        if e and e.get("id") and 20 <= dur <= 1200 and not e.get("live_status") in ("is_live", "is_upcoming"):
-            return {"id": e["id"], "duration": float(dur), "title": str(e.get("title") or ""),
-                    "channel": str(e.get("channel") or e.get("uploader") or "")}
-    return None
+        dur = (e or {}).get("duration") or 0
+        if e and e.get("id") and e["id"] not in REFUSED and 20 <= dur <= 1200 and not e.get("live_status") in ("is_live", "is_upcoming"):
+            good.append({"id": e["id"], "duration": float(dur), "title": str(e.get("title") or ""),
+                         "channel": str(e.get("channel") or e.get("uploader") or "")})
+    if link or not spoken or not good:
+        return good[0] if good else None
+    try:  # the first hit may be about something else
+        from .llm import call_local_llm
+
+        n = int(json.loads(call_local_llm(FITS.format(text=spoken[:1500], what=what or query, rows="\n".join(f"{i + 1}. {g['title'][:90]} | {g['channel'][:30]}" for i, g in enumerate(good))))).get("best") or 0)
+    except Exception as e:  # noqa: BLE001
+        print(f"[broll] hits not compared: {str(e)[:100]}", flush=True)
+        n = 1
+    if not 1 <= n <= len(good):
+        print(f"[broll] none of the videos found for '{query}' belongs to this topic", flush=True)
+        return None
+    return good[n - 1]
 
 
 def _link_time(query: str) -> Optional[float]:
@@ -175,7 +222,7 @@ def _link_time(query: str) -> Optional[float]:
     return (int(m.group(1) or 0) * 60 + float(m.group(2))) if m else None
 
 
-def fetch(items: List[Dict], used: Optional[Dict[str, int]] = None) -> List[Dict]:
+def fetch(items: List[Dict], used: Optional[Dict[str, int]] = None, spoken: str = "") -> List[Dict]:
     """Download the seconds needed for each item. Adds item["raw"] (a video file) and item["source"]
     (title · channel); items that can't be fetched are dropped. A video used twice gives a later part."""
     from .downloader import FORMAT_SORT, _import_ytdlp, _js_opts
@@ -186,7 +233,9 @@ def fetch(items: List[Dict], used: Optional[Dict[str, int]] = None) -> List[Dict
     found: Dict[str, Optional[Dict]] = {}
     for it in items:
         if it["query"] not in found:
-            found[it["query"]] = _search(it["query"])
+            found[it["query"]] = _search(it["query"], spoken, it.get("label") or "")
+            if not found[it["query"]] and spoken and not it["query"].startswith("http"):
+                found[it["query"]] = _search(f"{it['query']} b roll stock footage", spoken, it.get("label") or "")
         hit = found[it["query"]]
         if not hit:
             print(f"[broll] nothing found for: {it['query']}", flush=True)
@@ -217,7 +266,7 @@ def fetch(items: List[Dict], used: Optional[Dict[str, int]] = None) -> List[Dict
                 continue
         if not (os.path.isfile(path) and os.path.getsize(path) > 50_000):
             continue
-        out.append(dict(it, raw=path, source=f"{hit['title'][:60]} · {hit['channel'][:30]}"))
+        out.append(dict(it, raw=path, id=hit["id"], source=f"{hit['title'][:60]} · {hit['channel'][:30]}"))
         print(f"[broll] {it['t']:.1f}s +{it['d']:.1f}s  {it['label'] or it['query']}  ←  {out[-1]['source']}"
               f"  ({a:.0f}s in)", flush=True)
     return out
@@ -228,6 +277,10 @@ def prepare(item: Dict, out: str, size: Tuple[int, int], fps: int) -> bool:
     W, H = size
     d = item["d"]
     start = _best_start(item["raw"], d, timed=_link_time(item.get("query") or "") is not None, what=item.get("label") or "")
+    if start < 0:
+        print(f"[broll] only text or a talking head in: {item.get('source')}", flush=True)
+        REFUSED.add(item.get("id"))
+        return False
     z = f"(1+0.07*t/{d:.2f})"
     vf = (f"{_bars(item['raw'], start, d)}fps={fps},scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
           f"scale=w='trunc({W}*{z}/2)*2':h='trunc({H}*{z}/2)*2':eval=frame:flags=bicubic,crop={W}:{H},setsar=1")
@@ -253,10 +306,10 @@ def _bars(path: str, start: float, d: float) -> str:
     return f"crop={cw}:{ch}:{x}:{y},"
 
 
-LOOK = """The picture shows {n} moments of one trailer or video, numbered 1 to {n}, in rows from the left to the right. One of them is cut to an upright
-picture (only the middle third of the width stays) and shown for two seconds while a speaker names "{what}". Choose the moment that shows the thing
-itself best: people, action, places, the product, clear and bright, with something in the middle. Never one that shows mostly a logo, a title, a date,
-text, a rating, an empty or a blurred picture. Return JSON: {{"best": number, or 0 when every moment is a logo or text}}."""
+LOOK = """The picture shows {n} moments of one trailer or video, numbered 1 to {n}, in rows from the left to the right. Each is already cut to the upright
+picture the viewer gets. One of them is shown for two seconds while a speaker names "{what}". Choose the moment that shows the thing
+itself best: people, action, places, the product, clear and bright, with the whole face or thing inside the picture, never half of it at the edge. Never one that shows mostly a logo, a title, a date,
+text, a rating, an empty or a blurred picture, a slide of a presentation, a diagram with labels, or somebody explaining to the camera. Return JSON: {{"best": number, or 0 when every moment is a logo, text, a slide or a person explaining}}."""
 
 
 def _clear_start(path: str, d: float, starts: List[float], what: str = "") -> Optional[float]:
@@ -277,7 +330,12 @@ def _clear_start(path: str, d: float, starts: List[float], what: str = "") -> Op
         for n, t in enumerate(picks):
             cap.set(cv2.CAP_PROP_POS_MSEC, (t + min(0.8, d / 2)) * 1000)
             ok, pic = cap.read()
-            pic = cv2.resize(pic, (400, 225)) if ok else np.zeros((225, 400, 3), np.uint8)
+            if ok:
+                w = min(pic.shape[1], int(pic.shape[0] * 9 / 16))
+                x = (pic.shape[1] - w) // 2
+                pic = cv2.resize(pic[:, x:x + w], (234, 416))
+            else:
+                pic = np.zeros((416, 234, 3), np.uint8)
             cv2.rectangle(pic, (0, 0), (44, 42), (0, 0, 0), -1)
             cv2.putText(pic, str(n + 1), (9, 32), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 255, 255), 2)
             tiles.append(pic)
@@ -288,6 +346,8 @@ def _clear_start(path: str, d: float, starts: List[float], what: str = "") -> Op
     except Exception as e:  # noqa: BLE001
         print(f"[broll] could not look at the footage: {str(e)[:100]}", flush=True)
         return None
+    if best == 0 and what:
+        return -1.0
     if not 1 <= best <= len(picks):
         return None
     print(f"[broll] of {len(picks)} moments number {best} ({picks[best - 1]:.1f}s) shows it best", flush=True)

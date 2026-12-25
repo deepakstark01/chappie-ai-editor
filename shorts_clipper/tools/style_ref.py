@@ -26,7 +26,7 @@ HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "instagr
 OLLAMA = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/").replace("//localhost", "//127.0.0.1")  # localhost costs 2 s a call on Windows
 MODEL = os.getenv("STYLE_REF_LLM", "gemma4:12b")
 MAX_SECONDS = 180
-VERSION = 3
+VERSION = 5
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 PROMPT = """These are 9 frames, in time order (left to right, top to bottom), of one short vertical video. Describe how it is EDITED, not what it is about.
@@ -40,6 +40,17 @@ Return JSON only:
  "photo_stack": true/false,       (several smaller photos laid over a bigger picture)
  "energy": "calm" | "medium" | "hype",
  "funny": true/false}"""
+STUDY = """6 frames, in time order, of ONE professionally edited vertical video. Study how its added graphics LOOK, so that another designer can copy the style.
+Return JSON only:
+{"cards": "how its info graphics are made: background, frame, lettering (handwritten, bold, serif ...), colours, how things are arranged, arrows, ticks, product pictures",
+ "titles": "how titles and big words look: font, colour, outline, box, place",
+ "captions": "how the subtitles look: font, colours of normal and strong words, box or no box, how many words, place",
+ "caption_box": true/false,    (the subtitles of the speech stand in a filled box)
+ "colours": ["#rrggbb", up to 5 colours of the GRAPHICS, the background of the graphics first],
+ "design": "chalk" | "pills" | "note" | "tiles" | "type" | "panel"}    (closest: chalk = handwriting or drawings on a black board; pills = outlined or filled rounded labels,
+ rows with ticks; note = paper; tiles = blocks side by side; type = only very big letters; panel = a plain dark panel with icons)"""
+BOX = ("Look for the subtitles of the speech in this picture (a line or two of text, mostly in the lower half; not a title). Do they stand in a filled box "
+       'or bar of their own? Return JSON only: {"subtitles": true/false, "box": true/false}')
 LETTERS = ("Is this picture only one big word or number standing alone on a plain background (photos may fill the inside of its "
            'letters)? Read it. Return JSON only, for example {"alone": true, "word": "2024"} or {"alone": false, "word": ""}')
 TURNED = ("Is this picture shown the right way up, or was it turned on its side by 90 degrees (horizon vertical, sky at the "
@@ -174,6 +185,20 @@ def analyse(path: str) -> Dict:
         seen = _ask(PROMPT, _jpg(path, f"fps={9.2 / dur:.5f},scale=300:-2,tile=3x3:padding=6:color=gray"))
     except Exception as e:  # noqa: BLE001 - the measured part still works
         print(f"[reference] Gemma could not describe it ({str(e)[:100]}); using cuts, layout and colours only", flush=True)
+    p["study"] = []
+    for part in (0.0, 0.5):  # two sheets of large frames: small print cannot be read on nine little ones
+        try:
+            p["study"].append(_ask(STUDY, _jpg(path, f"fps={12.2 / dur:.5f},scale=400:-2,tile=3x2:padding=6:color=gray", dur * part)))
+        except Exception as e:  # noqa: BLE001
+            print(f"[reference] half of it could not be studied ({str(e)[:80]})", flush=True)
+    boxes = []
+    for part in (0.15, 0.4, 0.65, 0.9) if p["study"] and seen.get("captions") not in (None, "none") else ():
+        try:
+            got = _ask(BOX, _jpg(path, "scale=540:-2", dur * part))
+            boxes += [got.get("box") is True] if got.get("subtitles") is True else []
+        except Exception:  # noqa: BLE001
+            pass
+    p["boxed"] = sum(boxes) * 2 > len(boxes)
     turned = 0
     if not band:
         for part in (0.2, 0.5, 0.8):
@@ -218,6 +243,30 @@ def describe(p: Dict) -> str:
     if p["flash"]:
         extra.append("white flash")
     return f"{layout}, {pace}, captions {p['captions'].replace('_', ' ')}, {p['energy']}" + (", " + ", ".join(extra) if extra else "")
+
+
+def look_text(p: Dict) -> str:
+    """The studied look in words, for the model that designs the graphics."""
+    rows = []
+    for k in ("cards", "titles", "captions"):
+        said = list(dict.fromkeys(str(s.get(k) or "").strip()[:420] for s in p.get("study") or [] if s.get(k)))
+        if said:
+            rows.append(f"{k}: " + " / ".join(said))
+    cols = [c for s in p.get("study") or [] for c in s.get("colours") or [] if isinstance(c, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", c)]
+    if cols:
+        rows.append("colours: " + ", ".join(dict.fromkeys(cols)))
+    return "; ".join(rows)
+
+
+def design_env(p: Dict) -> Dict[str, str]:
+    """What the cards and captions of our own edit take from this video (kit.py, design.py)."""
+    return {"STYLE_REFERENCE": f"{describe(p)}; caption colour {p.get('caption_color', '')}; {look_text(p)}", "STYLE_CARDS": design_of(p),
+            "STYLE_BOX": "1" if p["captions"] == "sentences" and (p["caption_box"] or p["boxed"]) else "0", "STYLE_PACE": f"{p['duration'] / (len(p['cuts']) + 1):.1f}"}
+
+
+def design_of(p: Dict) -> str:
+    got = [str(s.get("design")) for s in p.get("study") or [] if s.get("design") and s.get("design") != "panel"]
+    return max(got, key=got.count) if got else "panel" if p.get("study") else ""
 
 
 def profile(url: str) -> Dict:

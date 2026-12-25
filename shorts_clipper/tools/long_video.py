@@ -103,6 +103,14 @@ def main() -> int:
     tall = upright(source)
     if tall:
         return short_edit(tall, a)
+    if a.reference:
+        try:
+            from tools import style_ref
+
+            os.environ.update(style_ref.design_env(style_ref.profile(a.reference)))
+            print(f"[reference] cards like '{os.environ['STYLE_CARDS']}'", flush=True)
+        except Exception as e:  # noqa: BLE001 - the techniques of the link are still studied (long_prep.styles)
+            print(f"[reference] only its techniques: {str(e)[:120]}", flush=True)
     stem = re.sub(r"[^A-Za-z0-9 _-]+", "_", os.path.splitext(os.path.basename(source))[0]).strip(" ._")[:50] or "video"
     state = {}
     if a.resume and os.path.isfile(a.resume):

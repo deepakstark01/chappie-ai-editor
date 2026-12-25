@@ -1762,8 +1762,17 @@ def render_short(
 
             picked = broll.plan(words, duration, (min(HOOK_SECONDS, duration) + 0.3) if title else 1.5,
                                 only=os.getenv("BROLL_QUERY", "").split("||"))
-            for k, it in enumerate(broll.fetch(picked)):
-                if broll.prepare(it, os.path.join(work, f"broll_{k}.mp4"), (OUT_W, OUT_H), fps):
+            for k, it in enumerate(broll.fetch(picked, spoken=" ".join(str(w["word"]).strip() for w in words))):
+                ok = broll.prepare(it, os.path.join(work, f"broll_{k}.mp4"), (OUT_W, OUT_H), fps)
+                for _ in range(2):  # nothing to be seen in that video: another one
+                    if ok or it.get("id") not in broll.REFUSED:
+                        break
+                    other = broll.fetch([it], spoken=" ".join(str(w["word"]).strip() for w in words))
+                    if not other:
+                        break
+                    it = other[0]
+                    ok = broll.prepare(it, os.path.join(work, f"broll_{k}.mp4"), (OUT_W, OUT_H), fps)
+                if ok:
                     broll_items.append(dict(it, file=f"broll_{k}.mp4"))
             if broll_items:
                 applied["broll"] = [f"{b['label'] or b['query']}@{b['t']:.1f}s" for b in broll_items]

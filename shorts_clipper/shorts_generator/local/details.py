@@ -55,6 +55,13 @@ Every text is Hinglish in Roman letters, short (at most 18 letters for a title o
 Return JSON: {{"moments": [{{"kind": "", "a": 0, "b": 0, "title": "", "items": [{{"label": "", "icon": "", "word": 0, "low": false}}]}}]}}"""
 
 
+SENSE = """An Indian creator says in a short video: {text}
+Info cards planned for it:
+{list}
+Read each card on its own, like a viewer with the sound off. Which cards must go: made of pieces of a sentence that mean nothing ("Aisi Fun / Aur Karni"), a comparison of two
+things that are no opposites, or not about what the video is about? Good cards stay. Return JSON: {{"remove": [numbers]}}"""
+
+
 # ---------------------------------------------------------------- where the facts come from
 def _plain(page: str) -> str:
     page = re.sub(r"(?is)<(script|style|noscript|svg|nav|footer)\b.*?</\1>", " ", page)
@@ -174,6 +181,16 @@ def stands_in(value: str, text: str) -> bool:
     return bool(parts) and re.search(r"(?<![\d.])" + r"[\s,\-]*".join(map(re.escape, parts)) + r"(?![\d])", text.lower()) is not None
 
 
+def together(value: str, label: str, text: str) -> bool:
+    """The label belongs to the value: one of its words stands near the figure. "36 Likes" of a stream once became a fact about a game, as its page has a 36 somewhere."""
+    figure = re.search(r"\d+(?:\.\d+)?", value)
+    asked = [q[:5] for q in re.findall(r"[a-z]{3,}", (label + " " + re.sub(r"[\d.]+", " ", value)).lower())]
+    low = text.lower()
+    if not figure or not asked:
+        return True
+    return any(any(q in low[max(0, m.start() - 120):m.end() + 120] for q in asked) for m in re.finditer(r"(?<![\d.])" + re.escape(figure[0]) + r"(?![\d])", low))
+
+
 def specs(name: str, spoken: str) -> Optional[Dict]:
     src = source(name)
     if not src:
@@ -186,7 +203,7 @@ def specs(name: str, spoken: str) -> Optional[Dict]:
             if not isinstance(x, dict):
                 continue
             value, label = _short(x.get("value"), 12), _short(x.get("label"), 22)
-            if not value or not label or not stands_in(value, src["text"]):
+            if not value or not label or not stands_in(value, src["text"]) or not together(value, label, src["text"]):
                 print(f"[details] left out, not in the source: {x.get('value')} {x.get('label')}", flush=True)
             elif not any(_bare(value) == _bare(i["value"]) or _bare(label) == _bare(i["label"]) for i in items):
                 items.append({"value": value, "label": label, "icon": _icon(x.get("icon")) or "BadgeCheck"})
@@ -238,6 +255,39 @@ def _fits(t: float, d: float, taken: List[Tuple[float, float]], gap: float) -> b
     return all(t >= b + gap or t + d <= a - gap for a, b in taken)
 
 
+DESIGNS = ("panel", "chalk", "pills", "note", "tiles", "type")
+
+
+def pick_design() -> str:
+    """The design of the finished cards: the one closest to the reference, else one the last three videos did not have."""
+    import random
+
+    wanted = os.getenv("STYLE_CARDS", "").strip().lower()
+    recent = look_history("detail_designs.json")[-3:]
+    return wanted if wanted in DESIGNS else random.choice([d for d in DESIGNS if d not in recent])
+
+
+TENS = {"paanch": 5, "chhah": 6, "saat": 7, "aath": 8, "nau": 9, "das": 10, "gyarah": 11, "barah": 12, "pandrah": 15, "bees": 20, "pachees": 25, "tees": 30, "chalis": 40, "pachas": 50, "sau": 100}
+
+
+def figures(label: str) -> str:
+    """"Das Subs" is read faster as "10 Subs"."""
+    first, _, rest = label.partition(" ")
+    return f"{TENS[first.lower()]} {rest}" if rest and first.lower() in TENS else label
+
+
+def brief(x: Dict) -> str:
+    """What a card must say, for the model that designs it itself."""
+    p, rows = x["props"], [i["label"] for i in x["props"]["items"] if i["label"]]
+    if p["kind"] == "meter":
+        low = next(i["label"] for i in p["items"] if i["low"])
+        high = next(i["label"] for i in p["items"] if not i["low"])
+        return f'a comparison of two sides: "{high}" has more / is high, "{low}" has less / is low; both names stand there'
+    if p["kind"] == "points":
+        return f'a list that fills, title "{p["title"]}", exactly these rows, each coming in when it is said: ' + ", ".join(f'"{r}"' for r in rows)
+    return f'one thing presented big: "{p["title"]}"' + (f' with the small line "{rows[0]}"' if rows else "")
+
+
 def plan(words: List[Dict], broll: List[Dict], end_at: float, look: Dict, work: str) -> Tuple[List[Dict], List[Dict]]:
     """(details, footage that stays). A detail: {"t", "d", "h", "a", "b", "idea", "props"}, in seconds of the short."""
     if len(words) < 12:
@@ -248,6 +298,7 @@ def plan(words: List[Dict], broll: List[Dict], end_at: float, look: Dict, work: 
     recent = look_history("detail_papers.json")[-1:]
     paper = next(p for p in (("light", "solid") if light else ("solid", "dark")) if p not in recent)
     base["paper"] = paper
+    base["design"] = pick_design()
 
     def cut(x: float) -> float:
         return round(x * FPS) / FPS
@@ -313,7 +364,7 @@ def plan(words: List[Dict], broll: List[Dict], end_at: float, look: Dict, work: 
                     print(f"[details] left out, not said there: {label}", flush=True)
                     continue
                 if label and _icon(x.get("icon")):
-                    items.append({"label": label, "icon": _icon(x.get("icon")), "low": x.get("low") is True, "at": min(b, max(a, at))})
+                    items.append({"label": figures(label), "icon": _icon(x.get("icon")), "low": x.get("low") is True, "at": min(b, max(a, at))})
             items = items[:{"meter": 2, "points": 3, "badge": 1}[kind]]
             talk = sum(bool({_bare(q) for q in i["label"].split()} & TALK) for i in items)
             wrong = kind == "points" and talk > 1 or len(items) < {"meter": 2, "points": 3, "badge": 1}[kind] or kind != "meter" and not title or kind == "meter" and sum(i["low"] for i in items) != 1
@@ -341,7 +392,16 @@ def plan(words: List[Dict], broll: List[Dict], end_at: float, look: Dict, work: 
             break
     out.sort(key=lambda x: x["t"])
     if out:
+        try:
+            gone = {i for i in _ask(SENSE.format(text=spoken, list="\n".join(f"{i}: {x['idea']}" for i, x in enumerate(out)))).get("remove") or [] if isinstance(i, int)}
+        except Exception:  # noqa: BLE001 - then all stay
+            gone = set()
+        for i in sorted(gone & set(range(len(out)))):
+            print(f"[details] left out, says nothing: {out[i]['idea']}", flush=True)
+        out = [x for i, x in enumerate(out) if i not in gone]
+    if out:
         _remember("detail_papers.json", paper)
+        _remember("detail_designs.json", base["design"])
     for x in out:
         print(f"[details] {x['t']:.1f}s +{x['d']:.1f}: {x['idea']}", flush=True)
     return out, broll
@@ -356,7 +416,7 @@ def draw(items: List[Dict], work: str) -> List[Dict]:
         x["props"].update(d=x["d"], h=x["h"])
     path = os.path.join(work, "details.json")
     with open(path, "w", encoding="utf-8") as f:
-        json.dump({"assets": os.path.join(work, "assets"), "stills": False, "items": [{"id": "Detail", "file": x["file"], "props": x["props"]} for x in items]}, f, ensure_ascii=False)
+        json.dump({"assets": os.path.join(work, "assets"), "stills": False, "items": [{"id": x.get("id", "Detail"), "file": x["file"], "props": x["props"]} for x in items]}, f, ensure_ascii=False)
     os.makedirs(os.path.join(work, "assets"), exist_ok=True)
     p = subprocess.run(["node", "render_long.mjs", path], cwd=MOTION_DIR, capture_output=True, text=True, encoding="utf-8", errors="replace")
     done = [x for x in items if f"DONE {x['file']}" in p.stdout]

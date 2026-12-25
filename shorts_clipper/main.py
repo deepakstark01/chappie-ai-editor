@@ -38,8 +38,8 @@ def _reference(argv: list) -> dict:
         crop = argv[argv.index("--crop") + 1] if "--crop" in argv[:-1] else ""
         look = style_ref.profile(argv[argv.index("--reference") + 1])
         env = style_ref.edit_env(look, not crop.startswith("face"))
-        # Video edit: Gemma designs from this description
-        env["STYLE_REFERENCE"] = f"{style_ref.describe(look)}; caption colour {look.get('caption_color', '')}"
+        env.update(style_ref.design_env(look))  # Video edit: Gemma designs from this
+        print(f"[reference] cards like '{env['STYLE_CARDS']}', a cut every {env['STYLE_PACE']} s, {style_ref.look_text(look)[:600]}", flush=True)
     except Exception as e:  # noqa: BLE001 - Chappie web shows this line
         print(f"FAILED: {e}", flush=True)
         sys.exit(1)

@@ -318,7 +318,9 @@ def styles(reference: str, work: str) -> Dict:
                 print("[long] from your reference: " + ", ".join(str(t["name"]) for t in found), flush=True)
         except Exception as e:  # noqa: BLE001 - the video is edited without it
             print(f"[long] reference not usable: {str(e)[:120]}", flush=True)
-    keep = random.sample(sorted(base), min(len(base), 3 if own else 6))
+    if own:
+        return own  # with a reference only its style
+    keep = random.sample(sorted(base), min(len(base), 6))
     return dict(own, **{k: base[k] for k in keep})
 
 

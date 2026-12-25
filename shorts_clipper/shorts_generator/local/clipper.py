@@ -130,6 +130,18 @@ def _make_face_detector(cv2, src_w: int, src_h: int) -> Callable:
     return lambda frame: []
 
 
+def already_upright(path: str, aspect_ratio: str) -> bool:
+    """The video already has the shape of the short (as it is shown: phones store it turned): the face crop would be the whole picture."""
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:stream_side_data=rotation:stream_tags=rotate", "-of", "json", os.path.abspath(path)], capture_output=True, text=True)
+    try:
+        s = json.loads(r.stdout)["streams"][0]
+        turn = next((d["rotation"] for d in s.get("side_data_list") or [] if "rotation" in d), s.get("tags", {}).get("rotate", 0))
+        w, h = (s["height"], s["width"]) if int(float(turn)) % 180 else (s["width"], s["height"])
+        return abs(w / h / _ratio(aspect_ratio) - 1) < 0.02
+    except (ValueError, KeyError, IndexError, ZeroDivisionError):
+        return False
+
+
 def _reframe_face(in_path: str, out_path: str, aspect_ratio: str) -> str:
     """Crop the cut clip to the target aspect ratio, following the largest face."""
     in_path = os.path.abspath(os.path.expanduser(in_path))
@@ -277,7 +289,13 @@ def _crop_clip(
             # Face-follow first, then edit the already-vertical clip.
             tmp = out_path + ".face.mp4"
             try:
-                _crop_clip(source_path, start_time, end_time, aspect_ratio, tmp, crop_mode="face", edit=False)
+                if already_upright(source_path, aspect_ratio):  # nothing to crop: only cut and brought to size
+                    print("[clip/local] already upright: no crop needed", flush=True)
+                    w, h = _out_size(aspect_ratio)
+                    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{start_time:.3f}", "-i", os.path.abspath(source_path), "-t", f"{end_time - start_time:.3f}", "-map", "0:v:0", "-map", "0:a:0?",
+                                    "-vf", f"scale={w}:{h}:flags=lanczos,setsar=1", "-c:v", "libx264", "-preset", "veryfast", "-crf", "13", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "256k", tmp], check=True)
+                else:
+                    _crop_clip(source_path, start_time, end_time, aspect_ratio, tmp, crop_mode="face", edit=False)
                 return render_short(tmp, 0.0, end_time - start_time, out_path, title=title, language=language, words=words)
             finally:
                 if os.path.exists(tmp):

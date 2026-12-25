@@ -91,6 +91,8 @@ class _Tree(HTMLParser):
         if re.fullmatch(r"-?\d+", a.get("data-word", "")):
             n["t"] = self.at(int(a["data-word"]))
             n["enter"] = a.get("data-in") if a.get("data-in") in ENTERS else "rise"
+        if a.get("data-slot") in ("before", "strong", "after", "words"):  # a caption: where the spoken words go
+            n["slot"], n["enter"] = a["data-slot"], a.get("data-in") if a.get("data-in") in ENTERS else "rise"
         if a.get("data-loop") in LOOPS:
             n["loop"] = a["data-loop"]
         m = re.fullmatch(r"\s*(-?[\d.]+)\s*[,:]\s*(-?[\d.]+)\s*(?:[,:](.*))?", a.get("data-count", ""))
@@ -165,7 +167,7 @@ def classes(n: Dict) -> List[str]:
 
 
 # ---------------------------------------------------------------- the model as designer
-FONTS = "Anton, Bebas Neue, Archivo Black, Montserrat, Poppins, Outfit, Sora, Space Grotesk, Inter Tight, Bangers, Luckiest Guy, Permanent Marker"
+FONTS = "Anton, Bebas Neue, Archivo Black, Montserrat, Poppins, Outfit, Sora, Space Grotesk, Inter Tight, Bangers, Luckiest Guy, Permanent Marker, Kalam (real handwriting)"
 PANEL = 250  # height of the graphics above the speaker in "split" (page pixels)
 SURFACE = {
     "full": """- Fill the page: a rich background on the outer div (absolute inset-0, gradient; glow shapes with blur-3xl marked data-back), ONE clear hero in the
@@ -224,18 +226,35 @@ Design rules:
 Return only the HTML."""
 CAPTION = """You design the CAPTION style of a vertical talking video with Tailwind CSS, page 360 px wide, over a real video ({seen}).
 Mood: {mood}.{ref}
-A caption is 2 to 4 words, one of them the strong word. Give this video its OWN look: premium, readable at a glance, not childish. The strong word contrasts by size and
+First choose the "layout", the one that suits this video, ONLY from these:
+{layouts}
+One word of a caption is the strong word. Give this video its OWN look: premium, readable at a glance, not childish. The strong word contrasts by size and
 by one idea: gradient text (bg-gradient-to-r .. bg-clip-text text-transparent), an outline, a coloured marker shape behind the word, an underline, a tilt, another
 font, letter spacing, a glow.
 It lies on the speaker's clothes, average colour {under}: use colours that stand out from it strongly (very light or vivid ones on a dark or middle colour). No coloured
 glow, no shade darker than 400.
 Styles already used, do something else: {before}
-Return JSON: {{"layout": "row" (all words in one flowing line) or "stack" (strong word on its own line),
+Return JSON: {{"layout": "one of the names above",
 "strong": "tailwind classes, with text-4xl or text-5xl", "other": "tailwind classes, with text-lg to text-2xl", "strong_font": "", "other_font": "",
 "strong_in": "rise|drop|left|right|zoom|slam|flip|blur", "other_in": "", "uppercase": true}}
 Fonts: {fonts}; italic only: Kanit, Instrument Serif, Playfair Display (add the class italic)."""
+LAYOUTS = {  # name: what it is, words and letters of one caption
+    "stack": ("the strong word big on its own line in the middle, the small words above and below it", 4, 20),
+    "row": ("all words in one flowing line, the strong one bigger", 4, 20),
+    "karaoke": ("the whole phrase stands there from the start, all words the same size, and each word lights up in the strong style when it is spoken", 5, 26),
+    "left": ("lines set flush left like in a magazine, the strong word large, the others small and light", 4, 20),
+    "box": ("a whole sentence in small clean letters inside one dark rounded box, the strong word only in another colour", 9, 46),
+    "solo": ("one or two words at a time, very large, nothing else", 2, 12),
+}
+
+
+def idea_of(cls: str) -> str:
+    """The one thing that makes the strong word stand out."""
+    return "gradient" if "bg-clip-text" in cls else "marker box" if re.search(r"(^| )bg-", cls) else "line" if "border" in cls or "underline" in cls else "plain colour"
+
+
 KNOWN = {"anton": "Anton", "bebas neue": "Bebas Neue", "archivo black": "Archivo Black", "montserrat": "Montserrat", "poppins": "Poppins", "outfit": "Outfit", "sora": "Sora",
-         "space grotesk": "Space Grotesk", "inter tight": "Inter Tight", "bangers": "Bangers", "luckiest guy": "Luckiest Guy", "permanent marker": "Permanent Marker",
+         "space grotesk": "Space Grotesk", "inter tight": "Inter Tight", "bangers": "Bangers", "luckiest guy": "Luckiest Guy", "permanent marker": "Permanent Marker", "kalam": "Kalam",
          "kanit": "Kanit", "instrument serif": "Instrument Serif", "playfair display": "Playfair Display", "baloo 2": "Baloo 2"}
 ITALIC = {"Kanit", "Instrument Serif", "Playfair Display"}
 
@@ -445,6 +464,7 @@ def storyboard(ask, scenes: List[Dict], words: List[Dict], seen: str, ref: str, 
     prompt = BOARD.format(text=" ".join(w["text"] for w in words), seen=seen, ref=ref, list=rows, fonts=FONTS, fonts_before=fonts_before or "none", names=", ".join(names))
     hexa = re.compile(r"#[0-9a-fA-F]{6}")
     best, least = {}, 99
+    own = "reference video" in ref  # its colours are wanted, also when they are all dark or alike
     for turn in range(2):
         d = ask(prompt)
         got = {}
@@ -453,6 +473,7 @@ def storyboard(ask, scenes: List[Dict], words: List[Dict], seen: str, ref: str, 
                 got[int(m["n"])] = m
         dark = sum(lum(m["background"]) < 0.05 for m in got.values())
         same = [n for n in got if n - 1 in got and _near(got[n]["background"], got[n - 1]["background"])]
+        dark, same = (0, []) if own else (dark, same)
         wrong = ([f"{dark} of {len(got)} backgrounds are nearly black, at most {max(1, len(scenes) // 3)} may be"] if dark > max(1, len(scenes) // 3) else []) \
             + ([f"moments {same} have nearly the background of the one before"] if same else []) + ([f"only {len(got)} of {len(scenes)} moments came"] if len(got) < len(scenes) else [])
         bad = len(wrong) + 10 * (len(scenes) - len(got))
@@ -476,6 +497,66 @@ def storyboard(ask, scenes: List[Dict], words: List[Dict], seen: str, ref: str, 
         print(f"[design] plan {n}: {s['art']} | {s['idea'][:130]}", flush=True)
 
 
+CARD_IDEAS = """You are an information designer. These info cards come into one vertical video (each 360 x 250 px, over the speaker):
+{list}
+{ref}
+Plan the LAYOUT of each card: how this content is best seen. Think of a list with ticks, one huge figure with small ones beside it, a ranking, bars that grow, two halves against each other, a table,
+a receipt, a ticket, a scoreboard, a phone notification, a chat, a note, a timeline, a label with an arrow ... and take what fits THIS content and topic. All cards of the video belong together in
+colours and lettering, but each has another layout. {tone} Layouts and colours of the last videos, do not repeat them: {before}
+Return JSON: {{"cards": [{{"n": 0, "layout": "one or two exact sentences: arrangement, what is biggest, frames, lines, icons",
+"background": "#rrggbb", "accent": "#rrggbb", "ink": "#rrggbb", "font": "one of: {fonts}"}}]}}"""
+CARD = """You are a senior information designer. Write ONE info card as HTML with Tailwind CSS classes, on a page of 360 px wide and {h} px high.
+
+Content: {must}
+Spoken words with numbers: {words}
+Layout to build: {layout}
+Colours: background {bg}, accent {accent}, text {ink}. Font for titles and figures: {font}.
+{ref}
+How it moves (attributes on any element):
+- data-word="N": it appears when word N is spoken; give it to every row or side, never to the outer div or the title. data-in="rise|left|right|zoom|flip|blur" = how it arrives.
+- data-count="0,374" on an element whose text is only that number: it counts up. data-grow on a bar: it grows. data-draw on an svg path or line: it draws itself.
+- Icons: <icon name="eye" class="w-8 h-8"></icon> (any Lucide name).
+An example, only for the way it is written, build another layout:
+<div class="w-full h-full flex flex-col justify-center gap-3 px-6 pt-8 pb-4" style="background:#10243b"><div class="text-2xl font-black" style="font-family:Sora;color:#ffd166">Aaj ke stats</div>
+<div class="flex flex-row gap-3"><div data-word="4" data-in="zoom" class="flex-1 flex flex-col items-center rounded-2xl p-3 bg-white/10"><icon name="eye" class="w-8 h-8 text-white"></icon><div data-count="0,374" class="text-4xl font-black text-white">374</div><div class="text-sm text-white">Views</div></div></div></div>
+
+Rules:
+- Everything in normal flow with flex or grid and gap: no absolute positions, no negative margins, nothing on top of anything else.
+- The content above stands there complete, each thing once, in exactly these words and figures. No other text at all, no invented figures.
+- It fills the card: title text-2xl to text-4xl, figures and rows text-2xl to text-6xl, small labels at least text-sm. Leave the top 28 px free. Every text fits into its box.
+- A bar or line under a figure is as long as the figure says, next to the others (374 full, 36 a tenth of it: style="width:10%"); no bars where nothing is measured. A tick is <icon name="check">.
+- Strong contrast, generous spacing, at most one accent colour. It looks like the work of a design studio, not like a web form.
+- No scripts, images or css animations. Return only the HTML."""
+
+
+def card_ideas(ask, cards: List[Dict], ref: str, before: List[str]) -> None:
+    """One plan for all info cards of the video: layout, colours and font of each go into s["art"]."""
+    if not cards:
+        return
+    got = ask(CARD_IDEAS.format(list="\n".join(f"{n}: {s['must']}" for n, s in enumerate(cards)), ref=ref, before=" || ".join(before[-6:]) or "none yet", fonts=FONTS,
+                                tone="" if "reference video" in ref else "Choose colours that suit topic and mood, light or strongly coloured backgrounds as gladly as dark ones; no plain black or grey.")).get("cards") or []
+    for m in got:
+        if not isinstance(m, dict) or not str(m.get("n")).isdigit() or int(m["n"]) >= len(cards) or not m.get("layout"):
+            continue
+        s = cards[int(m["n"])]
+        s["layout"] = str(m["layout"])[:400]
+        if all(re.fullmatch(r"#[0-9a-fA-F]{6}", str(m.get(k))) for k in ("background", "accent", "ink")):
+            good = contrast(lum(m["ink"]), lum(m["background"])) >= 4.5
+            s["art"].update(bg=m["background"], accent=m["accent"], ink=m["ink"] if good else "#ffffff" if lum(m["background"]) < 0.18 else "#101014", font=KNOWN.get(re.sub(r"\s*\(.*", "", str(m.get("font"))).lower(), s["art"]["font"]))
+        print(f"[design] card at {s['t']:.1f}s, layout by Gemma: {s['layout'][:260]}", flush=True)
+
+
+def flow(n: Dict) -> None:
+    """Nothing in a card lies on something else: what carries text, a picture or an icon stands in the normal flow."""
+    inside = str(n.get("kids", []))
+    if texts(n) or n.get("count") or "'icon'" in inside or n["tag"] in ("img", "icon"):
+        n["cls"] = " ".join(c for c in n.get("cls", "").split() if not re.match(r"(absolute|fixed|sticky|-?(inset|top|left|right|bottom|translate|m[trblxy]?)-|-m|z-|float-|overflow-)", c) or re.match(r"m[trblxy]?-", c))
+        for k in ("position", "top", "left", "right", "bottom", "margin", "marginTop", "marginLeft", "height"):
+            (n.get("style") or {}).pop(k, None)
+    for k in n.get("kids", []):
+        flow(k)
+
+
 def page(s: Dict, words: List[Dict], used: List[str], ref: str, picture: Callable, names: List[str], faults: Optional[List[str]] = None, wide: bool = False) -> Optional[Dict]:
     """One moment, designed and written by the model; with `faults`, its own page corrected. The HTML itself stays in s["html"]."""
     said = " ".join(f"{i}:{words[i]['text']}" for i in range(s["a"], s["b"] + 1))
@@ -488,12 +569,16 @@ def page(s: Dict, words: List[Dict], used: List[str], ref: str, picture: Callabl
         return max(0.0, min(s["d"] * 0.45, t * early))
     prompt = PAGE.format(words=said, idea=s["idea"], ref=ref, used=", ".join(used[-30:]) or "none yet", names=", ".join(names),
                          surface=SURFACE[s["mode"]].format(h=PANEL, low=PANEL - 14), page_h=PANEL if s["mode"] == "split" else 640, fonts=FONTS, **s["art"])
+    if s.get("must"):  # an info card has its own brief: content first, no pictures around it
+        prompt = CARD.format(h=PANEL, must=s["must"], words=said, layout=s.get("layout") or "your own, clear and unusual", ref=ref, **{k: s["art"][k] for k in ("bg", "accent", "ink", "font")})
     if wide:  # long videos (long_edit.py): a 16:9 page
         prompt = prompt.replace("a vertical short video", "a wide 16:9 YouTube video").replace("of 360 x 640 px", "of 640 px wide x 360 px high")
     html = write(prompt + (FIX.format(html=s["html"], faults="\n".join("- " + f for f in faults)) if faults else ""))
     root = parse(html, at, picture)
     if root is None or not (texts(root) or "'img'" in str(root)):
         return None
+    if s.get("must"):
+        flow(root)
     crude(root)
     honest(root, " ".join(w["text"] for w in words))
     if s["mode"] in ("over", "side", "words", "wide_over"):
@@ -508,8 +593,18 @@ def labels(root: Dict, spoken: str) -> List[str]:
     return [t.strip() for t in texts(root) if len(t.strip()) > 4 and not all(w in said for w in re.findall(r"\w+", t.lower()))]
 
 
-def caption_style(ask, mood: str, seen: str, ref: str, before: List[str], under: str = "#777777") -> Dict:
-    d = ask(CAPTION.format(mood=mood or "clean", seen=seen[:160], ref=ref, under=under, before=" || ".join(before[-12:]) or "none yet", fonts=FONTS))
+def caption_style(ask, mood: str, seen: str, ref: str, before: List[str], under: str = "#777777", only: List[str] = ()) -> Dict:
+    only = list(only) or list(LAYOUTS)
+    recent = [idea_of(b) for b in before[-2:]]
+    fonts = {b.split(":")[0].strip() for b in before[-3:]}
+    prompt = CAPTION.format(layouts="\n".join(f'- "{n}": {LAYOUTS[n][0]}' for n in only), mood=mood or "clean", seen=seen[:160], ref=ref, under=under, before=" || ".join(before[-12:]) or "none yet", fonts=FONTS)
+    for turn in range(2):
+        d = ask(prompt)
+        again = [f"the font {f} was used in the last videos" for f in fonts if f.lower() == str(d.get("strong_font") or "").strip().lower()] \
+            + ([f"a {recent[0]} for the strong word was used in the last videos"] if recent and idea_of(str(d.get("strong") or "")) in recent else [])
+        if not again:
+            break
+        prompt += "\nYour last answer was refused: " + "; ".join(again) + ". Take another one."
 
     def font(v, other):
         return KNOWN.get(str(v or "").strip().strip("'\"").lower(), other)
@@ -523,14 +618,183 @@ def caption_style(ask, mood: str, seen: str, ref: str, before: List[str], under:
         return " ".join([x for x in c if not re.fullmatch(r"text-(xs|sm|base|lg|\dxl|xl|\[\d+px\])", x)] + [size]) if c else other
     for k in ("strong", "other"):
         d[k] = " ".join(c for c in str(d.get(k) or "").split() if not re.match(r"-?tracking-tight", c))
-    return {"layout": "row" if d.get("layout") == "row" else "stack", "upper": bool(d.get("uppercase")),
+    layout = d.get("layout") if d.get("layout") in only else only[0]
+    return {"layout": layout, "upper": bool(d.get("uppercase")) and layout != "box",
             "strong": cls(d.get("strong"), "text-white font-black text-5xl", ("text-5xl", "text-4xl", "text-6xl")),
             "other": cls(d.get("other"), "text-white font-semibold text-2xl", ("text-2xl", "text-xl", "text-3xl")),
             "strong_font": font(d.get("strong_font"), "Montserrat"), "other_font": font(d.get("other_font"), "Poppins"),
             "strong_in": d.get("strong_in") if d.get("strong_in") in ENTERS and d.get("strong_in") != "slam" else "zoom", "other_in": d.get("other_in") if d.get("other_in") in ENTERS and d.get("other_in") != "slam" else "blur"}
 
 
-def caption(block: Dict, st: Dict) -> Dict:
+CAPTION_IDEAS = """You are a title designer. Think of 6 caption designs for one vertical talking video ({seen}; mood {mood}).
+{ref}
+The six must be really different from each other in BUILD, not only in colour: how many words stand there at once (one, two, a short phrase, a whole sentence), where the
+strong word stands (in the line, under it, at the left edge, at the right, inside a sentence), what marks it (only size, only colour, another kind of font, a drawn line,
+a bracket, a tag, a bar at the side, an outline, a box ...), the font family and how the words arrive. At most ONE of the six has a filled box behind the strong word.
+A caption is the subtitle of the speech: the same pattern for every phrase of the video, on the lower part of the picture over the speaker. No full screens, no split screens, no
+titles, no cards, and never quote words of the video: describe the pattern only. They suit the mood, are elegant and easy to read. The clothes behind the captions are {under}.
+Captions of the last videos, none of the six may look like them: {before}
+Return JSON: {{"ideas": [{{"idea": "one or two exact sentences: build, words at once, place, mark, fonts, colours as #rrggbb, how it moves"}}]}}"""
+OWN_CAPTION = """You are a senior motion designer. Write the CAPTION design of one vertical talking video as HTML with Tailwind CSS, exactly this idea:
+{idea}
+It lies over a real video ({seen}), mood {mood}.
+{ref}
+The page is 360 px wide and 150 px high. The spoken words are put into your design by the program, phrase after phrase; you say where they go with data-slot:
+- <span data-slot="strong" class="..."></span> the strong word of the phrase
+- <span data-slot="before" class="..."></span> the words before it, <span data-slot="after" class="..."></span> the words after it
+- or, in place of the three, <span data-slot="words" class="..."></span> all words in one line, with one <span data-slot="strong" class="..."></span> INSIDE it for the look of the strong word
+Leave the slots empty. Each slot has data-in="rise|drop|left|right|zoom|flip|blur": how a word arrives when it is spoken.
+The outer <div> has data-words="N" (1 to 9: how many words stand there at once) and data-place="left|center|right".
+Around the slots you may draw what makes it special: a bar, a box, a tag, a bracket, a thin line, all with css borders and backgrounds on the elements that hold the slots. No svg, no icons: they cannot follow words of changing length.
+
+Designs others made, only to show how the slots are written. Do NOT copy their look, yours follows the idea above:
+{examples}
+
+Rules:
+- Text of the slots: small words text-lg to text-3xl, the strong word text-3xl to text-6xl. Fonts with style="font-family:...": {fonts}.
+- Readable at a glance on a phone: the speaker's clothes behind it are {under}; use colours that stand out from it strongly. Shapes behind words solid, dark letters on light shapes and light letters on dark ones.
+- One clear idea, at most two colours plus white or black. Elegant, professional, not childish, nothing crowded. Everything fits into 340 x 140 px, also with long words.
+- No other text than the slots, no labels like NEW. No fixed width or height, no background over the whole page. No scripts, images or css animations.
+Captions of the last videos, yours must look clearly different in build, font and colour: {before}
+Return only the HTML."""
+EXAMPLES = (
+    '<div data-words="4" data-place="center" class="flex flex-col items-center gap-1"><span data-slot="before" data-in="blur" class="text-2xl text-white" style="font-family:Poppins"></span><span data-slot="strong" data-in="zoom" class="text-5xl bg-yellow-300 text-black px-2" style="font-family:Anton"></span><span data-slot="after" data-in="blur" class="text-2xl text-white" style="font-family:Poppins"></span></div>',
+    '<div data-words="9" data-place="center" class="bg-slate-950 rounded-xl px-4 py-3"><span data-slot="words" data-in="rise" class="text-xl text-white" style="font-family:Outfit"><span data-slot="strong" class="text-2xl text-yellow-300"></span></span></div>',
+    '<div data-words="4" data-place="left" class="flex flex-col items-start gap-1 border-l-4 border-orange-300 pl-3"><span data-slot="before" data-in="left" class="text-lg text-white" style="font-family:Inter Tight"></span><span data-slot="strong" data-in="left" class="text-6xl text-orange-200" style="font-family:Playfair Display"></span><span data-slot="after" data-in="left" class="text-lg text-white" style="font-family:Inter Tight"></span></div>',
+    '<div data-words="2" data-place="center" class="flex flex-row items-baseline gap-2"><span data-slot="before" data-in="drop" class="text-3xl text-white" style="font-family:Outfit"></span><span data-slot="strong" data-in="flip" class="text-6xl text-pink-300 uppercase" style="font-family:Archivo Black"></span></div>',
+)
+
+
+def _slots(n: Dict) -> List[Dict]:
+    return ([n] if n.get("slot") else []) + [x for k in n.get("kids", []) for x in _slots(k)]
+
+
+def caption_ideas(ask, mood: str, seen: str, ref: str, before: List[str], under: str) -> List[str]:
+    got = ask(CAPTION_IDEAS.format(seen=seen[:200], mood=mood or "clean", ref=ref, under=under, before=" || ".join(b[:330] for b in before[-6:]) or "none yet")).get("ideas") or []
+    return [str(x.get("idea") if isinstance(x, dict) else x)[:500] for x in got if x][:6]
+
+
+def own_caption(mood: str, seen: str, ref: str, before: List[str], under: str, idea: str = "your own, unlike anything usual") -> Optional[Dict]:
+    """A caption design the model invents and writes itself; None when it cannot be used."""
+    import random
+
+    html = write(OWN_CAPTION.format(idea=idea, seen=seen[:200], mood=mood or "clean", ref=ref, under=under, fonts=FONTS, before=" || ".join(b[:330] for b in before[-6:]) or "none yet",
+                                    examples="\n".join(random.sample(EXAMPLES, 3))), 0.95)
+    return caption_from(html)
+
+
+def caption_from(html: str) -> Optional[Dict]:
+    """A caption design written as HTML, checked and ready for the spoken words; None when it cannot be used."""
+    root = parse(html, lambda i: 0.0, lambda name, look: None)
+    if not root:
+        return None
+    for box in root["kids"]:  # stands where data-place says, nothing takes it out of the flow
+        box["cls"] = " ".join(c for c in box.get("cls", "").split() if not re.match(r"(absolute|fixed|inset|top-|left-|right-|bottom-|w-full|h-full|min-h|h-screen|w-screen)", c))
+    root["kids"] = [k for k in root["kids"] if any(s["slot"] == "strong" for s in _slots(k))][:1]  # sometimes it writes several examples
+    if not root["kids"]:
+        return None
+    def clean(n: Dict) -> None:
+        n.pop("text", None)  # only the spoken words are text
+        n["kids"] = [k for k in n.get("kids", []) if k.get("slot") or k["tag"] != "span" or k.get("kids") or k.get("cls")]
+        n["cls"] = " ".join("text-6xl" if re.fullmatch(r"text-[7-9]xl", c) else c for c in n.get("cls", "").split() if not re.match(r"(w-\[|h-\[|min-w|backdrop)", c))
+        style = n.get("style") or {}
+        for q in ("width", "height", "position") + (("transform",) if re.search(r"scale[XY]?\(0", str(style.get("transform"))) else ()):
+            style.pop(q, None)
+        for k in n["kids"]:
+            clean(k)
+    clean(root["kids"][0])
+
+    def loose(n: Dict) -> bool:
+        """A drawing beside the slots (a circle, an arrow) knows nothing of the length or place of the words: it stood on the speaker's chest all through a video."""
+        return not _slots(n) and n.get("slot") is None and (n["tag"] == "svg" or any(loose(k) for k in n.get("kids", [])) or bool(re.search(r"(^| )absolute( |$)", n.get("cls", ""))) and not solid(n))
+
+    def bare(n: Dict) -> None:
+        n["kids"] = [k for k in n.get("kids", []) if not loose(k)]
+        for k in n["kids"]:
+            bare(k)
+    dark = r"text-(black|(slate|gray|zinc|neutral|stone|\w+)-[789]\d0)"
+
+    def solid(n: Dict) -> bool:
+        return any(re.match(r"(bg|from)-(?!clip|transparent|gradient|black|\w+-[6-9]\d0|\[)[\w-]+$", c) or re.match(r"bg-\[#", c) for c in n.get("cls", "").split()) and "bg-clip-text" not in n.get("cls", "") \
+            or bool(re.search(r"#|rgb\(", str((n.get("style") or {}).get("background") or (n.get("style") or {}).get("backgroundColor") or "")))
+
+    def lit(n: Dict, on: bool) -> None:
+        """Dark letters without a light shape behind them cannot be read over a video."""
+        on = on or solid(n)
+        if not on:
+            n["cls"] = re.sub(r"(?<![\w-])" + dark + r"(?![\w/-])", "text-white", n.get("cls", ""))
+            if re.fullmatch(r"\s*(#0[0-9a-f]0[0-9a-f]0[0-9a-f]|#000|#111|#1[0-9a-f]1[0-9a-f]1[0-9a-f]|black)\s*", str((n.get("style") or {}).get("color") or ""), re.I):
+                n["style"]["color"] = "#ffffff"
+        beside = any(not k.get("slot") and re.search(r"(^| )absolute( |$)", k.get("cls", "")) and solid(k) for k in n.get("kids", []))  # the box is drawn as a layer of its own
+        for k in n.get("kids", []):
+            lit(k, on or beside)
+    bare(root["kids"][0])
+    lit(root["kids"][0], False)
+    kinds = [s["slot"] for s in _slots(root)]
+    if "strong" not in kinds or len(kinds) != len(set(kinds)) or len(kinds) == 1 and "words" in kinds:
+        return None
+    fonts = []
+    for s in _slots(root):
+        fam = str((s.get("style") or {}).get("fontFamily") or "").split(",")[0].strip().strip("'\"").lower()
+        font = KNOWN.get(re.sub(r"\s*\(.*", "", fam))
+        if font or s["slot"] != "strong" or "words" not in kinds:
+            s.setdefault("style", {})["fontFamily"] = f'"{font or "Poppins"}"'
+            s["style"]["fontStyle"] = "italic" if font in ITALIC else "normal"
+            fonts.append(font or "Poppins")
+        s["cls"] = " ".join(c for c in s.get("cls", "").split() if not re.match(r"(absolute|fixed|w-|h-|max-w|overflow|truncate|opacity)", c))
+    outer = re.search(r"data-words\s*=\s*[\"'](\d+)", html)
+    place = re.search(r"data-place\s*=\s*[\"'](\w+)", html)
+    many = max(3, min(9, int(outer[1]) if outer else 4))  # single words flicker by: at least a short phrase
+    return {"layout": "own", "tree": root["kids"][0], "words": many, "letters": max(12, min(46, many * 5 + 2)), "place": place[1] if place and place[1] in ("left", "right") else "center",
+            "strong_font": next((f for f, s in zip(fonts, _slots(root)) if s["slot"] == "strong"), fonts[0]), "other_font": fonts[0],
+            "strong": next(s["cls"] for s in _slots(root) if s["slot"] == "strong"), "other": next((s["cls"] for s in _slots(root) if s["slot"] != "strong"), ""), "upper": False,
+            "html": re.sub(r"\s+", " ", (re.search(r"<div.*</div>", html, re.S) or [html])[0])}
+
+
+EDGE = "drop-shadow(0 0 1px #000) drop-shadow(0 0 1.5px rgba(0,0,0,.95)) drop-shadow(0 1px 7px rgba(0,0,0,.8))"  # over pale clothes
+
+
+def _fill(n: Dict, block: Dict, room: int = 325, pale: bool = False) -> Optional[Dict]:
+    """The design with the words of one phrase in its slots; an empty slot goes."""
+    words = block["words"]
+    k = next((i for i, w in enumerate(words) if w.get("key")), 0)
+    shade = EDGE if pale else "drop-shadow(0 1px 2px rgba(0,0,0,.9)) drop-shadow(0 2px 8px rgba(0,0,0,.6))"
+
+    def put(w, s, extra=None):
+        one = {"tag": "span", "cls": s.get("cls", "") + " inline-block whitespace-nowrap leading-tight", "style": {**(s.get("style") or {}), **(extra or {}), "filter": shade}, "text": w["text"]}
+        return {"tag": "span", "t": max(0.0, w["t"] - 0.05), "enter": s.get("enter") or "rise", "cls": "inline-block", "kids": [one]}
+    if n.get("slot"):
+        slot = n["slot"]
+        inner = next((x for x in n.get("kids", []) if x.get("slot") == "strong"), None)
+        mine = words if slot == "words" else words[k:k + 1] if slot == "strong" else words[:k] if slot == "before" else words[k + 1:]
+        if not mine:
+            return None
+        kids = [put(w, inner, {q: v for q, v in (n.get("style") or {}).items() if q not in (inner.get("style") or {})}) if inner and i == k else put(w, n) for i, w in enumerate(mine)]
+        return {"tag": "div", "cls": "flex flex-row flex-wrap items-baseline gap-x-2 gap-y-1", "style": {"maxWidth": f"{room}px", "justifyContent": "center"}, "kids": kids}
+    out = {q: v for q, v in n.items() if q != "kids"}
+    out["kids"] = [x for x in (_fill(c, block, room, pale) for c in n.get("kids", [])) if x]
+    return out
+
+
+def _wrap(n: Dict, room: int) -> Dict:
+    """Slots side by side go on in the next line where the phrase is long, instead of running out of the picture."""
+    if re.search(r"(^| )flex( |$)", n.get("cls", "")) and "flex-col" not in n["cls"]:
+        n = dict(n, cls=n["cls"] + " flex-wrap justify-center items-baseline gap-x-2", style=dict(n.get("style") or {}, maxWidth=f"{room}px"))
+    return dict(n, kids=[_wrap(k, room) if k.get("kids") and k["tag"] == "div" else k for k in n.get("kids", [])])
+
+
+def caption(block: Dict, st: Dict, room: int = 325) -> Dict:
+    if st["layout"] == "house":
+        from . import kit
+
+        return kit.house_tree(block, st)
+    if st["layout"] == "own":
+        side = {"left": "items-start pl-5", "right": "items-end pr-5"}.get(st["place"], "items-center")
+        return {"tag": "div", "cls": f"absolute inset-0 flex flex-col justify-center {side}", "kids": [_wrap(_fill(st["tree"], block, room, st.get("pale", False)), room)]}
+    return _caption(block, st)
+
+
+def _caption(block: Dict, st: Dict) -> Dict:
     """One caption in the video's style, as a tree."""
     def word(w):
         key = bool(w.get("key"))
@@ -543,9 +807,27 @@ def caption(block: Dict, st: Dict) -> Dict:
              "style": {"fontFamily": f'"{f}"', "fontStyle": "italic" if f in ITALIC else "normal", "filter": shade, "paddingBottom": "0.08em"},
              "text": w["text"].upper() if key and st["upper"] else w["text"]}]}
     row = "flex flex-row flex-wrap items-baseline justify-center gap-x-2 gap-y-1"
-    if st["layout"] == "row":
+    size = lambda c, to: re.sub(r"(^| )text-(\dxl|xl|lg|base|sm)\b", " " + to, c).strip()  # noqa: E731
+    if st["layout"] == "karaoke":
+        letters = size(st["strong"], "text-3xl") + " inline-block whitespace-nowrap leading-tight"
+        look = {"fontFamily": f'"{st["strong_font"]}"', "fontStyle": "italic" if st["strong_font"] in ITALIC else "normal", "filter": "drop-shadow(0 1px 2px rgba(0,0,0,.95)) drop-shadow(0 3px 10px rgba(0,0,0,.75))"}
+        said = lambda w: w["text"].upper() if st["upper"] else w["text"]  # noqa: E731
+        return {"tag": "div", "cls": "absolute inset-0 flex items-center justify-center", "kids": [{"tag": "div", "cls": row, "style": {"maxWidth": "330px"}, "kids": [
+            {"tag": "span", "cls": "relative inline-block", "kids": [
+                {"tag": "span", "cls": letters, "style": dict(look, color="#ffffff", WebkitTextFillColor="#ffffff", background="none", borderColor="transparent", boxShadow="none"), "text": said(w)},
+                {"tag": "span", "cls": "absolute left-0 top-0", "t": max(0.0, w["t"] - 0.05), "enter": "blur", "kids": [{"tag": "span", "cls": letters, "style": dict(look), "text": said(w)}]}]}
+            for w in block["words"]]}]}
+    if st["layout"] == "solo":
+        st = dict(st, strong=size(st["strong"], "text-6xl"), other=size(st["other"], "text-4xl"))
+    if st["layout"] == "box":
+        st = dict(st, strong=size(st["strong"], "text-2xl"), other=size(st["other"], "text-xl"))
+    if st["layout"] in ("row", "box", "solo"):
         lines = [[word(w) for w in block["words"]]]
     else:
         k = next((i for i, w in enumerate(block["words"]) if w.get("key")), 0)
         lines = [[word(w) for w in part] for part in (block["words"][:k], block["words"][k:k + 1], block["words"][k + 1:]) if part]
+    if st["layout"] == "left":
+        return {"tag": "div", "cls": "absolute inset-0 flex flex-col items-start justify-center gap-1 pl-7", "kids": [{"tag": "div", "cls": row.replace("justify-center", "justify-start"), "style": {"maxWidth": "310px"}, "kids": x} for x in lines]}
+    if st["layout"] == "box":  # whole sentences in a dark box, as the reference has them
+        return {"tag": "div", "cls": "absolute inset-0 flex items-center justify-center", "kids": [{"tag": "div", "cls": row + " rounded-xl px-4 py-3", "style": {"maxWidth": "326px", "background": "rgba(9,12,24,.88)"}, "kids": lines[0]}]}
     return {"tag": "div", "cls": "absolute inset-0 flex flex-col items-center justify-center gap-1", "kids": [{"tag": "div", "cls": row, "style": {"maxWidth": "330px"}, "kids": x} for x in lines]}

@@ -47,7 +47,7 @@ def signs(words: List[Dict], moments: List[Dict], end: float, footage: List[Dict
         t = round(max(0.0, t0 - 0.15) * FPS) / FPS
         if out and t < out[-1]["t"] + out[-1]["d"] + (0.3 if named else 6.0) or any(o["key"] == key and t - o["t"] < (20 if named or key == "comment" else 60) for o in out):
             continue
-        card = next((m for m in moments if m["mode"] == "fact" and m["t"] + 1.5 <= t and together[-1][0] + 1.0 < m["t"] + m["d"]), None)
+        card = next((m for m in moments if m["mode"] in ("fact", "kit") and m.get("place") != "full" and m["t"] + 1.5 <= t and together[-1][0] + 1.0 < m["t"] + m["d"]), None)
         if card and group != "social" or any(m is not card and m["t"] <= t < m["t"] + m["d"] for m in moments):
             continue
         if group == "sign" and key != "comment" and any(f["t"] - 0.6 < t < f["t"] + f["d"] for f in footage):

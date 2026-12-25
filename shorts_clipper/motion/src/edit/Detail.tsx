@@ -1,11 +1,12 @@
 import React from "react";
 import { AbsoluteFill, Easing, Img, interpolate, spring, staticFile, useCurrentFrame } from "remotion";
 import { icons } from "lucide-react";
+import { DetailDesign, type Design } from "./DetailDesigns";
 import { useFonts } from "./Html";
 
 type Item = { icon: string; value?: string; label: string; t: number; low?: boolean };
 export type DetailData = { kind: "spec" | "meter" | "points" | "badge"; d: number; h: number; paper: "dark" | "light" | "solid"; accent: string; accent2: string; font: string; weight: number; italic?: boolean;
-  title: string; items: Item[]; src?: string; source?: string };
+  title: string; items: Item[]; src?: string; source?: string; design?: "panel" | Design };
 
 const c = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
 const pen = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
@@ -15,6 +16,7 @@ const PAPER = { dark: { bg: "#0b0c11", ink: "#ffffff", soft: "rgba(255,255,255,.
 export const Detail: React.FC<DetailData> = (p) => {
   const f = useCurrentFrame(), now = f / 30;
   if (!useFonts()) return null;
+  if (p.design && p.design !== "panel") return <DetailDesign {...p} design={p.design} />;
   const P = p.paper === "light" ? PAPER.light : PAPER.dark;
   const bg = p.paper === "solid" ? `radial-gradient(120% 130% at 80% 0%, ${p.accent2}, #0b0c11 78%)` : p.paper === "light" ? P.bg : `radial-gradient(90% 90% at 85% 0%, ${p.accent}38, transparent 70%), ${P.bg}`;
   const hot = p.paper === "light" ? p.accent2 : p.accent; // figures on light paper need the deeper of the two
