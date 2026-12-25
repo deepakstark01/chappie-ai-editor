@@ -32,14 +32,14 @@ LETTERS = ["Archivo Black", "Montserrat", "Poppins", "Outfit", "Sora", "Space Gr
 PAIR = ["Instrument Serif", "Playfair Display", "Kanit", "Space Grotesk"]
 ENC = ["-c:v", "h264_amf", "-quality", "quality", "-rc", "cqp", "-qp_i", "17", "-qp_p", "19", "-pix_fmt", "yuv420p", "-video_track_timescale", "30000"]
 
-MENTIONS = """Words of a Hindi/Hinglish gaming video with their numbers (written by speech recognition, names may be spelled wrongly):
+MENTIONS = """Words of a Hindi/Hinglish video with their numbers (written by speech recognition, names may be spelled wrongly):
 {words}
 
-Which of these games or shows does the speaker NAME, and at which word? Keys:
+Which of these things does the speaker NAME, and at which word? Keys:
 {keys}
 Return JSON: {{"found": [{{"word": number of the first word of the name, "key": ""}}]}}. Only what is really said here; every time it is said."""
 
-SHOTS = """{n} numbered frames (reading order, 4 per row) from the official video of "{name}". Which show the game or film itself well: characters, action, cars, places, clear and bright
+SHOTS = """{n} numbered frames (reading order, 4 per row) from the official video of "{name}". Which show the thing itself well: characters, action, products, places, clear and bright
 enough? Not: logos, title cards, text, age ratings, black frames, people talking about it. Return JSON: {{"good": [numbers, the best first]}}"""
 
 BEST = """{n} numbered frames (reading order, 3 per row) from the official video of "{name}".
@@ -47,7 +47,7 @@ BEST = """{n} numbered frames (reading order, 3 per row) from the official video
 "bad": every frame with a title, a logo or other text on it, that is nearly black or blurred, or in which nobody could tell what it is (a hand, a wall, a machine).
 Return JSON: {{"best": [numbers], "bad": [numbers]}}"""
 
-PLAN = """You are the editor of a professional YouTube video (gaming, Hinglish). Style: serious, engaging, calm where nothing needs showing - neither overloaded nor plain.
+PLAN = """You are the editor of a professional YouTube video (Hinglish). Style: serious, engaging, calm where nothing needs showing - neither overloaded nor plain.
 Names are spelled like this: {names}.
 {hook}
 This part of the spoken words with their numbers (words in [brackets] are already covered with footage, take none of them):
@@ -56,12 +56,12 @@ This part of the spoken words with their numbers (words in [brackets] are alread
 Choose {more} strong moments, spread over the whole part, for a graphic. For each:
 - "from", "to": word numbers, 2 to 8 words that belong together, outside the brackets.
 - "mode": "side" = two or three big words left of the speaker, with an icon; "wide_over" = big typography over the dark, blurred speaker, for a strong claim;
-  "wide_full" = big typography over darkened footage of a game, for a rank, a record, a cancelled game; "cards" = one to three real pictures of games as cards with their
-  names, for a list, a comparison or a question between games; "people" = a crowd of little figures lighting up, when most people, all gamers, friends or the audience are
+  "wide_full" = big typography over darkened footage of one of the named things, for a rank, a record, something cancelled; "cards" = one to three real pictures of the named things as cards with their
+  names, for a list, a comparison or a question between them; "people" = a crowd of little figures lighting up, when most people, everybody, friends or the audience are
   meant; "clip" = a short funny reaction clip over the whole picture, very rarely, only where a joke really fits (at most one here, mostly none). Mix the others.
 - "technique": the number of the technique from professional videos that fits this sentence best, each at most once:
 {techniques}
-- "games": for "wide_full" one, for "cards" one to three keys of the games meant: {keys}.
+- "games": for "wide_full" one, for "cards" one to three keys of the things meant: {keys}.
 - "icon": for "side" and "wide_over" the name of one Lucide line icon that shows the thing (trophy, flame, ban, calendar, clock, gamepad-2, trending-up, heart, users ...), or "".
 - "clip": for "clip" one of: {clips}.
 - "words": 2 to 5 words written big, only from the spoken words of this moment. A viewer without sound must understand them: "TOP 5 BEST SELLING", "PROJECT CANCEL",
@@ -74,7 +74,7 @@ Choose {more} strong moments, spread over the whole part, for a graphic. For eac
 - "accent": a hex colour that fits the mood, bright, another one each time.
 Return JSON: {{"moments": [{{"from": 0, "to": 0, "mode": "", "technique": 0, "games": [], "icon": "", "clip": "", "words": "", "strong": "", "layout": "", "paint": "", "move": "", "accent": "#"}}]}}"""
 
-SENSE = """Big words on the screen of a Hinglish gaming video, each with what is spoken there:
+SENSE = """Big words on the screen of a Hinglish video, each with what is spoken there:
 {list}
 For each: do they make sense on their own, say the same as the speaker, and are they worth showing? If not, better ones: 2 to 5 of the words spoken there, in the spoken order.
 If nothing there is worth showing, "". Return JSON: {{"words": {{"0": "", "1": ""}}}}"""
@@ -467,7 +467,7 @@ def numbers(words: List[Dict], moments: List[Dict], end: float) -> List[Dict]:
     return out
 
 
-SPELL = """Words of a Hinglish gaming video (Hindi in Roman letters), written by speech recognition, with their numbers. They become captions.
+SPELL = """Words of a Hinglish video (Hindi in Roman letters), written by speech recognition, with their numbers. They become captions.
 {words}
 
 Find the words that are clearly written wrongly: a misheard or misspelled word whose right form is certain from the sentence. Known names: {names}.

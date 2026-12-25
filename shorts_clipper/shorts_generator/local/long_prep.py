@@ -31,7 +31,7 @@ NAMED = """Part of what is said in a Hindi/Hinglish YouTube video (speech recogn
 {text}
 
 List every video game, film, series, console, app, company product, event or famous person that is named and that viewers would like to SEE.
-"name": its correct official English name. "heard": exactly how it is written above. "about": game / film / product / event / person / place.
+"name": its correct official English name. "heard": exactly how it is written above. "about": game, film, product, event, person or place (one word).
 "cancelled": true only if the speaker says that this project was cancelled. Nothing general (PC, trailer, video, gamers), nothing that is not named.
 Return JSON: {{"named": [{{"name": "", "heard": "", "about": "", "cancelled": false}}]}}"""
 
@@ -42,11 +42,13 @@ The same thing may stand there several times under different spellings. Join the
 "name": the full official English name (a sequel keeps its number). "from": the numbers of all lines that mean it. Leave out what is not a real, known thing.
 Return JSON: {{"things": [{{"name": "", "from": [1, 4]}}]}}"""
 
+SEARCH = {"product": ("official video", "hands on"), "person": ("official video", "interview"), "place": ("4k travel", "drone"), "event": ("official highlights", "official")}  # everything else: trailers
 PICK = """Search results on YouTube for footage of "{name}":
 {rows}
 
-Choose the videos that really show {name} itself: official trailers and gameplay trailers first (channel of the maker, publisher, console or IGN / GameSpot).
-Never: reactions, news, reviews, leaks, fan-made, concept, a different game or an older part of the series, compilations.
+Choose the videos that really show {name} itself in good pictures. A game, film or series: official trailers and gameplay trailers (channel of the maker, publisher, console or IGN / GameSpot).
+A product or app: the maker's own film, or a clean hands-on. A person: official footage of them. A place: a travel or drone film. An event: official highlights.
+Never: reactions, leaks, fan-made, concept, somebody only talking about it, a different thing or an older part / model of it, compilations.
 Return JSON: {{"use": [numbers of the best 2, best first]}} - an empty list if none fits."""
 
 FACTS = """Data that the maker of a video pasted. It becomes small cards on the screen, one per thing.
@@ -202,12 +204,12 @@ def find_names(words: List[Dict], given: List[Tuple[str, str]]) -> Dict:
         text = " ".join(str(w["word"]).strip() for w in words[a:a + 240])
         for x in ve._ask(NAMED.format(text=text)).get("named") or []:
             if isinstance(x, dict) and x.get("name") and ve._bare(x.get("heard") or "") and ve._bare(x["heard"]) in ve._bare(text):
-                raw.append({"name": " ".join(str(x["name"]).split())[:60], "heard": str(x["heard"]), "cancelled": x.get("cancelled") is True})
+                raw.append({"name": " ".join(str(x["name"]).split())[:60], "heard": str(x["heard"]), "cancelled": x.get("cancelled") is True, "about": str(x.get("about") or "").lower()})
     if not raw:
         return {"names": {}, "also": {}, "links": {}, "cancelled": []}
     lines = "\n".join(f"{i + 1}. {x['name']} (heard: {x['heard']})" for i, x in enumerate(raw))
     things = ve._ask(SAME.format(names=lines, most=MAX_NAMES)).get("things") or [{"name": x["name"], "from": [i + 1]} for i, x in enumerate(raw)]
-    names, also, links, cancelled = {}, {}, {}, []
+    names, also, links, cancelled, kinds = {}, {}, {}, [], {}
     for t in things[:MAX_NAMES + len(given)]:
         if not isinstance(t, dict) or not str(t.get("name") or "").strip():
             continue
@@ -220,6 +222,7 @@ def find_names(words: List[Dict], given: List[Tuple[str, str]]) -> Dict:
             continue
         k = key_of(name, names)
         names[k] = name
+        kinds[k] = next((r["about"] for r in rows if r.get("about")), "")
         if mine and mine[1]:
             links[k] = mine[1]
         # written forms that are safe to look for: never one short everyday word
@@ -235,7 +238,7 @@ def find_names(words: List[Dict], given: List[Tuple[str, str]]) -> Dict:
             names[k], also[k] = g, r"\b" + re.escape(re.sub(r"[^\w ]", "", g.lower())) + r"\b"
             if link:
                 links[k] = link
-    return {"names": names, "also": also, "links": links, "cancelled": cancelled}
+    return {"names": names, "also": also, "links": links, "cancelled": cancelled, "kinds": kinds}
 
 
 def show_names(words: List[Dict], names: Dict[str, str]) -> List[Dict]:
@@ -339,7 +342,7 @@ def trailers(info: Dict, folder: str, words: List[Dict]) -> None:
                 picks = [{"url": info["links"][key], "d": 0}]
             else:
                 rows, seen = [], set()
-                for q in (f"{name} official trailer", f"{name} official gameplay trailer"):
+                for q in (f"{name} {x}" for x in SEARCH.get(info.get("kinds", {}).get(key, ""), ("official trailer", "official gameplay trailer"))):
                     with yt.YoutubeDL(dict(quiet, extract_flat=True, skip_download=True)) as ydl:
                         for e in (ydl.extract_info("ytsearch6:" + q, download=False) or {}).get("entries") or []:
                             if e and e.get("id") and e["id"] not in seen and 20 <= (e.get("duration") or 0) <= 1500 and e.get("live_status") not in ("is_live", "is_upcoming"):

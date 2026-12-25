@@ -72,7 +72,7 @@ const Fact: React.FC<{ x: FactData; font: string; accent: string; d: number }> =
                 <div key={l} style={{ marginBottom: 14, opacity: at(1.2 + i * 0.25) }}>
                   <div style={{ ...sans, display: "flex", justifyContent: "space-between", fontWeight: 800, fontSize: 25, marginBottom: 6 }}><span style={{ fontWeight: 500 }}>{l}</span><span>{s}</span></div>
                   <div style={{ height: 14, borderRadius: 7, background: "rgba(255,255,255,.14)" }}>
-                    <div style={{ height: 14, borderRadius: 7, width: `${(n / (x.name === "GTA 6" ? 100 : top)) * 100 * at(1.25 + i * 0.25, 0.8)}%`, background: s === x.rows![x.name === "GTA 6" ? 0 : x.rows!.length - 1][2] ? accent : "rgba(255,255,255,.45)" }} />
+                    <div style={{ height: 14, borderRadius: 7, width: `${(n / (x.rows!.every((r) => r[2].endsWith("%")) ? 100 : top)) * 100 * at(1.25 + i * 0.25, 0.8)}%`, background: n === top ? accent : "rgba(255,255,255,.45)" }} />
                   </div>
                 </div>
               ))}

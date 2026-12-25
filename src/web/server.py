@@ -303,7 +303,7 @@ class ExternalRuns:
 
     def check(self) -> bool:
         cmd = ("Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | "
-               "Where-Object { $_.CommandLine -match 'main\\.py|travel_cinematic\\.py|long_video\\.py' } | "
+               "Where-Object { $_.CommandLine -match 'main\\.py|travel_cinematic\\.py|long_(video|edit)\\.py' } | "
                "ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId)\" }")
         try:
             out = subprocess.run(

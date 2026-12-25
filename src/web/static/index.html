@@ -136,7 +136,7 @@
               <p class="hint">The video goes to the PC and is edited there. Keep this page open while it uploads.</p>
             </div>
             <div id="f-ownbox" class="hidden grid gap-3.5">
-              <p class="hint !mt-0">Your own talking video, fully edited on this PC: footage of every game you name with its own sound, captions, numbers and data cards. Your words are never cut, only long silences.</p>
+              <p class="hint !mt-0">Any video you talk in: gaming, tech, news, reviews, stories. Edited fully on this PC: footage of what you name (a game, film, phone, place, person) with its own sound, captions, numbers and data cards. Your words are never cut, only long silences.</p>
               <div>
                 <label class="label" for="o-file">Video file</label>
                 <input id="o-file" type="file" accept="video/*,.mkv" class="field !py-2 file:mr-3 file:rounded-lg file:border-0 file:bg-accent file:px-3 file:py-1.5 file:font-semibold file:text-accent-ink">
@@ -148,12 +148,12 @@
               </div>
               <div>
                 <label class="label" for="o-facts">📊 Data for cards <span class="normal-case tracking-normal">(optional)</span></label>
-                <textarea id="o-facts" rows="4" maxlength="12000" class="field" placeholder="Paste a table or notes: sales, dates, platforms …"></textarea>
+                <textarea id="o-facts" rows="4" maxlength="12000" class="field" placeholder="Paste a table or notes: prices, sales, dates, specs, scores …"></textarea>
                 <p class="hint">Shown as small cards beside you. Only figures that stand in your text are used.</p>
               </div>
               <div>
                 <label class="label" for="o-names">Names to show <span class="normal-case tracking-normal">(optional, one per line)</span></label>
-                <textarea id="o-names" rows="3" maxlength="3000" class="field" placeholder="Empty = the AI finds them itself&#10;Marvel's Iron Man&#10;GTA 6=https://youtu.be/ID"></textarea>
+                <textarea id="o-names" rows="3" maxlength="3000" class="field" placeholder="Empty = the AI finds them itself&#10;iPhone 17 Pro&#10;GTA 6=https://youtu.be/ID"></textarea>
                 <p class="hint">Helps when a name is misheard. With a link, that video is the footage.</p>
               </div>
               <label class="flex items-center gap-2 text-sm"><input type="checkbox" id="o-sample" class="size-4 accent-[#ffb020]"> Only a sample of the first minute</label>
@@ -185,7 +185,7 @@
               <div id="f-cropbox">
                 <label class="label" for="f-crop">Video type</label>
                 <select id="f-crop" class="field">
-                  <option value="auto-pro">🚀 Gaming (facecam) – Pro edit v1</option>
+                  <option value="auto-pro">🔴 YouTube stream</option>
                   <option value="auto">🎮 Gaming (facecam) – stickers &amp; emoji</option>
                   <option value="auto-full">🎮 Gaming (facecam) – stickers, emoji + cards</option>
                   <option value="auto-clean">🎮 Gaming (facecam) – clean (captions + effects)</option>
@@ -486,7 +486,7 @@ function bar(percent) {
 }
 function sourceName(s) { return (s || "").split(/[\\/]/).pop() || s; }
 function ago(ts) { const s = Date.now() / 1000 - ts; return s < 90 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 86400 ? Math.round(s / 3600) + " h ago" : new Date(ts * 1000).toLocaleDateString(); }
-const KIND = { face: "Talking head", "face-clean": "Talking head (clean)", blur: "Full frame", auto: "Gaming", "auto-pro": "Gaming (Pro edit v1)", "auto-full": "Gaming (+ cards)", "auto-clean": "Gaming (clean)", action: "Gaming (action scenes)", long: "Long video edit (16:9)", travel: "Travel vlog (cinematic)", raw: "Raw clips" };
+const KIND = { face: "Talking head", "face-clean": "Talking head (clean)", blur: "Full frame", auto: "Gaming", "auto-pro": "YouTube stream", "auto-full": "Gaming (+ cards)", "auto-clean": "Gaming (clean)", action: "Gaming (action scenes)", long: "Long video edit (16:9)", travel: "Travel vlog (cinematic)", raw: "Raw clips" };
 
 async function stopJob(job) {
   const running = job && job.state === "running";
