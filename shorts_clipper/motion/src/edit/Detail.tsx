@@ -43,9 +43,8 @@ export const Detail: React.FC<DetailData> = (p) => {
         {p.kind === "spec" && (
           <>
             {p.src && (
-              <div style={{ position: "absolute", left: 0, top: 0, width: 1080, height: picH, overflow: "hidden" }}>
+              <div style={{ position: "absolute", left: 0, top: 0, width: 1080, height: picH, overflow: "hidden", WebkitMaskImage: "linear-gradient(180deg, #000 58%, transparent 100%)" }}>
                 <Img src={staticFile(p.src)} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "50% 0%", transform: `scale(${1.02 + (0.08 * now) / p.d})`, transformOrigin: "50% 40%" }} />
-                <div style={{ position: "absolute", inset: 0, background: `linear-gradient(0deg, ${P.bg} 0%, ${P.bg}00 38%)` }} />
               </div>
             )}
             <div style={{ position: "absolute", left: 56, right: 56, top: p.src ? picH - 62 : 130, opacity: Math.min(1, pop(0.2) * 1.4), transform: `translateY(${(1 - pop(0.2)) * 40}px)` }}>
