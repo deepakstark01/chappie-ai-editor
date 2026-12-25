@@ -467,6 +467,63 @@ def numbers(words: List[Dict], moments: List[Dict], end: float) -> List[Dict]:
     return out
 
 
+# places and things people talk about -> their sign, drawn by motion/src/edit/Pin.tsx
+SOCIAL = {"instagram": r"insta(?:gram)?", "youtube": r"you ?tube", "facebook": r"facebook|fb", "whatsapp": r"whats ?app", "discord": r"discord", "twitch": r"twitch", "telegram": r"telegram",
+          "tiktok": r"tik ?tok", "x": r"twitter", "clip": r"clips?|reels?|shorts",
+          "like": r"like (?:kar|karo|karna|karke|button)", "share": r"share (?:kar|karo|karna|karke)", "subscribe": r"subscribe|bell icon"}
+SIGNS = {"comment": r"comments?", "Clapperboard": r"trailers?"}
+
+
+def signs(words: List[Dict], moments: List[Dict], end: float, footage: List[Dict] = []) -> List[Dict]:
+    """Instagram, YouTube, clips, comments ... said by name get their sign at that word: several said together come one after the other.
+    Free place: top right beside the head; while a card of data stands on the left, on that card. Never over another graphic."""
+    text, starts = "", []
+    for w in words:
+        starts.append(len(text))
+        text += ve._bare(w["text"]) + " "
+    hits = []
+    for table, group in ((SOCIAL, "social"), (SIGNS, "sign")):
+        for key, rx in table.items():
+            for h in re.finditer(rf"\b(?:{rx})\b", text, re.I):
+                i = max(n for n, x in enumerate(starts) if x <= h.start())
+                hits.append((words[i]["start"], group, key, i))
+    hits.sort()
+    out: List[Dict] = []
+    k = 0
+    while k < len(hits):
+        t0, group, key, i = hits[k]
+        together = [hits[k]]
+        while group == "social" and k + 1 < len(hits) and hits[k + 1][1] == "social" and hits[k + 1][0] - together[-1][0] < 2.6 and len(together) < 4:
+            k += 1
+            if hits[k][2] not in [x[2] for x in together]:
+                together.append(hits[k])
+        k += 1
+        named = any(x[2] in SOCIAL and x[2] != "clip" for x in together)
+        t = round(max(0.0, t0 - 0.15) * FPS) / FPS
+        if out and t < out[-1]["t"] + out[-1]["d"] + (0.3 if named else 6.0) or any(o["key"] == key and t - o["t"] < (20 if named or key == "comment" else 60) for o in out):
+            continue
+        card = next((m for m in moments if m["mode"] == "fact" and m["t"] + 1.5 <= t and together[-1][0] + 1.0 < m["t"] + m["d"]), None)
+        if card and group != "social" or any(m is not card and m["t"] <= t < m["t"] + m["d"] for m in moments):
+            continue
+        if group == "sign" and key != "comment" and any(f["t"] - 0.6 < t < f["t"] + f["d"] for f in footage):
+            continue  # the trailer itself is on the screen
+        stop = min([m["t"] for m in moments if m["t"] > t] + [end])
+        if card:
+            stop = min(stop, card["t"] + card["d"] - 0.6)
+        d = round(min(together[-1][0] - t + (1.9 if group == "social" else 2.4), stop - t - 0.05) * FPS) / FPS
+        if d < 1.3:
+            continue
+        pin = {"t": t, "d": d, "key": key, "mode": "pin", "at": [82, 94] if card else [1190, 30],
+               "props": {"kind": "panel" if card else "social" if group == "social" else "comment" if key == "comment" else "icon", "d": d, "accent": ("#FFD60A", "#4CC2FF")[len(out) % 2]}}
+        if group == "social":
+            pin["props"]["items"] = [{"id": x[2], "t": round(max(0.0, x[0] - 0.12 - t), 2)} for x in together]
+        elif key != "comment":
+            pin["props"]["icon"] = key
+        out.append(pin)
+        print(f"[long] {t:.0f}s sign: {', '.join(x[2] for x in together)}", flush=True)
+    return out
+
+
 SPELL = """Words of a Hinglish video (Hindi in Roman letters), written by speech recognition, with their numbers. They become captions.
 {words}
 
@@ -872,17 +929,26 @@ def edit(folder: str, upto: Optional[float] = None) -> str:
         for line in re.findall(r"BROKEN .*", log):
             print(f"[long] {line}", flush=True)
     pairs = [(m, f) for m, f in zip(moments, files) if os.path.isfile(f + ".ok")]
+    pins = _load(work, "signs.json", lambda: signs(words, moments, end, footage))
+    pin_files = [os.path.join(work, f"sign_{n:03d}.mov") for n in range(len(pins))]
+    todo = [{"id": "Pin", "file": f, "props": p["props"]} for p, f in zip(pins, pin_files) if not os.path.isfile(f + ".ok")]
+    if todo:
+        for line in re.findall(r"BROKEN .*", _draw(todo, os.path.join(work, "assets"), work, False, (84, 84))):
+            print(f"[long] {line}", flush=True)
+    pins = [(p, f) for p, f in zip(pins, pin_files) if os.path.isfile(f + ".ok")]
+    heard = [m for m, _ in pairs] + [p for p, _ in pins]
     from .faces import face_track
 
     progress(84, "putting the video together")
     face = _load(work, "face.json", lambda: [list(x) for x in face_track(video, 0, length, (W, H))])
     base = base_picture(video, keep, footage, [m for m, _ in pairs], face, total, work, pool, clips)
     music = game_sound(footage, os.path.join(folder, "broll_audio"), total, hook_end)
-    voices = {"final.mp4": sound(voice_file, keep, footage, [m for m, _ in pairs], total, work)}
+    voices = {"final.mp4": sound(voice_file, keep, footage, heard, total, work)}
     if music is not None:  # two videos: with the games' own sound, and without it in case a claim comes
-        voices["final_games.mp4"] = sound(voice_file, keep, footage, [m for m, _ in pairs], total, work, music)
+        voices["final_games.mp4"] = sound(voice_file, keep, footage, heard, total, work, music)
 
     # graphics on top, a minute at a time
+    pairs += pins
     pairs += [({"t": a, "d": q["d"], "mode": "caps"}, f) for a, f, q in strips if os.path.isfile(f + ".ok")]
     spans = [(m["t"], m["d"]) for m, _ in pairs if m["mode"] != "caps"]
     names_, a = [], 0
@@ -899,7 +965,7 @@ def edit(folder: str, upto: Optional[float] = None) -> str:
             if a <= s < b:
                 k = sum(1 for x in inp if x == "-i")
                 inp += (["-ss", f"{late:.4f}"] if late else []) + ["-i", f]
-                g += f"[{k}:v]setpts=PTS-STARTPTS+{(s - a) / FPS:.4f}/TB[g{k}];[{last}][g{k}]overlay=0:{760 if m["mode"] == "caps" else 0}:format=auto:eof_action=pass[v{k}];"
+                g += f"[{k}:v]setpts=PTS-STARTPTS+{(s - a) / FPS:.4f}/TB[g{k}];[{last}][g{k}]overlay={"0:760" if m["mode"] == "caps" else ":".join(map(str, m.get("at", (0, 0))))}:format=auto:eof_action=pass[v{k}];"
                 last = f"v{k}"
         out = os.path.join(work, f"part_{len(names_):02d}.mp4")
         _run(["ffmpeg", "-y", "-v", "error"] + inp + (["-filter_complex", g + f"[{last}]format=yuv420p[o]", "-map", "[o]"] if g else ["-map", "0:v"]) + ["-an", "-r", str(FPS), "-frames:v", str(b - a)] + ENC + [out])

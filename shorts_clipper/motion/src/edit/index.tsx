@@ -3,6 +3,7 @@ import { Composition, registerRoot } from "remotion";
 import { Edit } from "./Edit";
 import { Page } from "./Html";
 import { Caps, Long } from "./Long";
+import { Pin } from "./Pin";
 import type { EditProps } from "./types";
 
 registerRoot(() => (
@@ -12,6 +13,8 @@ registerRoot(() => (
     calculateMetadata={({ props }) => ({ durationInFrames: Math.max(1, Math.round((props as { d: number }).d * 30)) })} />
   <Composition id="Long" component={Long as unknown as React.FC<Record<string, unknown>>} width={1920} height={1080} fps={30} durationInFrames={30} defaultProps={{}}
     calculateMetadata={({ props }) => ({ durationInFrames: Math.max(1, Math.round((props as { d: number }).d * 30)) })} />
+  <Composition id="Pin" component={Pin as unknown as React.FC<Record<string, unknown>>} width={700} height={520} fps={30} durationInFrames={30} defaultProps={{}}
+    calculateMetadata={({ props }) => ({ durationInFrames: Math.max(1, Math.round((props as { d: number }).d * 30)), ...((props as { kind?: string }).kind === "panel" ? { width: 664, height: 644 } : {}) })} />
   <Composition id="Edit" component={Edit as unknown as React.FC<Record<string, unknown>>} width={1080} height={1920} fps={30} durationInFrames={30} defaultProps={{}}
     calculateMetadata={({ props }) => {
       const p = props as unknown as EditProps;
