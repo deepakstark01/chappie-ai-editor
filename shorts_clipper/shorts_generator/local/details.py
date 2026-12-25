@@ -15,7 +15,7 @@ from urllib.parse import urlparse
 from .signs import FPS
 from .video_edit import MOTION_DIR, SMALL, _ask, _bare, _int, _remember, look_history
 
-HEIGHT = {"spec": 800, "meter": 560, "points": 620, "badge": 430}
+HEIGHT = {"spec": 700, "meter": 560, "points": 620, "badge": 430}
 AGENT = {"User-Agent": "Mozilla/5.0 (compatible; video-editor)", "Accept-Language": "en"}
 SHOPS = r"amazon|amzn|flipkart|ebay|walmart|bestbuy|aliexpress|youtube|youtu\.be|instagram|facebook|twitter|x\.com|discord|twitch|tiktok|reddit"
 ICONS = {k.lower(): k for k in ("Headphones Mic Volume2 VolumeX Speaker AudioLines Music Feather Weight Battery BatteryCharging Zap Cpu MemoryStick HardDrive Monitor Smartphone Tablet Laptop "
@@ -139,7 +139,11 @@ def source(name: str) -> Optional[Dict]:
     """{"text", "from", "picture"} about `name`; the user's own data comes first."""
     own = os.getenv("LONG_FACTS", "").strip()
     if own:
-        return {"text": own[:12000], "from": "your data", "picture": ""}
+        try:
+            page = _maker_page(name) or {}
+        except Exception:  # noqa: BLE001 - only for the picture
+            page = {}
+        return {"text": own[:12000], "from": "your data", "picture": page.get("picture") or ""}
     for look in (_maker_page, _wikipedia):
         try:
             hit = look(name)
@@ -152,6 +156,9 @@ def source(name: str) -> Optional[Dict]:
 
 
 # ---------------------------------------------------------------- what is shown
+TALK = set("main mein hoon hun ho rahe raha rahi chahiye karo karna bataati batati batata bataungi bataunga bataoongi jao ruk kaun kya kahan dekho suno bolo".split())  # half a sentence is no point
+
+
 def _icon(name) -> Optional[str]:
     return ICONS.get(re.sub(r"[^a-z0-9]", "", str(name or "").lower()))
 
@@ -215,6 +222,18 @@ def _picture(url: str, footage: Optional[str], assets: str) -> str:
     return ""
 
 
+def _said(label: str, words: List[Dict], a: int, b: int) -> Optional[int]:
+    """Number of the word in this moment that the label is about; None when nothing of it is said there."""
+    import difflib
+
+    for q in (_bare(x) for x in label.split()):
+        for i in range(max(0, a - 1), min(len(words), b + 2)) if len(q) > 2 and q not in SMALL else ():
+            w = _bare(words[i]["text"])
+            if w == q or len(w) > 3 and len(q) > 3 and (w.startswith(q) or q.startswith(w)) or difflib.SequenceMatcher(None, w, q).ratio() >= 0.8:
+                return i
+    return None
+
+
 def _fits(t: float, d: float, taken: List[Tuple[float, float]], gap: float) -> bool:
     return all(t >= b + gap or t + d <= a - gap for a, b in taken)
 
@@ -235,9 +254,16 @@ def plan(words: List[Dict], broll: List[Dict], end_at: float, look: Dict, work: 
 
     # 1. the thing itself: its specs, right after its footage, else where it is named
     name = _short(_ask(WHAT.format(text=spoken, labels=", ".join(str(b.get("label")) for b in broll) or "none")).get("name"), 40)
+    title = next((x.strip() for x in os.getenv("LONG_FACTS", "").splitlines() if x.strip()), "")  # the user's data may open with the name
+    if title and len(title) <= 40 and ":" not in title and "\t" not in title and "|" not in title:
+        name = _short(title, 40) or name
     card = None
     if name:  # the footage often carries the proper name where the speech was heard wrongly
-        near = [str(b.get("label")) for b in broll if set(_slug(str(b.get("label"))).split("-")) & {w for w in _slug(name).split("-") if len(w) > 3}]
+        import difflib
+
+        mine = [w for w in _slug(name).split("-") if len(w) > 3]
+        near = [str(b.get("label")) for b in broll if any(difflib.get_close_matches(w, _slug(str(b.get("label"))).split("-"), 1, 0.78) for w in mine)]
+        near = [] if name == title else near
         for name in list(dict.fromkeys(_short(n, 40) for n in near[:1] + [name]))[:2]:
             card = specs(name, spoken) if name else None
             if card:
@@ -258,7 +284,7 @@ def plan(words: List[Dict], broll: List[Dict], end_at: float, look: Dict, work: 
             pic = _picture(card["picture"], shown[0]["file"] if shown else None, os.path.join(work, "assets"))
             h = HEIGHT["spec"] if pic else 560
             out.append({"t": t, "d": d, "h": h, "idea": f"specs of {name}: " + ", ".join(f"{i['value']} {i['label']}" for i in card["items"]),
-                        "props": dict(base, kind="spec", title=card["title"], src=pic or None, items=[dict(x, t=round(0.45 + 0.4 * k, 2)) for k, x in enumerate(card["items"])])})
+                        "props": dict(base, kind="spec", title=card["title"], src=pic or None, items=[dict(x, t=round(0.2 + 0.35 * k, 2)) for k, x in enumerate(card["items"])])})
 
     # 2. what is said: meter, points, badge
     taken = [(b["t"], b["t"] + b["d"]) for b in broll] + [(x["t"], x["t"] + x["d"]) for x in out]
@@ -282,11 +308,20 @@ def plan(words: List[Dict], broll: List[Dict], end_at: float, look: Dict, work: 
             for x in m.get("items") or []:
                 label = _short(x.get("label"), 30 if kind == "badge" else 24) if isinstance(x, dict) else ""
                 label = "" if all(_bare(q) in SMALL for q in label.split()) else label
+                at = _said(label, words, a, b)
+                if label and at is None:
+                    print(f"[details] left out, not said there: {label}", flush=True)
+                    continue
                 if label and _icon(x.get("icon")):
-                    items.append({"label": label, "icon": _icon(x.get("icon")), "low": x.get("low") is True, "at": min(b, max(a, _int(x.get("word")) or a))})
+                    items.append({"label": label, "icon": _icon(x.get("icon")), "low": x.get("low") is True, "at": min(b, max(a, at))})
             items = items[:{"meter": 2, "points": 3, "badge": 1}[kind]]
-            wrong = len(items) < {"meter": 2, "points": 3, "badge": 1}[kind] or kind != "meter" and not title or kind == "meter" and sum(i["low"] for i in items) != 1
-            t = cut(max(1.2, words[a]["start"] - 0.15))
+            talk = sum(bool({_bare(q) for q in i["label"].split()} & TALK) for i in items)
+            wrong = kind == "points" and talk > 1 or len(items) < {"meter": 2, "points": 3, "badge": 1}[kind] or kind != "meter" and not title or kind == "meter" and sum(i["low"] for i in items) != 1
+            t = max(1.2, words[a]["start"] - 0.15)
+            for x, y in taken + [(x, y + 0.5) for x, y in graphics]:  # comes a little later, once the picture before it is gone
+                if x - 0.4 < t < y + 0.4 and y + 0.45 - t <= 1.3:
+                    t = y + 0.45
+            t = cut(t)
             d = cut(min(max(2.4, words[b]["end"] + 0.5 - t), 4.0, end_at - t))
             while not wrong and d > 2.4 and not (_fits(t, d, taken, 0.4) and _fits(t, d, graphics, 0.9)):
                 d = cut(d - 0.2)
@@ -296,12 +331,13 @@ def plan(words: List[Dict], broll: List[Dict], end_at: float, look: Dict, work: 
             if kind == "badge" and len({_bare(q) for q in items[0]["label"].split()} - {_bare(q) for q in title.split()} - SMALL) < 1:
                 items[0]["label"] = ""  # says the title once more
             for k, i in enumerate(items):  # each comes when it is said, all of them in time to be read
-                i["t"] = round(min(max(0.3 + 0.3 * k, words[i.pop("at")]["start"] - t), d - 1.2), 2)
+                said = words[i.pop("at")]["start"] - t
+                i["t"] = round(min(max(0.15 + 0.3 * k, said if k else 0.15), d - 1.2), 2)  # the first is there at once: never an empty card
             out.append({"t": t, "d": d, "h": HEIGHT[kind], "a": a, "b": b, "idea": f"{kind} {title}: " + " / ".join(i["label"] or i["icon"] for i in items),
                         "props": dict(base, kind=kind, title=title, items=items)})
             graphics.append((t, t + d))
             kinds.append(kind)
-        if len(kinds) >= min(2, count):
+        if len(kinds) >= count:
             break
     out.sort(key=lambda x: x["t"])
     if out:

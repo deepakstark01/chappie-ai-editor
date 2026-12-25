@@ -96,6 +96,20 @@ CAPTION_THEMES = {
     "orange": {"color": "#FFF4E0", "active": "#FF8A1F", "line": "#000000"},
 }
 CAPTION_THEME_STATE = "caption_theme.json"
+# Whole caption designs that take turns (CAPTION_PRESET=default and no reference): letters, size, line and movement; the colours come from the theme.
+CAPTION_DESIGNS = {
+    "anton": CAPTION_PRESETS["default"],
+    "comic": {"font": "Bangers", "size": 132, "color": "#FFFFFF", "active": "#FFE500", "outline": 9, "shadow": 5, "effect": "bounce", "upper": True, "max_chars": 18},
+    "chunky": {"font": "Lilita One", "size": 112, "color": "#FFFFFF", "active": "#FFE500", "outline": 10, "shadow": 4, "effect": "bounce", "upper": False, "max_chars": 16},
+    "box": {"font": "Poppins ExtraBold", "size": 88, "color": "#FFFFFF", "active": "#7C3AED", "outline": 6, "shadow": 0, "effect": "highlight", "upper": False, "max_chars": 15},
+    "sport": {"font": "Kanit ExtraBold Italic", "size": 112, "color": "#FFFFFF", "active": "#FFE500", "outline": 7, "shadow": 6, "effect": "pop", "upper": True, "max_chars": 16},
+    "esport": {"font": "Russo One", "size": 98, "color": "#FFFFFF", "active": "#FFE500", "outline": 7, "shadow": 0, "effect": "pop", "upper": True, "max_chars": 14, "reveal": True},
+    "poster": {"font": "Bebas Neue", "size": 146, "color": "#FFFFFF", "active": "#FFE500", "outline": 6, "shadow": 6, "effect": "pop", "upper": True, "max_chars": 18, "reveal": True},
+    "heavy": {"font": "Archivo Black", "size": 92, "color": "#FFFFFF", "active": "#FFE500", "outline": 8, "shadow": 0, "effect": "bounce", "upper": False, "max_chars": 14},
+}
+CAPTION_PRESETS.update({f"design-{k}": v for k, v in CAPTION_DESIGNS.items()})
+CAPTION_BOX = {"classic": "#E11D48", "lime": "#15803D", "cyan": "#1D4ED8", "pink": "#C026D3", "orange": "#D9480F"}  # behind a white word
+CAPTION_DESIGN_STATE = "caption_designs.json"
 
 
 def pick_caption_theme() -> str:
@@ -123,7 +137,38 @@ def pick_caption_theme() -> str:
     return name
 
 
+def pick_caption_design() -> str:
+    """The preset for this short: a design that none of the last five had. A preset or colour the user or a reference asks for is kept."""
+    if CAPTION_PRESET != "default" or (os.getenv("CAPTION_COLORS") or CAPTION_COLORS).strip().lower() != "rotate":
+        return CAPTION_PRESET
+    import random
+
+    from ..config import LOCAL_OUTPUT_DIR
+
+    state = os.path.join(LOCAL_OUTPUT_DIR, CAPTION_DESIGN_STATE)
+    try:
+        with open(state, encoding="utf-8") as f:
+            last = [str(x) for x in json.load(f)][-5:]
+    except (OSError, ValueError, TypeError):
+        last = ["anton"]  # what every short had until now
+    name = random.choice([n for n in CAPTION_DESIGNS if n not in last])
+    try:
+        os.makedirs(LOCAL_OUTPUT_DIR, exist_ok=True)
+        with open(state, "w", encoding="utf-8") as f:
+            json.dump(last + [name], f)
+    except OSError:
+        pass
+    return f"design-{name}"
+
+
 FONT_FILES = {
+    "Bangers": "Bangers-Regular.ttf",
+    "Lilita One": "LilitaOne-Regular.ttf",
+    "Poppins ExtraBold": "Poppins-ExtraBold.ttf",
+    "Kanit ExtraBold Italic": "Kanit-ExtraBoldItalic.ttf",
+    "Russo One": "RussoOne-Regular.ttf",
+    "Bebas Neue": "BebasNeue-Regular.ttf",
+    "Archivo Black": "ArchivoBlack-Regular.ttf",
     "Anton": "Anton-Regular.ttf",
     "Montserrat ExtraBold": "Montserrat-ExtraBold.ttf",
     "Mukta ExtraBold": "Mukta-ExtraBold.ttf",
@@ -1323,7 +1368,7 @@ def write_captions(words: List[Dict], path: str, y: int, preset_name: str,
     p = dict(CAPTION_PRESETS.get(preset_name, CAPTION_PRESETS["default"]))
     colors = CAPTION_THEMES.get(theme or "")
     if colors:
-        p.update(color=colors["color"], active=colors["active"])
+        p.update(color=colors["color"], active=CAPTION_BOX.get(theme, colors["active"]) if p["effect"] == "highlight" else colors["active"])
     line = _ass_color(colors["line"]) if colors else "&H00000000"
     if any(DEVANAGARI_RE.search(w["word"]) for w in words):
         # Latin display fonts have no Devanagari glyphs; Mukta does, and has no uppercase.
@@ -1697,11 +1742,13 @@ def render_short(
         # (absolute "C:\..." paths need fragile escaping inside a filtergraph).
         shutil.copytree(FONT_DIR, os.path.join(work, "fonts"))
         cap_theme = pick_caption_theme()
-        applied["caption_theme"] = cap_theme
+        cap_preset = caption_preset or pick_caption_design()
+        applied.update(caption_theme=cap_theme, caption_design=cap_preset)
+        print(f"[edit] captions: {cap_preset}, colours {cap_theme}", flush=True)
         word_loudness(clip_src, clip_start, duration, words)  # shouted words get caption emphasis
         cap_args = dict(theme=cap_theme)  # rewritten below with the same settings when a card / keyword needs it
         has_caps = write_captions(words, os.path.join(work, "subs.ass"), pos["caption_y"],
-                                  caption_preset or CAPTION_PRESET, **cap_args)
+                                  cap_preset, **cap_args)
         hook = make_hook_image(title, os.path.join(work, "hook.png")) if title else None
         mark = make_watermark_image(mark_text, os.path.join(work, "mark.png")) if mark_text else None
 
@@ -1773,7 +1820,7 @@ def render_short(
                 if has_caps and fx_pass.lift_windows(fx_plan):  # a glass card under the chin: captions go up
                     cap_args["lift"] = fx_pass.lift_windows(fx_plan)
                     write_captions(words, os.path.join(work, "subs.ass"), pos["caption_y"],
-                                   caption_preset or CAPTION_PRESET, **cap_args)
+                                   cap_preset, **cap_args)
             else:
                 print("[fx] effects tool not set up (FX_DIR); skipping", flush=True)
 
@@ -1811,7 +1858,7 @@ def render_short(
                 if has_caps and moments["keywords"]:  # Gemma's keywords are the words to punch in the captions too
                     cap_args["keywords"] = [k["text"] for k in moments["keywords"]]
                     write_captions(words, os.path.join(work, "subs.ass"), pos["caption_y"],
-                                   caption_preset or CAPTION_PRESET, **cap_args)
+                                   cap_preset, **cap_args)
                 if clean_look:
                     moments = {"keywords": [], "emojis": [], "marks": []}
                 elif pro and vertical:  # big words above the head, one at a time, not over b-roll

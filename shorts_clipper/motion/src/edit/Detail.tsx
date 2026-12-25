@@ -35,7 +35,7 @@ export const Detail: React.FC<DetailData> = (p) => {
     return `${m[1]}${(parseFloat(m[2]) * u).toFixed(dec)}${m[3]}`;
   };
   const Icon: React.FC<{ n: string; size: number; color: string; fill?: string }> = ({ n, size, color }) => { const I = icons[n as keyof typeof icons] ?? icons.Sparkles; return <I size={size} strokeWidth={2.2} color={color} />; };
-  const n = p.items.length, picH = 420;
+  const n = p.items.length, picH = 350;
   return (
     <AbsoluteFill>
       <div style={{ position: "absolute", left: 0, top: 0, width: 1080, height: p.h, overflow: "hidden", background: bg, transform: `translateY(${(e - 1) * 108}%)`, boxShadow: "0 10px 40px rgba(0,0,0,.55)" }}>
@@ -51,7 +51,7 @@ export const Detail: React.FC<DetailData> = (p) => {
             <div style={{ position: "absolute", left: 56, right: 56, top: p.src ? picH - 62 : 130, opacity: Math.min(1, pop(0.2) * 1.4), transform: `translateY(${(1 - pop(0.2)) * 40}px)` }}>
               <div style={{ ...face, fontSize: fit(p.title, 74, 968), lineHeight: 1.05, color: P.ink, whiteSpace: "nowrap" }}>{p.title}</div>
             </div>
-            <div style={{ position: "absolute", left: 48, right: 48, bottom: 44, height: 250, display: "flex", gap: 20 }}>
+            <div style={{ position: "absolute", left: 48, right: 48, bottom: 36, height: 236, display: "flex", gap: 20 }}>
               {p.items.map((x, i) => {
                 const w = (984 - 20 * (n - 1)) / n, u = pop(x.t);
                 return (

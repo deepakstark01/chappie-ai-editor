@@ -218,7 +218,7 @@ second listener heard b there:
 {words}
 
 Read it as whole sentences and proofread it. List only the words that are WRONG:
-- misheard: the sentence makes no sense with it, and a word that SOUNDS nearly the same fits;
+- misheard: the sentence makes no sense with it, and a word that SOUNDS nearly the same fits (footsteps are those of an "enemy", not of an "anime");
 - wrong form: gender or number does not agree ("video acche lagi" is "video acchi lagi");
 - broken spelling of a normal English or Hindi word.
 Do not change style, do not translate, do not change correct words, never add words. If a word is nonsense and you cannot tell what
@@ -252,6 +252,15 @@ def proofread(words: List[Dict], raw: List[Dict]) -> List[Dict]:
             out[i]["text"] = right + ("?" if old.endswith("?") and not right.endswith("?") else "")
             print(f"[video edit] word put right: {old} -> {right}", flush=True)
     return [w for i, w in enumerate(out) if i not in gone]
+
+
+def enemies(words: List[Dict]) -> List[Dict]:
+    """"enemy" is often heard as "anime": beside footsteps, kills or aim it is an enemy."""
+    for i, w in enumerate(words):
+        if _bare(w["text"]) in ("anime", "animi", "enimi") and any(re.match(r"footstep|kill|aim|spot|shoot|headshot|sniper|rush", _bare(x["text"])) for x in words[max(0, i - 4):i + 5]):
+            print(f"[video edit] word put right: {w['text']} -> enemy", flush=True)
+            w["text"] = "enemy"
+    return words
 
 
 def _int(x) -> Optional[int]:
@@ -1160,7 +1169,7 @@ def render(clip: str, start: float, duration: float, words: List[Dict], broll: L
     from . import details as dt
     from . import editor as ed
 
-    shown = proofread(tidy(words), words)
+    shown = enemies(proofread(tidy(words), words))
     if not shown or not available():
         return False
     spell_names(shown, broll)
@@ -1253,7 +1262,7 @@ def render(clip: str, start: float, duration: float, words: List[Dict], broll: L
             c["tree"] = design.caption(c, style)
             for s in scenes:
                 if s["mode"] == "split" and min(c["t"] + c["d"], s["t"] + s["d"]) - max(c["t"], s["t"]) > 0.15:
-                    c["dy"] = min(270, s["down"])  # with the speaker
+                    c["dy"] = min(300, s["down"])  # with the speaker
         _gen(scenes, caps)
         props = {"fps": fps, "duration": duration, "width": W, "height": H, "look": look, "captionY": CAPTION_Y, "blocks": caps,
                  "shade": [{"t": round(a, 3), "d": round(b - a, 3)} for a, b in busy],
@@ -1261,7 +1270,7 @@ def render(clip: str, start: float, duration: float, words: List[Dict], broll: L
                                                               "kind": s["kind"], "handle": cta} for s in scenes if s["type"] != "detail"]}
         total = int(round(duration * fps))
         cap_y = CAPTION_Y - 230
-        cap_h = min(H - cap_y, 460 + 270)
+        cap_h = min(H - cap_y, 460 + 300)
         parts = [{"file": os.path.join(work, "caps.mov"), "layer": "captions", "y": cap_y, "h": cap_h, "from": 0, "to": total - 1}]
         for s in scenes:
             if s["type"] == "detail":  # drawn already

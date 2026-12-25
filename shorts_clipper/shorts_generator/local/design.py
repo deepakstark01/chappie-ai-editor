@@ -509,7 +509,7 @@ def labels(root: Dict, spoken: str) -> List[str]:
 
 
 def caption_style(ask, mood: str, seen: str, ref: str, before: List[str], under: str = "#777777") -> Dict:
-    d = ask(CAPTION.format(mood=mood or "clean", seen=seen[:160], ref=ref, under=under, before=" || ".join(before[-4:]) or "none yet", fonts=FONTS))
+    d = ask(CAPTION.format(mood=mood or "clean", seen=seen[:160], ref=ref, under=under, before=" || ".join(before[-12:]) or "none yet", fonts=FONTS))
 
     def font(v, other):
         return KNOWN.get(str(v or "").strip().strip("'\"").lower(), other)
@@ -518,6 +518,8 @@ def caption_style(ask, mood: str, seen: str, ref: str, before: List[str], under:
         c = [x for x in str(v or "").split() if re.fullmatch(r"[\w\-/\[\]#.%():,]+", x) and "url" not in x
              and not re.match(r"(animate|transition|absolute|fixed|hidden|opacity-0|w-|h-|max-|min-|overflow|truncate|block|flex|grid|drop-shadow|shadow|text-(center|left|right)|whitespace)", x)]
         size = next((x for x in c if x in sizes), sizes[0])
+        if "bg-clip-text" not in c and any(re.fullmatch(r"(bg|from)-(white|((yellow|amber|lime|cyan|green|orange|emerald|teal|sky|pink)-[1-4]00))", x) for x in c):
+            c = [x for x in c if not re.fullmatch(r"text-(white|\w+-[1-6]\d?0)", x)] + ["text-black"]  # white letters on a light box cannot be read
         return " ".join([x for x in c if not re.fullmatch(r"text-(xs|sm|base|lg|\dxl|xl|\[\d+px\])", x)] + [size]) if c else other
     for k in ("strong", "other"):
         d[k] = " ".join(c for c in str(d.get(k) or "").split() if not re.match(r"-?tracking-tight", c))
