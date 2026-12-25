@@ -44,6 +44,17 @@
   }
   html, body { background: var(--color-ink); overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
   .log { font: 12px/1.55 ui-monospace, Consolas, monospace; }
+  /* two thumbs on one track: only the thumbs take the finger */
+  .duo { position: relative; height: 40px; margin-inline: 2px; }
+  .duo::before, .duo i { content: ""; position: absolute; top: 17px; height: 6px; border-radius: 9px; }
+  .duo::before { left: 0; right: 0; background: var(--color-line); }
+  .duo i { background: var(--color-accent); }
+  .duo input { position: absolute; inset: 0; width: 100%; height: 40px; margin: 0; background: none; appearance: none; -webkit-appearance: none; pointer-events: none; }
+  .duo input::-webkit-slider-runnable-track { background: none; height: 40px; }
+  .duo input::-webkit-slider-thumb { -webkit-appearance: none; pointer-events: auto; cursor: grab; width: 26px; height: 26px; margin-top: 7px; border-radius: 50%; background: #fff; border: 5px solid var(--color-accent); }
+  .duo input::-moz-range-track { background: none; }
+  .duo input::-moz-range-thumb { pointer-events: auto; cursor: grab; width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 5px solid var(--color-accent); }
+  .duo input:focus-visible::-webkit-slider-thumb { outline: 2px solid #fff; outline-offset: 2px; }
   @keyframes up { from { transform: translateY(100%); } to { transform: none; } }
   @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
   .sheet-in { animation: up .22s cubic-bezier(.2,.8,.2,1); }
@@ -134,6 +145,25 @@
             <div id="f-linkbox">
               <label class="label" for="f-url">YouTube link</label>
               <input id="f-url" class="field" placeholder="Video or live stream link" inputmode="url" autocomplete="off">
+              <div id="f-secbox" class="mt-3 hidden rounded-xl border border-line p-3.5">
+                <div class="flex items-baseline justify-between gap-3">
+                  <span class="label !mb-0">Part of the video</span>
+                  <button type="button" id="s-all" class="text-xs text-accent hidden">Use the whole video</button>
+                </div>
+                <p id="s-title" class="mt-1 truncate text-xs text-dim"></p>
+                <div id="s-box" class="hidden">
+                  <div class="duo mt-2"><i id="s-fill"></i>
+                    <input type="range" id="s-from" min="0" step="10" aria-label="Start of the part">
+                    <input type="range" id="s-to" min="0" step="10" aria-label="End of the part">
+                  </div>
+                  <div class="mt-1 grid grid-cols-2 gap-3">
+                    <label class="text-xs text-dim">Start<input id="s-a" class="field mt-1 text-center" autocomplete="off"></label>
+                    <label class="text-xs text-dim">End<input id="s-b" class="field mt-1 text-center" autocomplete="off"></label>
+                  </div>
+                  <p id="s-say" class="mt-2 text-center text-sm"></p>
+                </div>
+                <input id="f-sec" class="field mt-2 hidden" placeholder="Empty = whole video, or 34:00-44:00" aria-label="Part of the video, start-end" autocomplete="off">
+              </div>
             </div>
             <div id="f-filebox">
               <div id="f-donebox" class="mb-3.5 hidden">
@@ -213,7 +243,7 @@
               </button>
             </div>
             <details id="f-more" class="rounded-xl border border-line">
-              <summary class="flex cursor-pointer items-center gap-2 px-3.5 py-3 text-sm"><span class="chev text-dim transition">›</span> More options <span class="text-xs text-dim">edit, channel name, part of the video</span></summary>
+              <summary class="flex cursor-pointer items-center gap-2 px-3.5 py-3 text-sm"><span class="chev text-dim transition">›</span> More options <span class="text-xs text-dim">edit, channel name</span></summary>
               <div class="grid gap-3 border-t border-line p-3.5 md:grid-cols-2">
                 <div class="md:col-span-2">
                   <label class="label" for="f-crop">Edit</label>
@@ -227,10 +257,6 @@
                 <div>
                   <label class="label" for="f-wm">Channel name</label>
                   <input id="f-wm" class="field" placeholder="Empty = the link's own channel; none for a file" autocomplete="off">
-                </div>
-                <div id="f-secbox">
-                  <label class="label" for="f-sec">Part of the video</label>
-                  <input id="f-sec" class="field" placeholder="34:00-44:00 or 1:00:00-1:30:00" autocomplete="off">
                 </div>
               </div>
             </details>
@@ -658,7 +684,7 @@ $("#f-kind").onchange = () => {
   src = $("#f-kind").value;
   const own = src === "long" || src === "short", travel = src === "travel", cut = src === "gaming" || src === "clips";
   $("#f-kindhint").textContent = KINDS[src];
-  show($("#f-linkbox"), src === "gaming"); show($("#f-secbox"), src === "gaming"); show($("#f-filebox"), cut);
+  show($("#f-linkbox"), src === "gaming"); show($("#f-filebox"), cut);
   show($("#f-travelbox"), travel); show($("#f-ownbox"), own); show($("#o-factsbox"), own); show($("#o-pathbox"), src === "long"); show($("#o-about"), src === "long");
   show($("#f-numrow"), !own); show($("#f-modelbox"), cut); show($("#f-more"), cut); show($("#f-donebox"), false);
   $("#f-filelabel").textContent = src === "gaming" ? "Or a video file" : "Video file";
@@ -690,6 +716,60 @@ function showRef() {
 }
 $("#f-crop").onchange = () => { showBroll(); showRef(); };
 $("#f-kind").onchange();
+
+// part of the video: the link's length comes from the PC, two thumbs pick start and end. #f-sec holds what is sent ("" = all of it)
+const PART_MIN = 60;
+let partLen = 0, partUrl = "", partTimer;
+const clock = (t) => { t = Math.round(t); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = String(t % 60).padStart(2, "0"); return h || partLen >= 3600 ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`; };
+const spoken = (t) => { const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = Math.round(t % 60); return [h && h + " h", m && m + " min", s && !h && s + " s"].filter(Boolean).join(" ") || "0 s"; };
+function setPart(a, b, moved) {
+  const gap = Math.min(PART_MIN, partLen);
+  a = Math.max(0, Math.min(a, partLen)); b = Math.max(0, Math.min(b, partLen));
+  if (b - a < gap) { if (moved === "to") { b = Math.max(b, gap); a = b - gap; } else { a = Math.min(a, partLen - gap); b = a + gap; } }
+  const all = a <= 0 && b >= partLen;
+  $("#s-from").value = a; $("#s-to").value = b;
+  $("#s-from").style.zIndex = a > partLen / 2 ? 2 : 1; $("#s-to").style.zIndex = a > partLen / 2 ? 1 : 2;  // both thumbs stay reachable at either end
+  $("#s-fill").style.left = 100 * a / partLen + "%"; $("#s-fill").style.width = 100 * (b - a) / partLen + "%";
+  $("#s-a").value = clock(a); $("#s-b").value = clock(b);
+  $("#s-from").setAttribute("aria-valuetext", clock(a)); $("#s-to").setAttribute("aria-valuetext", clock(b));
+  $("#s-say").textContent = all ? `Whole video, ${spoken(partLen)}` : `${spoken(b - a)} picked`;
+  show($("#s-all"), !all);
+  $("#f-sec").value = all ? "" : `${clock(a)}-${clock(b)}`;
+}
+const ends = () => [+$("#s-from").value, +$("#s-to").value];
+$("#s-from").oninput = () => setPart(...ends(), "from");
+$("#s-to").oninput = () => setPart(...ends(), "to");
+$("#s-all").onclick = () => setPart(0, partLen);
+for (const [id, end] of [["#s-a", 0], ["#s-b", 1]]) $(id).onchange = () => {
+  const p = $(id).value.trim().split(":").map(Number), now = ends();
+  if (p.length < 4 && p.every((n) => n >= 0) && $(id).value.trim()) {
+    let t = p.reduce((sum, n) => sum * 60 + n, 0);
+    if (t > partLen && p.length === 3 && !p[2]) t = p[0] * 60 + p[1];  // 34:00:00 on a 2 hour video = minute 34
+    now[end] = t;
+  }
+  setPart(...now, end ? "to" : "from");
+};
+for (const id of ["#s-a", "#s-b"]) $(id).onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); $(id).blur(); } };
+async function loadPart() {
+  const url = $("#f-url").value.trim();
+  if (url === partUrl) return;
+  partUrl = url; partLen = 0; $("#f-sec").value = "";
+  show($("#s-box"), false); show($("#s-all"), false); show($("#f-sec"), false);
+  const yes = /youtu\.?be/i.test(url);
+  show($("#f-secbox"), yes);
+  if (!yes) return;
+  $("#s-title").textContent = "Reading the video's length…";
+  let d = null;
+  try { d = await api("/api/video-length?url=" + encodeURIComponent(url)); } catch (err) {}
+  if (url !== partUrl) return;  // another link was pasted meanwhile
+  if (d && d.live) { $("#s-title").textContent = "Live right now: it is recorded from this moment, no part to pick."; return; }
+  if (!d || !d.seconds) { $("#s-title").textContent = "The length could not be read. Write the part here if you want only one:"; show($("#f-sec"), true); return; }
+  partLen = d.seconds;
+  $("#s-title").textContent = d.title;
+  for (const id of ["#s-from", "#s-to"]) { $(id).step = partLen > 1200 ? 10 : 1; $(id).max = Math.ceil(partLen / $(id).step) * $(id).step; }
+  show($("#s-box"), true); setPart(0, partLen);
+}
+$("#f-url").oninput = () => { clearTimeout(partTimer); partTimer = setTimeout(loadPart, 500); };
 async function loadTravelFolders() {
   try { const d = await api("/api/travel-folders"); const l = $("#f-folders"); l.textContent = ""; for (const f of d.folders) l.append(new Option(f, f)); }
   catch (err) {}
@@ -698,7 +778,7 @@ $("#f-brollon").onchange = () => { $("#f-broll").disabled = !$("#f-brollon").che
 
 function note(text, bad) { const n = $("#f-note"); n.textContent = text; n.className = "hint !mt-0 text-center " + (bad ? "!text-bad" : ""); }
 // the texts belong to one job: empty them once it is accepted, so none slips into the next one
-function clearJobTexts() { for (const id of ["#f-url", "#f-file", "#f-wm", "#f-sec", "#f-ref", "#f-folder", "#f-title", "#f-sub", "#o-file", "#o-path", "#o-facts", "#o-names"]) $(id).value = ""; }
+function clearJobTexts() { for (const id of ["#f-url", "#f-file", "#f-wm", "#f-sec", "#f-ref", "#f-folder", "#f-title", "#f-sub", "#o-file", "#o-path", "#o-facts", "#o-names"]) $(id).value = ""; loadPart(); }
 $("#jobform").onsubmit = async (e) => {
   e.preventDefault();
   const common = { num_clips: +$("#f-num").value || 3, crop: $("#f-crop").value, watermark: $("#f-wm").value,
@@ -706,6 +786,7 @@ $("#jobform").onsubmit = async (e) => {
                    reference: (src === "gaming" || src === "clips") && $("#f-crop").value === "raw" ? "" : $("#f-ref").value.trim() };
   if (src === "gaming" && !$("#f-url").value.trim() && !$("#f-file").files[0]) return note("Paste a link or pick a video file first.", true);
   if (src === "gaming" && $("#f-url").value.trim()) {
+    if ($("#f-url").value.trim() !== partUrl) loadPart();  // sent right after pasting: never with the last link's part
     if ($("#f-file").files[0]) return note("A link and a file are both there: remove one.", true);
     try { const r = await api("/api/make", { ...common, url: $("#f-url").value, section: $("#f-sec").value }); note(r.reply); toast(r.reply); clearJobTexts(); poll(); }
     catch (err) { if (err.message !== "login") note(err.message, true); }

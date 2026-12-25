@@ -588,6 +588,28 @@ class App:
             return first + " It is in the queue and starts when the current run finishes."
         return first + " Job started."
 
+    def video_length(self, url: str) -> Dict:
+        """{"title", "seconds", "live"} of a YouTube link, for the form's part slider."""
+        link = find_youtube_url(url)
+        if not link:
+            raise ValueError("That is not a valid YouTube link.")
+        known = self.__dict__.setdefault("_lengths", {})
+        if link not in known:
+            shorts = self.bot.shorts
+            try:
+                done = subprocess.run(
+                    [shorts.python, os.path.join("tools", "video_length.py"), link], cwd=shorts.clipper_dir,
+                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+                    env={k: v for k, v in dict(os.environ, PYTHONIOENCODING="utf-8").items() if k != "PYTHONPATH"},
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                found = json.loads(done.stdout.strip().splitlines()[-1])
+            except (subprocess.TimeoutExpired, IndexError, ValueError):
+                raise ValueError("The video's length could not be read.") from None
+            if found["live"] or not found["seconds"]:
+                return found  # may be over in an hour: ask again then
+            known[link] = found
+        return known[link]
+
     def make_shorts(self, url: str, num_clips: int, watermark: str, section_range: str,
                     crop: str = "", footage=None, model: str = "", reference: str = "") -> str:
         link = find_youtube_url(url)
@@ -1049,6 +1071,11 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 after = 0
             return self._json(self.app.state(after))
+        if url.path == "/api/video-length":
+            try:
+                return self._json(self.app.video_length(parse_qs(url.query).get("url", [""])[0][:300]))
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
         if url.path == "/api/travel-folders":
             return self._json({"folders": self.app.travel_folders()})
         if url.path == "/api/finished":
