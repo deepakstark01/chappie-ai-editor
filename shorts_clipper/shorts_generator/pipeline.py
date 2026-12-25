@@ -98,6 +98,7 @@ def _run_local(
             youtube_url, fmt=download_format, section=section,
             live_minutes=live_minutes, audio_first=audio_first,
         )
+    section = src.get("section", section)  # as corrected against the real length
     # Watermark "auto" = this job's own channel. channel.json may name an earlier or parallel job's channel,
     # so a local file (no channel known) gets no watermark instead of someone else's name.
     channel = saved.data.get("channel") if resuming else job_channel()

@@ -183,6 +183,29 @@ def parse_section(section: Optional[str]) -> Optional[Tuple[float, float]]:
     return start, end
 
 
+def fit_section(section: Optional[str], duration: Optional[float]) -> Optional[str]:
+    """The asked part, checked against the video's real length.
+
+    '34:00:00-44:00:00' on a 2 hour video can only mean minutes 34 to 44; an end past the video stops at its end.
+    """
+    span = parse_section(section)
+    if not span or not duration:
+        return section
+    if span[0] >= duration:
+        parts = [x.strip().split(":") for x in section.split("-", 1)]
+        if all(len(x) == 3 and float(x[2]) == 0 for x in parts):
+            short = "-".join(":".join(x[:2]) for x in parts)
+            if parse_section(short)[0] < duration:
+                print(f"[section] {section} is past the end of the video; reading it as minutes: {short}", flush=True)
+                return fit_section(short, duration)
+        h, m, x = int(duration // 3600), int(duration % 3600 // 60), int(duration % 60)
+        raise ValueError(f"The part {section} is outside the video, which is only {h}:{m:02d}:{x:02d} long. "
+                         "Write it as hours:minutes:seconds, for example 0:34:00-0:44:00.")
+    if span[1] > duration:
+        return f"{section.split('-', 1)[0].strip()}-{int(duration)}"
+    return section
+
+
 def _pick_live_hls_url(info: Dict, fmt: str) -> Tuple[str, Dict[str, str]]:
     """Pick a muxed (video+audio) HLS rendition of a live stream at or below the target height."""
     try:
@@ -267,6 +290,8 @@ def download_youtube_local(
         return _record_live(info, fmt, out_dir, live_minutes or LIVE_RECORD_MINUTES)
     if live_status in ("was_live", "post_live"):
         print("[download/local] stream has ended — downloading the recording (VOD)", flush=True)
+    section = fit_section(section, info.get("duration"))
+    span = parse_section(section)
 
     video_id = info.get("id") or _extract_youtube_video_id(video_url)
     suffix = f"_{int(span[0])}-{int(span[1])}" if span else ""
@@ -357,12 +382,14 @@ def prepare_source(
         # Still live: there is nothing to pre-scan, record from the live edge.
         return {"kind": "video", "video": _record_live(info, fmt, out_dir, live_minutes or LIVE_RECORD_MINUTES)}
 
+    section = fit_section(section, info.get("duration"))
+    span = parse_section(section)
     video_id = info.get("id") or _extract_youtube_video_id(video_url) or "video"
     suffix = f"_{int(span[0])}-{int(span[1])}" if span else ""
     base = os.path.join(out_dir, f"source_{video_id}{suffix}.audio")
     result = {
         "kind": "audio", "url": video_url, "id": video_id, "title": info.get("title") or video_id,
-        "offset": span[0] if span else 0.0, "duration": info.get("duration") or 0,
+        "offset": span[0] if span else 0.0, "duration": info.get("duration") or 0, "section": section,
     }
 
     for ext in (".m4a", ".webm", ".opus", ".mp3"):
