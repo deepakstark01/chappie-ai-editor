@@ -187,7 +187,7 @@ def _same_sound(w: Dict) -> bool:
 def tidy(words: List[Dict]) -> List[Dict]:
     """Words fit to be shown: doubtful ones out, a word the model wrote twice with another capital once."""
     out: List[Dict] = []
-    capitals = {_bare(w["word"]) for w in words if _bare(w["word"]) and str(w["word"]).strip(".,?!").isupper() and len(_bare(w["word"])) > 1}
+    capitals = {_bare(w["word"]) for w in words if _bare(w["word"]) and str(w["word"]).strip(".,?!").isupper() and len(_bare(w["word"])) > 1} - SMALL  # "US" once is no reason to shout every "us"
     for n, w in enumerate(words):
         text = str(w["word"]).strip().strip(".,;:\"'")
         if text.endswith("?") and n + 1 < len(words) and float(words[n + 1]["start"]) - float(w["end"]) < 0.12 and str(words[n + 1]["word"])[:1].islower():

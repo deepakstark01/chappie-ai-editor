@@ -479,6 +479,10 @@ def spelled(words: List[Dict], names: Dict[str, str]) -> List[Dict]:
     import difflib
 
     out = [dict(w) for w in words]
+    for n in range(len(out) - 1, 0, -1):  # one word heard as two
+        if (ve._bare(out[n - 1]["text"]), ve._bare(out[n]["text"])) in (("multi", "player"), ("may", "be")):
+            out[n - 1].update(text=out[n - 1]["text"] + out[n]["text"].lower(), end=out.pop(n)["end"])
+    words = [dict(w) for w in out]
     for a in range(0, len(words), 60):
         part = range(a, min(len(words), a + 60))
         try:
@@ -489,10 +493,17 @@ def spelled(words: List[Dict], names: Dict[str, str]) -> List[Dict]:
         for k, new in fix.items():
             if str(k).isdigit() and int(k) in part and isinstance(new, str) and re.fullmatch(r"[A-Za-z0-9&' ]{2,18}", new.strip()):
                 old = out[int(k)]["text"]
+                if "chh" in old.lower() and "chh" not in new.lower():  # another, rude word
+                    continue
                 if old != new and not re.search(r"\d", old + new) and " " not in new.strip() and " " not in old and difflib.SequenceMatcher(None, old.lower(), new.lower()).ratio() >= 0.62:
                     out[int(k)]["text"] = new.strip()
                     print(f"[long] spelling: {old} -> {new}", flush=True)
+    for w in out:
+        w["text"] = ROMAN.get(w["text"].lower(), w["text"])
     return out
+
+
+ROMAN = {"jit": "jeet", "thik": "theek", "tin": "teen", "kaaphi": "kaafi", "shaamti": "shaanti", "chodiye": "chhodiye", "chodo": "chhodo", "chod": "chhod", "chodkar": "chhodkar", "chodna": "chhodna"}  # how it is usually written
 
 
 PLAIN = set("hai hain ho ka ke ki ko se mein par aur to jo yeh woh is us ek ne bhi hi na tha thi the kya kar raha rahi rahe gaya gayi matlab bhai main aap log hum jaise kuch ye wo raha apna apne"
