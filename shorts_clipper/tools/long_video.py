@@ -98,6 +98,7 @@ def main() -> int:
     a = ap.parse_args()
     from shorts_generator.local.long_edit import edit
     from shorts_generator.local.long_prep import prepare
+    from shorts_generator.people import person_folder
 
     source = os.path.abspath(a.source)
     tall = upright(source)
@@ -119,7 +120,7 @@ def main() -> int:
     if not state.get("work"):
         stamp = time.strftime("%Y%m%d_%H%M%S")
         root = os.path.abspath(os.path.expanduser(os.getenv("SHORTS_DIR") or os.path.join("~", "Videos", "Shorts")))
-        state = {"work": os.path.join(work_root(), f"{stamp}_{stem}"), "run_dir": os.path.join(root, f"{stamp}_{stem}"), "done": {}, "highlights": [stem]}
+        state = {"work": os.path.join(work_root(), f"{stamp}_{stem}"), "run_dir": os.path.join(person_folder(root), f"{stamp}_{stem}"), "done": {}, "highlights": [stem]}
     os.makedirs(state["work"], exist_ok=True)
     os.makedirs(state["run_dir"], exist_ok=True)
     if a.resume:

@@ -47,6 +47,7 @@ UPLOAD_EXTS = (".mp4", ".mkv", ".mov", ".webm", ".m4v")
 MAX_UPLOAD = 12 * 1024 ** 3   # one uploaded video
 KEEP_FREE = 5 * 1024 ** 3     # disk space an upload must leave free
 UPLOAD_KEEP_DAYS = 7          # uploaded sources older than this are removed at start
+RUN_NAME = re.compile(r"\d{4}-?\d\d-?\d\d[ _]")  # "2026-12-26 16-51 — title", "20261226_135442_title"
 SECOND_SHORTS = "D:\\Shorts"  # new shorts go here when the normal shorts disk is nearly full
 SHORTS_FREE = 15 * 1024 ** 3  # free space the normal shorts disk needs to get a new job's shorts
 LOGIN_TRIES = 5          # wrong passwords allowed ...
@@ -188,7 +189,12 @@ def footage_note(footage) -> str:
 
 
 # --------------------------------------------------------------------------- progress
-CLIP_RE = re.compile(r"\[clip/local\] (\d+)/(\d+)")
+CLIP_RE = re.compile(r"\[clip/local\] (\d+)/(\d+)(?:: *([^\r\n]*))?")
+FAILED_RE = re.compile(r"\[clip/local\] (\d+) failed")
+AUDIO_RE = re.compile(r"\(([\d.]+) min of audio\)")
+# what one short is at, by the last of these marks in its part of the log
+CLIP_STEPS = [("[edit] caption check", 0.25, "Choosing effects and stickers"), ("[design]", 0.35, "Choosing the look"),
+              ("[video edit]", 0.4, "Drawing captions and graphics"), ("[sound] sfx", 0.7, "Adding sounds and saving the video")]
 LONG_RE = re.compile(r"\[long\] progress (\d+)([^\n]*)")
 ACTION_RE = re.compile(r"\[action\] Gemma is watching part (\d+)/(\d+)")
 SCAN_RE = re.compile(r"\[scan (\d+)/(\d+)\]")
@@ -222,10 +228,16 @@ def parse_progress(text: str) -> Dict[str, Any]:
     steps = LONG_RE.findall(text)
     if steps:
         return {"stage": "long", "percent": min(99, int(steps[-1][0])), "what": steps[-1][1].strip()[:60]}
-    clips = CLIP_RE.findall(text)
+    text = text[max(0, text.rfind("[resume]")):]  # a resumed run goes on in the same log
+    clips = list(CLIP_RE.finditer(text))
     if clips:
-        i, n = int(clips[-1][0]), max(1, int(clips[-1][1]))
-        return {"stage": "clip", "clip": i, "total": n, "percent": min(99, int(42 + 58 * (i - 1) / n))}
+        i, n = int(clips[-1][1]), max(1, int(clips[-1][2]))
+        now, part, doing = text[clips[-1].end():], 0.05, "Cutting the clip and reading the words"
+        for mark, share, what in CLIP_STEPS:
+            if mark in now:
+                part, doing = share, what
+        return {"stage": "clip", "clip": i, "total": n, "title": (clips[-1][3] or "").strip()[:80], "doing": doing,
+                "failed": len(set(FAILED_RE.findall(text))), "percent": min(99, int(42 + 58 * (i - 1 + part) / n))}
     if "[download/clips]" in text or "[pipeline/local]" in text:
         return {"stage": "cut", "percent": 40}
     scans = SCAN_RE.findall(text)
@@ -241,11 +253,12 @@ def parse_progress(text: str) -> Dict[str, Any]:
     chunks = CHUNK_RE.findall(text)
     if chunks:
         a, b = int(chunks[-1][0]), max(1, int(chunks[-1][1]))
-        return {"stage": "highlights", "percent": 30 + int(9 * (a - 1) / b)}
+        return {"stage": "highlights", "part": a, "parts": b, "percent": 30 + int(9 * (a - 1) / b)}
     if "[highlights]" in text:
         return {"stage": "highlights", "percent": 30}
     if "[transcribe" in text:
-        return {"stage": "transcribe", "percent": 10}
+        long = AUDIO_RE.search(text)
+        return {"stage": "transcribe", "minutes": round(float(long[1])) if long else None, "percent": 10}
     return {"stage": "download", "percent": 2}
 
 
@@ -335,6 +348,8 @@ class ExternalRuns:
         try:
             logs = [os.path.join(NIGHT_LOGS, n) for n in os.listdir(NIGHT_LOGS) if n.endswith(".log")]
             newest = max(logs, key=os.path.getmtime)
+            if time.time() - os.path.getmtime(newest) > 900:  # the log of an old run, not of the one that is going on
+                return "", ""
             with open(newest, "rb") as f:
                 f.seek(max(0, os.path.getsize(newest) - 4096))
                 tail = f.read().decode("utf-8", errors="replace")
@@ -611,7 +626,7 @@ class App:
         return known[link]
 
     def make_shorts(self, url: str, num_clips: int, watermark: str, section_range: str,
-                    crop: str = "", footage=None, model: str = "", reference: str = "", one: bool = False, captions: bool = True) -> str:
+                    crop: str = "", footage=None, model: str = "", reference: str = "", one: bool = False, captions: bool = True, person: str = "") -> str:
         link = find_youtube_url(url)
         if not link:
             raise ValueError("That is not a valid YouTube link.")
@@ -624,14 +639,14 @@ class App:
         self.bot.shorts.make_shorts(
             no_broll=no_broll, source=link, num_clips=max(1, min(60, num_clips)),
             watermark=watermark or None, section_range=section_range or None,
-            crop=crop or None, broll=footage, model=model, reference=reference, one=one, captions=captions)
+            crop=crop or None, broll=footage, model=model, reference=reference, one=one, captions=captions, person=self.bot.shorts.add_person(person))
         reply = self._queued_reply("Shorts job added.")
         self.add_message("chappie", reply)
         return reply
 
     def make_travel(self, folder: str, num_clips: int, title: str, sub: str,
-                    reference: str = "", ref_song: bool = True, style: str = "auto") -> str:
-        self.bot.shorts.make_travel(folder, num_clips, title, sub, reference, ref_song, style)
+                    reference: str = "", ref_song: bool = True, style: str = "auto", person: str = "") -> str:
+        self.bot.shorts.make_travel(folder, num_clips, title, sub, reference, ref_song, style, self.bot.shorts.add_person(person))
         self.add_message("user", f"{num_clips} travel shorts: {folder}")
         reply = self._queued_reply("Travel job added.")
         self.add_message("chappie", reply)
@@ -640,25 +655,28 @@ class App:
     def finished_videos(self) -> List[Dict[str, str]]:
         """Finished video edits whose footage without captions is still there: shorts can be cut from them."""
         out = []
-        for note in glob.glob(os.path.join(glob.escape(self.bot.shorts.shorts_folder), "*", "for_clips.json")):
+        roots = [glob.escape(r) for r in (self.shorts_root, self.second_root()) if r]
+        for note in [n for r in roots for deep in (("*",), ("*", "*")) for n in glob.glob(os.path.join(r, *deep, "for_clips.json"))]:
+            above = os.path.dirname(os.path.dirname(note))
             try:
                 with open(note, encoding="utf-8") as f:
                     d = json.load(f)
                 if os.path.isfile(d["source"]):
-                    out.append((os.path.getmtime(note), {"id": os.path.basename(os.path.dirname(note)), "name": str(d["name"]), "source": d["source"]}))
+                    out.append((os.path.getmtime(note), {"id": os.path.basename(os.path.dirname(note)), "name": str(d["name"]), "source": d["source"],
+                                                               "person": os.path.basename(above) if os.path.basename(above) in self.bot.shorts.people() else ""}))
             except (OSError, ValueError, KeyError, TypeError):
                 continue
         return [x for _, x in sorted(out, key=lambda x: -x[0])][:30]
 
-    def make_clips(self, video_id: str, *rest, captions: bool = True) -> str:
+    def make_clips(self, video_id: str, *rest, captions: bool = True, person: str = "") -> str:
         """Shorts from the best moments of a finished video edit."""
         hit = next((v for v in self.finished_videos() if v["id"] == video_id), None)
         if not hit:
             raise ValueError("That video is not there any more. Upload it instead.")
-        return self.make_from_file(hit["source"], *rest, name=hit["name"], captions=captions)
+        return self.make_from_file(hit["source"], *rest, name=hit["name"], captions=captions, person=person or hit["person"])
 
-    def make_long(self, source: str, facts: str = "", names: str = "", reference: str = "", seconds: float = 0, short: bool = False, captions: bool = True) -> str:
-        self.bot.shorts.make_long(source, facts, names, reference, seconds, short, captions)
+    def make_long(self, source: str, facts: str = "", names: str = "", reference: str = "", seconds: float = 0, short: bool = False, captions: bool = True, person: str = "") -> str:
+        self.bot.shorts.make_long(source, facts, names, reference, seconds, short, captions, self.bot.shorts.add_person(person))
         self.add_message("user", f"{'Short' if short else 'Long'} video edit: {os.path.basename(source.rstrip(chr(92) + '/')) or source}")
         reply = self._queued_reply("Video job added.")
         self.add_message("chappie", reply)
@@ -714,7 +732,7 @@ class App:
         return os.path.join(self.upload_dir, f"{time.strftime('%Y%m%d_%H%M%S')}_{stem}{ext.lower()}")
 
     def make_from_file(self, path: str, num_clips: int, crop: str, watermark: str,
-                       footage=None, model: str = "", reference: str = "", name: str = "", whole: bool = False, captions: bool = True) -> str:
+                       footage=None, model: str = "", reference: str = "", name: str = "", whole: bool = False, captions: bool = True, person: str = "") -> str:
         model = self._edit_model(model)
         crop, no_broll = crop or "auto-pro", footage is None
         footage = footage if crop in ("auto-pro", "face", "face-clean") else None  # b-roll is for talking head only
@@ -723,7 +741,7 @@ class App:
         self.bot.shorts.make_shorts(
             no_broll=no_broll, source=path, num_clips=max(1, min(60, num_clips)),
             crop=crop or None, watermark=watermark or None, broll=footage, model=model,
-            reference=reference, whole=whole, captions=captions)
+            reference=reference, whole=whole, captions=captions, person=self.bot.shorts.add_person(person))
         reply = self._queued_reply("Video received.")
         self.add_message("chappie", reply)
         return reply
@@ -795,6 +813,8 @@ class App:
                 "num_clips": job.params.get("num_clips"),
                 "crop": job.params.get("crop"),
                 "short": bool(job.params.get("short")),
+                "whole": bool(job.params.get("whole")),
+                "person": job.params.get("person") or "",
                 "reference": bool(job.params.get("reference")),
                 "model": job.params.get("model") or self.settings.get("edit_model") or "default",
                 "created": job.created_at.timestamp(),
@@ -845,15 +865,20 @@ class App:
             names = [n for n in os.listdir(root) if os.path.isdir(os.path.join(root, n))]
         except OSError:
             return []
-        names.sort(key=lambda n: os.path.getmtime(os.path.join(root, n)), reverse=True)
-        for name in names[:40]:
-            # the run's own shorts, then each folder inside it (a re-render such as "captions fixed")
+        def below(*parts):
             try:
-                inner = sorted(d for d in os.listdir(os.path.join(root, name))
-                               if os.path.isdir(os.path.join(root, name, d)))
+                return sorted(d for d in os.listdir(os.path.join(root, *parts)) if os.path.isdir(os.path.join(root, *parts, d)))
             except OSError:
-                continue
-            for parts in [[name]] + [[name, d] for d in inner]:
+                return []
+
+        runs = []  # a folder named after a date is one run; any other holds the runs of one person
+        for n in names:
+            runs += [(n,)] if RUN_NAME.match(n) else [(n,)] + [(n, d) for d in below(n)]
+        runs.sort(key=lambda r: os.path.getmtime(os.path.join(root, *r)), reverse=True)
+        for run in runs[:120]:
+            person = "" if RUN_NAME.match(run[0]) else run[0]
+            # the run's own shorts, then each folder inside it (a re-render such as "captions fixed")
+            for parts in [list(run)] + ([[*run, d] for d in below(*run)] if len(run) == 2 or not person else []):
                 folder = os.path.join(root, *parts)
                 files = []
                 for f in sorted(os.listdir(folder)):
@@ -865,15 +890,15 @@ class App:
                         })
                 if files:
                     count, size = folder_size(folder)
-                    folders.append({"name": " / ".join(parts), "path": "/".join(mark + parts), "drive": self._drive(root),
-                                    "run_mtime": os.path.getmtime(os.path.join(root, name)), "count": count,
+                    folders.append({"name": " / ".join(parts[1:] if person and len(parts) > 1 else parts), "person": person, "path": "/".join(mark + parts), "drive": self._drive(root),
+                                    "run_mtime": os.path.getmtime(os.path.join(root, *run)), "movable": bool(RUN_NAME.match(parts[-1])) and len(parts) <= 2, "count": count,
                                     "mb": round(size / 1048576), "mtime": os.path.getmtime(folder), "files": files})
         return folders
 
     def _own_folder(self, rel: str) -> str:
         """Full path of a Shorts tab folder that may be changed now. Raises ValueError for the user."""
         root, parts = self._place(rel)
-        if not root or not 1 <= len(parts) <= 2 or any(p.strip(" .") == "" or re.search(r'[\\:*?"<>|]', p) for p in parts):
+        if not root or not 1 <= len(parts) <= 3 or any(p.strip(" .") == "" or re.search(r'[\\:*?"<>|]', p) for p in parts):
             raise ValueError("Bad folder name.")
         full = os.path.join(root, *parts)
         # a link inside the shorts folder must not lead the delete somewhere else
@@ -911,6 +936,8 @@ class App:
     def delete_folder(self, rel: str) -> str:
         """Move one folder of the Shorts tab to the Recycle Bin. Raises ValueError for the user."""
         full = self._own_folder(rel)
+        if len(self._place(rel)[1]) == 1 and not RUN_NAME.match(os.path.basename(full)) and any(e.is_dir() for e in os.scandir(full)):
+            raise ValueError("This folder holds all videos of one person. Delete the folders inside it one by one.")
         size = folder_size(full)[1]
         try:
             recycle.send(full, size)
@@ -919,6 +946,30 @@ class App:
             raise ValueError("Some files could not be deleted. Close any video that is playing and try again.")
         logger.info(f"shorts folder moved to the Recycle Bin: {full}")
         return "Moved to the Recycle Bin. You can recover it below, under Recently deleted."
+
+    def move_folder(self, rel: str, person: str) -> str:
+        """Put one run into a person's folder on the same disk. Raises ValueError for the user."""
+        full, shorts = self._own_folder(rel), self.bot.shorts
+        root, parts = self._place(rel)
+        if len(parts) > 2 or not RUN_NAME.match(parts[-1]):
+            raise ValueError("Only the folder of one job can be moved.")
+        name = shorts.add_person(person)
+        if not name:
+            raise ValueError("Write a name first.")
+        target = os.path.join(root, name, parts[-1])
+        if os.path.normcase(target) == os.path.normcase(full):
+            return f"It is already in {name}."
+        if os.path.exists(target):
+            raise ValueError(f"{name} already has a folder with this name.")
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        try:
+            os.rename(full, target)
+        except OSError as e:
+            logger.error(f"folder move failed: {full}: {e}")
+            raise ValueError("It could not be moved. Close any video that is playing and try again.")
+        shorts.folder_moved(full, target)
+        logger.info(f"shorts folder moved: {full} -> {target}")
+        return f"Moved to {name}."
 
     def deleted_list(self) -> List[Dict[str, Any]]:
         """Shorts folders and videos that are in the Recycle Bin."""
@@ -1079,10 +1130,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": str(e)}, 400)
         if url.path == "/api/travel-folders":
             return self._json({"folders": self.app.travel_folders()})
+        if url.path == "/api/people":
+            return self._json({"people": sorted(self.app.bot.shorts.people())})
         if url.path == "/api/finished":
             return self._json({"videos": [{"id": v["id"], "name": v["name"]} for v in self.app.finished_videos()]})
         if url.path == "/api/shorts":
-            return self._json({"folders": self.app.shorts_list(), "deleted": self.app.deleted_list()})
+            return self._json({"folders": self.app.shorts_list(), "deleted": self.app.deleted_list(), "people": sorted(self.app.bot.shorts.people())})
         if url.path.startswith("/video/"):
             path = self.app.video_path(unquote(url.path[len("/video/"):]))
             if not path:
@@ -1125,6 +1178,11 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/delete-folder":
             try:
                 return self._json({"ok": True, "reply": self.app.delete_folder(str(data.get("path") or ""))})
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
+        if url.path == "/api/move-folder":
+            try:
+                return self._json({"ok": True, "reply": self.app.move_folder(str(data.get("path") or ""), str(data.get("person") or "")[:60])})
             except ValueError as e:
                 return self._json({"error": str(e)}, 400)
         if url.path == "/api/delete-videos":
@@ -1177,7 +1235,7 @@ class Handler(BaseHTTPRequestHandler):
                 reply = self.app.make_travel(str(data.get("folder", "")).strip()[:300], int(data.get("num_clips") or 5),
                                              str(data.get("title", ""))[:60], str(data.get("sub", ""))[:60],
                                              str(data.get("reference") or "")[:300], data.get("ref_song") is not False,
-                                             str(data.get("style") or "auto"))
+                                             str(data.get("style") or "auto"), str(data.get("person") or "")[:60])
             except ValueError as e:
                 return self._json({"error": str(e) if "invalid literal" not in str(e) else "bad number"}, 400)
             return self._json({"ok": True, "reply": reply})
@@ -1185,7 +1243,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 reply = self.app.make_long(str(data.get("source", "")).strip()[:300], str(data.get("facts") or "")[:12000],
                                            str(data.get("names") or "")[:3000], str(data.get("reference") or "")[:300],
-                                           float(data.get("seconds") or 0), data.get("short") is True, captions=str(data.get("captions", "1")) != "0")
+                                           float(data.get("seconds") or 0), data.get("short") is True, captions=str(data.get("captions", "1")) != "0", person=str(data.get("person") or "")[:60])
             except ValueError as e:
                 return self._json({"error": str(e) if "could not convert" not in str(e) else "bad number"}, 400)
             return self._json({"ok": True, "reply": reply})
@@ -1195,7 +1253,7 @@ class Handler(BaseHTTPRequestHandler):
                     str(data.get("id", ""))[:200], int(data.get("num_clips") or 3), data.get("crop") if data.get("crop") in WEB_CROPS else "",
                     str(data.get("watermark", "")).strip()[:60], footage_choice(data.get("broll_on"), str(data.get("broll", ""))[:3000]),
                     str(data.get("model", "")).strip()[:100], str(data.get("reference") or "")[:300],
-                    captions=str(data.get("captions", "1")) != "0")
+                    captions=str(data.get("captions", "1")) != "0", person=str(data.get("person") or "")[:60])
             except ValueError as e:
                 return self._json({"error": str(e) if "invalid literal" not in str(e) else "bad number"}, 400)
             return self._json({"ok": True, "reply": reply})
@@ -1210,7 +1268,7 @@ class Handler(BaseHTTPRequestHandler):
                     crop if crop in WEB_CROPS else "",
                     footage_choice(data.get("broll_on"), str(data.get("broll", ""))[:3000]),
                     str(data.get("model", "")).strip()[:100], str(data.get("reference") or "")[:300],
-                    one=str(data.get("one", "")) == "1", captions=str(data.get("captions", "1")) != "0")
+                    one=str(data.get("one", "")) == "1", captions=str(data.get("captions", "1")) != "0", person=str(data.get("person") or "")[:60])
             except ValueError as e:
                 return self._json({"error": str(e)}, 400)
             return self._json({"ok": True, "reply": reply})
@@ -1258,7 +1316,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             reply = self.app.make_from_file(
                 target, num, crop if crop in WEB_CROPS else "", arg("watermark")[:60],
-                footage_choice(arg("broll_on"), arg("broll")[:3000]), arg("model")[:100], arg("reference")[:300], whole=arg("whole") == "1", captions=arg("captions", "1") != "0")
+                footage_choice(arg("broll_on"), arg("broll")[:3000]), arg("model")[:100], arg("reference")[:300], whole=arg("whole") == "1", captions=arg("captions", "1") != "0", person=arg("person")[:60])
         except ValueError as e:
             return self._json({"error": str(e)}, 400)
         self._json({"ok": True, "reply": reply})

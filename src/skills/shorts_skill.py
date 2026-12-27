@@ -10,6 +10,7 @@ Sources it understands:
 It can also run short-clipper's --watch mode on the OBS folder so every new
 replay-buffer save / recording automatically becomes shorts.
 """
+import glob
 import json
 import os
 import re
@@ -24,6 +25,7 @@ from src.utils.logger import get_logger
 
 logger = get_logger("shorts_skill")
 
+PEOPLE_FILE = os.path.join(PROJECT_ROOT, "data", "people.json")
 VIDEO_EXTS = {".mp4", ".mkv", ".mov", ".flv", ".ts", ".webm"}
 OWN_VIDEO = {".mp4", ".mov", ".mkv", ".webm", ".m4v"}
 YOUTUBE_URL_RE = re.compile(r"https?://(?:www\.|m\.)?(?:youtube\.com|youtu\.be)/\S+", re.IGNORECASE)
@@ -119,6 +121,17 @@ def _friendly_step(line: str) -> str:
         n = re.match(r"(\d+)/(\d+)", rest)
         return f"short {n.group(1)} of {n.group(2)} cut ho raha hai" if n else "shorts cut ho rahe hain"
     return "kaam chal raha hai"
+
+
+def repoint(value, old: str, new: str):
+    """`value` with every path inside the folder `old` changed to the folder `new`."""
+    if isinstance(value, dict):
+        return {k: repoint(v, old, new) for k, v in value.items()}
+    if isinstance(value, list):
+        return [repoint(v, old, new) for v in value]
+    if isinstance(value, str) and os.path.normcase(value + os.sep).startswith(os.path.normcase(old) + os.sep):
+        return new + value[len(old):]
+    return value
 
 
 class ShortsSkill:
@@ -217,6 +230,7 @@ class ShortsSkill:
         whole: bool = False,
         one: bool = False,
         captions: bool = True,
+        person: str = "",
     ) -> str:
         """Start a shorts job. Returns the job id (raises ValueError if the source is unclear).
         `model`: the Ollama model that plans the edit (OLLAMA_MODEL for main.py); None = the .env default."""
@@ -238,6 +252,7 @@ class ShortsSkill:
             "reference": reference_link(reference),
             "no_broll": bool(no_broll),
             "no_captions": not captions,
+            "person": person,
         }
         if whole and params["crop"] == "auto-pro" and not params["section"]:  # the whole file as one short, nothing cut out (main.py --full)
             params.update(whole=True, num_clips=1)
@@ -246,7 +261,7 @@ class ShortsSkill:
         return self.start_saved(params, wait=wait)
 
     def make_travel(self, folder: str, num_clips: int = 5, title: str = "", sub: str = "",
-                    reference: str = "", ref_song: bool = True, style: str = "auto") -> str:
+                    reference: str = "", ref_song: bool = True, style: str = "auto", person: str = "") -> str:
         """Cinematic travel shorts from a folder of camera clips on this PC (tools/travel_cinematic.py)."""
         folder = (folder or "").strip().strip('"')
         # a drive path only: no network share, nothing that reads as a flag
@@ -258,9 +273,9 @@ class ShortsSkill:
         return self.start_saved({"source": folder, "num_clips": max(1, min(20, int(num_clips))), "crop": "travel",
                                  "title": " ".join(title.split())[:40], "sub": " ".join(sub.split())[:40],
                                  "reference": reference_link(reference), "ref_song": bool(ref_song),
-                                 "travel_style": "classic" if style == "classic" else "auto"})
+                                 "travel_style": "classic" if style == "classic" else "auto", "person": person})
 
-    def make_long(self, source: str, facts: str = "", names: str = "", reference: str = "", seconds: float = 0, short: bool = False, captions: bool = True) -> str:
+    def make_long(self, source: str, facts: str = "", names: str = "", reference: str = "", seconds: float = 0, short: bool = False, captions: bool = True, person: str = "") -> str:
         """The user's own long talking video (one file, or a folder of clips) edited as a wide video (tools/long_video.py)."""
         source = (source or "").strip().strip('"')
         if not re.match(r"^[A-Za-z]:[\\/]", source) or not os.path.exists(source):
@@ -273,7 +288,7 @@ class ShortsSkill:
             raise ValueError("That is not a video file.")
         return self.start_saved({"source": source, "num_clips": 1, "crop": "long", "short": bool(short), "facts": str(facts or "").strip()[:12000],
                                  "names": str(names or "").strip()[:3000], "reference": reference_link(reference),
-                                 "seconds": max(0, min(600, int(seconds or 0))), "no_captions": not captions})
+                                 "seconds": max(0, min(600, int(seconds or 0))), "no_captions": not captions, "person": person})
 
     def _args_for(self, p: Dict) -> List[str]:
         if p.get("crop") == "long":
@@ -319,7 +334,7 @@ class ShortsSkill:
         return args
 
     def _env_for(self, p: Dict) -> Optional[Dict[str, str]]:
-        plain = {"NO_CAPTIONS": "1"} if p.get("no_captions") else {}
+        plain = {**({"NO_CAPTIONS": "1"} if p.get("no_captions") else {}), **({"SHORTS_PERSON": p["person"]} if p.get("person") else {})}
         if p.get("crop") == "long":
             return {**plain, "LONG_KIND": "short" if p.get("short") else "", "LONG_FACTS": p.get("facts") or "", "LONG_NAMES": p.get("names") or ""}
         env = {**plain, **({"SHORTS_BROLL": "off"} if p.get("no_broll") else {})}
@@ -344,6 +359,23 @@ class ShortsSkill:
     # ------------------------------------------------------------------ resume
     def resume_path(self, job_id: str) -> str:
         return os.path.join(self.resume_dir, f"{job_id}.json")
+
+    def folder_moved(self, old: str, new: str) -> None:
+        """A run's folder has a new place: the saved progress and the job list follow it."""
+        for path in glob.glob(os.path.join(glob.escape(self.resume_dir), "*.json")):
+            try:
+                with open(path, encoding="utf-8") as f:
+                    data = json.load(f)
+                changed = repoint(data, old, new)
+                if changed != data:
+                    with open(path + ".part", "w", encoding="utf-8") as f:
+                        json.dump(changed, f, ensure_ascii=False)
+                    os.replace(path + ".part", path)
+            except (OSError, ValueError) as e:
+                logger.error(f"saved progress not updated: {path}: {e}")
+        for job in self.jobs.jobs.values():
+            job.result = repoint(job.result, old, new)
+        self.jobs.save_jobs()
 
     def saved_progress(self, job_id: str) -> Optional[Dict]:
         """{"done", "total", "folder"} of a run that can go on where it stopped, else None."""
@@ -402,11 +434,40 @@ class ShortsSkill:
         return sorted((j for j in self.jobs.jobs.values() if j.name == "Make Shorts" and j.status in live),
                       key=lambda j: j.created_at)
 
+    # ------------------------------------------------------------------ people
+    @staticmethod
+    def people() -> Dict[str, List[str]]:
+        """{"Name": ["part of a channel handle", ...]}: whose videos are kept in a folder of their own."""
+        try:
+            with open(PEOPLE_FILE, encoding="utf-8") as f:
+                data = json.load(f)
+            return {str(k): [str(p) for p in v] for k, v in data.items()}
+        except (OSError, ValueError, AttributeError, TypeError):
+            return {}
+
+    def add_person(self, name: str) -> str:
+        """The folder name for `name`, remembered for the page's list. "" stays "" (the link's channel decides)."""
+        name = re.sub(r"\s+", " ", re.sub(r'[\\/:*?"<>|\x00-\x1f]', " ", str(name or ""))).strip(" .@")[:40].strip(" .")
+        if not name:
+            return ""
+        if re.match(r"\d{4}-?\d\d", name):
+            raise ValueError("A person's name cannot start with a date.")
+        people = self.people()
+        known = next((k for k in people if k.lower() == name.lower()), None)
+        if known or name.lower() in ("other", "travel"):
+            return known or name.capitalize()
+        people[name] = [p for p in [re.sub(r"[^a-z0-9]", "", name.lower())] if len(p) > 3]
+        with open(PEOPLE_FILE + ".part", "w", encoding="utf-8") as f:
+            json.dump(people, f, ensure_ascii=False, indent=1)
+        os.replace(PEOPLE_FILE + ".part", PEOPLE_FILE)
+        return name
+
     def _spawn(self, args: List[str], extra_env: Optional[Dict[str, str]] = None) -> subprocess.Popen:
         env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1", **(extra_env or {}))
         # Don't leak Chappie's venv into the clipper's interpreter.
         env.pop("PYTHONPATH", None)
         env["SHORTS_DIR"] = self.shorts_folder
+        env["SHORTS_PEOPLE"] = json.dumps(self.people())  # each person has a folder in there
         return subprocess.Popen(
             args,
             cwd=self.clipper_dir,

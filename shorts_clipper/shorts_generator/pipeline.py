@@ -108,8 +108,10 @@ def _run_local(
     media_path = src.get("audio") or src["video"]
     offset = float(src.get("offset", 0.0))  # where media_path starts in the original video
     name = Path(media_path).stem.replace(".audio", "")
+    from .people import person_folder
+
     run_dir = saved.data["run_dir"] if resuming else os.path.join(
-        SHORTS_DIR, run_folder_name(src.get("title") or name, section))
+        person_folder(SHORTS_DIR, channel or os.environ.get("WATERMARK_TEXT")), run_folder_name(src.get("title") or name, section))
 
     def fetch_video_for(highlights: List[Dict]) -> List[Dict]:
         """Audio-first: download only the chosen ranges and point each highlight at its own clip file."""

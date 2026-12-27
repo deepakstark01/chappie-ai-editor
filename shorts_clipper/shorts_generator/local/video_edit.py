@@ -1358,7 +1358,8 @@ def render(clip: str, start: float, duration: float, words: List[Dict], broll: L
         x.update(type="detail", mode="split", page=None, down=max(0, min(500, round(x["h"] + 50 - (zone[1] - 60 if zone else 520)))))
     scenes = sorted(scenes + info, key=lambda s: s["t"])
     end.update(mode="", page=None)
-    scenes.append(end)
+    if captions_on():  # the closing line would lie on the video's own captions
+        scenes.append(end)
     pops: List[float] = []
     for _ in range(1):
         hidden = [(s["t"], s["t"] + s["d"]) for s in scenes if s["mode"] in ("full", "over")]
@@ -1396,7 +1397,7 @@ def render(clip: str, start: float, duration: float, words: List[Dict], broll: L
             s["back"] = {"file": name + "_back.mp4", "layer": "behind", "y": 0, "h": H, "from": a, "to": b, "opaque": True} if s["mode"] == "cutout" else None
             s["part"] = None if s["back"] else {"file": name + "_front.mov", "layer": "scene", "y": y, "h": h, "from": a, "to": b}
             parts += [x for x in (s["back"], s["part"]) if x]
-        if not draw({"props": props, "parts": parts, "assets": os.path.join(work, "assets")}, work):
+        if parts and not draw({"props": props, "parts": parts, "assets": os.path.join(work, "assets")}, work):
             return False
 
         # 3. together: speaker soft and dark under the focus lines, cut-outs, captions, scenes, sound

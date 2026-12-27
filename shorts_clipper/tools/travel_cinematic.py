@@ -467,6 +467,9 @@ def make(a) -> int:
     a.sub = clean_text(a.sub)
     work = os.path.join(OUT, name)
     os.makedirs(work, exist_ok=True)
+    from shorts_generator.people import person_folder
+
+    a.out = person_folder(a.out, default="Travel")
     run_state: Dict = {}
     if a.resume:  # same layout as shorts_generator/local/checkpoint.py, which Chappie web reads
         try:
