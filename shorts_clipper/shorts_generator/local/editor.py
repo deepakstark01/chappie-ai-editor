@@ -1512,6 +1512,10 @@ def write_captions(words: List[Dict], path: str, y: int, preset_name: str,
     """`lift`: time ranges when something sits where the captions are (a glass card under the chin):
     the caption lines that show then are drawn `lift_px` higher. `keywords`: words to punch (CAPTION_EMPHASIS);
     loud words are known from each word's "loud" level (word_loudness)."""
+    from ..config import captions_on
+
+    if not captions_on():
+        return False
     words = [w for w in words if not w.get("hide")]  # a word no model was sure of: better no caption than a wrong one
     if not words:
         return False
@@ -1895,7 +1899,9 @@ def render_short(
         cap_theme = pick_caption_theme()
         cap_preset = caption_preset or pick_caption_design()
         applied.update(caption_theme=cap_theme, caption_design=cap_preset)
-        print(f"[edit] captions: {cap_preset}, colours {cap_theme}", flush=True)
+        from ..config import captions_on
+
+        print(f"[edit] captions: {cap_preset}, colours {cap_theme}" if captions_on() else "[edit] captions: none, the video has its own", flush=True)
         word_loudness(clip_src, clip_start, duration, words)  # shouted words get caption emphasis
         cap_args = dict(theme=cap_theme)  # rewritten below with the same settings when a card / keyword needs it
         has_caps = write_captions(words, os.path.join(work, "subs.ass"), pos["caption_y"],
@@ -2022,6 +2028,8 @@ def render_short(
                     cap_args["keywords"] = [k["text"] for k in moments["keywords"]]
                     write_captions(words, os.path.join(work, "subs.ass"), pos["caption_y"],
                                    cap_preset, **cap_args)
+                if not captions_on():  # big spoken words would repeat the video's own captions
+                    moments["keywords"] = []
                 if clean_look:
                     moments = {"keywords": [], "emojis": [], "marks": []}
                 elif pro and vertical:  # big words above the head, one at a time, not over b-roll

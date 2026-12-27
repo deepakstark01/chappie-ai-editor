@@ -941,6 +941,11 @@ def edit(folder: str, upto: Optional[float] = None) -> str:
             print(f"[long] {line}", flush=True)
     caps = _load(work, "caps.json", lambda: captions(spelled(words, info["names"]), moments, end, info["names"]))
     from . import kit
+    from ..config import captions_on
+
+    if not captions_on():
+        caps = []
+        print("[long] no captions: the video has its own", flush=True)
 
     look = _load(work, "caplook.json", lambda: {q: v for q, v in kit.house(False).items() if q in ("six", "accent")})
     style: Dict = {}  # the captions the user likes; designs of their own (caption_design) were not

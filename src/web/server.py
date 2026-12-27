@@ -611,7 +611,7 @@ class App:
         return known[link]
 
     def make_shorts(self, url: str, num_clips: int, watermark: str, section_range: str,
-                    crop: str = "", footage=None, model: str = "", reference: str = "", one: bool = False) -> str:
+                    crop: str = "", footage=None, model: str = "", reference: str = "", one: bool = False, captions: bool = True) -> str:
         link = find_youtube_url(url)
         if not link:
             raise ValueError("That is not a valid YouTube link.")
@@ -624,7 +624,7 @@ class App:
         self.bot.shorts.make_shorts(
             no_broll=no_broll, source=link, num_clips=max(1, min(60, num_clips)),
             watermark=watermark or None, section_range=section_range or None,
-            crop=crop or None, broll=footage, model=model, reference=reference, one=one)
+            crop=crop or None, broll=footage, model=model, reference=reference, one=one, captions=captions)
         reply = self._queued_reply("Shorts job added.")
         self.add_message("chappie", reply)
         return reply
@@ -650,15 +650,15 @@ class App:
                 continue
         return [x for _, x in sorted(out, key=lambda x: -x[0])][:30]
 
-    def make_clips(self, video_id: str, *rest) -> str:
+    def make_clips(self, video_id: str, *rest, captions: bool = True) -> str:
         """Shorts from the best moments of a finished video edit."""
         hit = next((v for v in self.finished_videos() if v["id"] == video_id), None)
         if not hit:
             raise ValueError("That video is not there any more. Upload it instead.")
-        return self.make_from_file(hit["source"], *rest, name=hit["name"])
+        return self.make_from_file(hit["source"], *rest, name=hit["name"], captions=captions)
 
-    def make_long(self, source: str, facts: str = "", names: str = "", reference: str = "", seconds: float = 0, short: bool = False) -> str:
-        self.bot.shorts.make_long(source, facts, names, reference, seconds, short)
+    def make_long(self, source: str, facts: str = "", names: str = "", reference: str = "", seconds: float = 0, short: bool = False, captions: bool = True) -> str:
+        self.bot.shorts.make_long(source, facts, names, reference, seconds, short, captions)
         self.add_message("user", f"{'Short' if short else 'Long'} video edit: {os.path.basename(source.rstrip(chr(92) + '/')) or source}")
         reply = self._queued_reply("Video job added.")
         self.add_message("chappie", reply)
@@ -714,7 +714,7 @@ class App:
         return os.path.join(self.upload_dir, f"{time.strftime('%Y%m%d_%H%M%S')}_{stem}{ext.lower()}")
 
     def make_from_file(self, path: str, num_clips: int, crop: str, watermark: str,
-                       footage=None, model: str = "", reference: str = "", name: str = "", whole: bool = False) -> str:
+                       footage=None, model: str = "", reference: str = "", name: str = "", whole: bool = False, captions: bool = True) -> str:
         model = self._edit_model(model)
         crop, no_broll = crop or "auto-pro", footage is None
         footage = footage if crop in ("auto-pro", "face", "face-clean") else None  # b-roll is for talking head only
@@ -723,7 +723,7 @@ class App:
         self.bot.shorts.make_shorts(
             no_broll=no_broll, source=path, num_clips=max(1, min(60, num_clips)),
             crop=crop or None, watermark=watermark or None, broll=footage, model=model,
-            reference=reference, whole=whole)
+            reference=reference, whole=whole, captions=captions)
         reply = self._queued_reply("Video received.")
         self.add_message("chappie", reply)
         return reply
@@ -1185,7 +1185,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 reply = self.app.make_long(str(data.get("source", "")).strip()[:300], str(data.get("facts") or "")[:12000],
                                            str(data.get("names") or "")[:3000], str(data.get("reference") or "")[:300],
-                                           float(data.get("seconds") or 0), data.get("short") is True)
+                                           float(data.get("seconds") or 0), data.get("short") is True, captions=str(data.get("captions", "1")) != "0")
             except ValueError as e:
                 return self._json({"error": str(e) if "could not convert" not in str(e) else "bad number"}, 400)
             return self._json({"ok": True, "reply": reply})
@@ -1194,7 +1194,8 @@ class Handler(BaseHTTPRequestHandler):
                 reply = self.app.make_clips(
                     str(data.get("id", ""))[:200], int(data.get("num_clips") or 3), data.get("crop") if data.get("crop") in WEB_CROPS else "",
                     str(data.get("watermark", "")).strip()[:60], footage_choice(data.get("broll_on"), str(data.get("broll", ""))[:3000]),
-                    str(data.get("model", "")).strip()[:100], str(data.get("reference") or "")[:300])
+                    str(data.get("model", "")).strip()[:100], str(data.get("reference") or "")[:300],
+                    captions=str(data.get("captions", "1")) != "0")
             except ValueError as e:
                 return self._json({"error": str(e) if "invalid literal" not in str(e) else "bad number"}, 400)
             return self._json({"ok": True, "reply": reply})
@@ -1209,7 +1210,7 @@ class Handler(BaseHTTPRequestHandler):
                     crop if crop in WEB_CROPS else "",
                     footage_choice(data.get("broll_on"), str(data.get("broll", ""))[:3000]),
                     str(data.get("model", "")).strip()[:100], str(data.get("reference") or "")[:300],
-                    one=str(data.get("one", "")) == "1")
+                    one=str(data.get("one", "")) == "1", captions=str(data.get("captions", "1")) != "0")
             except ValueError as e:
                 return self._json({"error": str(e)}, 400)
             return self._json({"ok": True, "reply": reply})
@@ -1257,7 +1258,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             reply = self.app.make_from_file(
                 target, num, crop if crop in WEB_CROPS else "", arg("watermark")[:60],
-                footage_choice(arg("broll_on"), arg("broll")[:3000]), arg("model")[:100], arg("reference")[:300], whole=arg("whole") == "1")
+                footage_choice(arg("broll_on"), arg("broll")[:3000]), arg("model")[:100], arg("reference")[:300], whole=arg("whole") == "1", captions=arg("captions", "1") != "0")
         except ValueError as e:
             return self._json({"error": str(e)}, 400)
         self._json({"ok": True, "reply": reply})

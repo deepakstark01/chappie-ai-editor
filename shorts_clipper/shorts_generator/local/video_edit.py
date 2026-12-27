@@ -1252,6 +1252,7 @@ def render(clip: str, start: float, duration: float, words: List[Dict], broll: L
     from . import details as dt
     from . import editor as ed
     from . import kit
+    from ..config import captions_on
 
     if not words or not available():
         return False
@@ -1364,6 +1365,9 @@ def render(clip: str, start: float, duration: float, words: List[Dict], broll: L
         big = {i for s in scenes if s["page"] for i in range(s["a"], s["b"] + 1)
                if _bare(shown[i]["text"]) not in SMALL and _bare(shown[i]["text"]) in {_bare(x) for t in design.texts(s["page"]) for x in t.split()}}
         caps = blocks(shown, keys, hidden, big, *((style["words"], style["letters"]) if style["layout"] in ("own", "house") else design.LAYOUTS[style["layout"]][1:]))
+        if not captions_on():
+            caps = []
+            print("[video edit] no captions: the video has its own", flush=True)
         if style["layout"] == "house":
             kit.house_words(caps, NAMES)
         for c in caps:
@@ -1381,7 +1385,7 @@ def render(clip: str, start: float, duration: float, words: List[Dict], broll: L
         total = int(round(duration * fps))
         cap_y = CAPTION_Y - 230
         cap_h = min(H - cap_y, 460 + 300)
-        parts = [{"file": os.path.join(work, "caps.mov"), "layer": "captions", "y": cap_y, "h": cap_h, "from": 0, "to": total - 1}]
+        parts = [{"file": os.path.join(work, "caps.mov"), "layer": "captions", "y": cap_y, "h": cap_h, "from": 0, "to": total - 1}] if caps else []
         for s in scenes:
             if s["type"] == "detail":  # drawn already
                 s["back"], s["part"] = None, {"file": s["file"], "y": 0, "from": round(s["t"] * fps)}
@@ -1422,9 +1426,10 @@ def render(clip: str, start: float, duration: float, words: List[Dict], broll: L
                   f";[{last}][bg{k}]overlay=0:0:eof_action=pass:enable='between(t,{a:.4f},{b - 0.001:.4f})'[x{k}]"
                   f";[x{k}][cut{k}]overlay=0:0:format=auto:eof_action=pass:enable='between(t,{a:.4f},{b - 0.001:.4f})'[y{k}]")
             last, idx = f"y{k}", idx + 2
-        inputs += ["-i", "caps.mov"]
-        g += f";[{last}][{idx}:v]overlay=0:{cap_y}:format=auto:eof_action=pass[cap]"
-        last, idx = "cap", idx + 1
+        if caps:
+            inputs += ["-i", "caps.mov"]
+            g += f";[{last}][{idx}:v]overlay=0:{cap_y}:format=auto:eof_action=pass[cap]"
+            last, idx = "cap", idx + 1
         if mark:
             inputs += ["-loop", "1", "-framerate", str(fps), "-i", mark]
             g += f";[{idx}:v]format=rgba[wm];[{last}][wm]overlay=x=W-w-14:y=330:shortest=1[mk]"

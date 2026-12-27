@@ -216,6 +216,7 @@ class ShortsSkill:
         no_broll: bool = False,
         whole: bool = False,
         one: bool = False,
+        captions: bool = True,
     ) -> str:
         """Start a shorts job. Returns the job id (raises ValueError if the source is unclear).
         `model`: the Ollama model that plans the edit (OLLAMA_MODEL for main.py); None = the .env default."""
@@ -236,6 +237,7 @@ class ShortsSkill:
             "model": model or "",
             "reference": reference_link(reference),
             "no_broll": bool(no_broll),
+            "no_captions": not captions,
         }
         if whole and params["crop"] == "auto-pro" and not params["section"]:  # the whole file as one short, nothing cut out (main.py --full)
             params.update(whole=True, num_clips=1)
@@ -258,7 +260,7 @@ class ShortsSkill:
                                  "reference": reference_link(reference), "ref_song": bool(ref_song),
                                  "travel_style": "classic" if style == "classic" else "auto"})
 
-    def make_long(self, source: str, facts: str = "", names: str = "", reference: str = "", seconds: float = 0, short: bool = False) -> str:
+    def make_long(self, source: str, facts: str = "", names: str = "", reference: str = "", seconds: float = 0, short: bool = False, captions: bool = True) -> str:
         """The user's own long talking video (one file, or a folder of clips) edited as a wide video (tools/long_video.py)."""
         source = (source or "").strip().strip('"')
         if not re.match(r"^[A-Za-z]:[\\/]", source) or not os.path.exists(source):
@@ -271,7 +273,7 @@ class ShortsSkill:
             raise ValueError("That is not a video file.")
         return self.start_saved({"source": source, "num_clips": 1, "crop": "long", "short": bool(short), "facts": str(facts or "").strip()[:12000],
                                  "names": str(names or "").strip()[:3000], "reference": reference_link(reference),
-                                 "seconds": max(0, min(600, int(seconds or 0)))})
+                                 "seconds": max(0, min(600, int(seconds or 0))), "no_captions": not captions})
 
     def _args_for(self, p: Dict) -> List[str]:
         if p.get("crop") == "long":
@@ -317,9 +319,10 @@ class ShortsSkill:
         return args
 
     def _env_for(self, p: Dict) -> Optional[Dict[str, str]]:
+        plain = {"NO_CAPTIONS": "1"} if p.get("no_captions") else {}
         if p.get("crop") == "long":
-            return {"LONG_KIND": "short" if p.get("short") else "", "LONG_FACTS": p.get("facts") or "", "LONG_NAMES": p.get("names") or ""}
-        env = {"SHORTS_BROLL": "off"} if p.get("no_broll") else {}
+            return {**plain, "LONG_KIND": "short" if p.get("short") else "", "LONG_FACTS": p.get("facts") or "", "LONG_NAMES": p.get("names") or ""}
+        env = {**plain, **({"SHORTS_BROLL": "off"} if p.get("no_broll") else {})}
         if p.get("model") != "gemma4:12b":
             return env or None
         return {**env, "OLLAMA_MODEL": p["model"], "CAPTION_CHECK_LLM": os.getenv("CAPTION_CHECK_LLM") or "gemma4:12b"}

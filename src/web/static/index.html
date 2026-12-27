@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0f1115">
+<meta name="theme-color" content="#0b0d12">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -15,59 +15,53 @@
 <script src="/tailwind.js"></script>
 <style type="text/tailwindcss">
   @theme {
-    --color-ink: #0f1115;
-    --color-panel: #171a20;
-    --color-panel2: #1f232b;
-    --color-line: #2c313b;
-    --color-dim: #9aa2b1;
+    --color-ink: #0b0d12;
+    --color-panel: #12151d;
+    --color-panel2: #191d27;
+    --color-line: #262b37;
+    --color-dim: #949cae;
     --color-accent: #ffb020;
     --color-accent-ink: #1a1200;
     --color-ok: #34d399;
     --color-bad: #f87171;
   }
-  @layer base { :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; } }
   @layer components {
-    .field { @apply w-full min-w-0 rounded-lg border border-line bg-panel2 px-3.5 py-2.5 text-base text-white outline-none placeholder:text-dim/70 focus:border-accent md:text-sm; }
-    .file { @apply cursor-pointer !py-2 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-white/10 file:px-3 file:py-1.5 file:font-medium file:text-white; }
-    .btn-primary, .btn-ghost, .btn-danger { @apply inline-flex min-h-11 cursor-pointer select-none items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition disabled:cursor-default disabled:opacity-50; }
+    .field { @apply w-full min-w-0 rounded-lg border border-line bg-panel2 px-3.5 py-3 text-base text-white outline-none placeholder:text-dim transition hover:border-dim/50 focus:border-accent md:py-2.5 md:text-sm; }
+    select.field { @apply cursor-pointer appearance-none bg-no-repeat pr-10; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23949cae' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); background-position: right 12px center; background-size: 18px; }
+    .btn-primary, .btn-ghost, .btn-danger { @apply inline-flex cursor-pointer select-none items-center justify-center gap-2 rounded-lg px-4 py-3 text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent active:scale-[.98] disabled:opacity-50 md:py-2.5; }
     .btn-primary { @apply bg-accent text-accent-ink hover:brightness-110; }
     .btn-ghost { @apply border border-line bg-panel2 text-white hover:border-dim; }
-    .btn-danger { @apply border border-bad/40 text-bad hover:bg-bad/15; }
-    .btn-sm { @apply !min-h-9 !px-3 !py-1.5 !text-xs; }
+    .btn-danger { @apply border border-line bg-panel2 text-bad hover:border-bad/50 hover:bg-bad/10; }
+    .btn-sm { @apply !gap-1.5 !rounded-lg !px-3 !py-2 !text-xs !font-medium; }
     .card { @apply rounded-xl border border-line bg-panel p-4 md:p-5; }
-    .label { @apply mb-2 block text-sm font-medium text-white; }
-    .opt { @apply ml-1 font-normal text-dim; }
-    .hint { @apply mt-1.5 text-[13px] leading-relaxed text-dim; }
-    .step { @apply mb-3 flex items-center gap-2.5 text-base font-semibold; }
-    .step b { @apply grid size-6 shrink-0 place-items-center rounded-full bg-white/10 text-xs font-semibold tabular-nums; }
-    .task { @apply flex cursor-pointer items-start gap-3.5 rounded-xl border border-line bg-panel p-4 text-left transition hover:border-dim; }
-    .task[aria-checked="true"] { @apply border-accent bg-accent/10; }
-    .task svg { @apply mt-0.5 size-6 shrink-0 text-dim; }
-    .task[aria-checked="true"] svg { @apply text-accent; }
-    .choices { @apply grid grid-cols-[repeat(auto-fit,minmax(230px,1fr))] gap-2; }
-    .choice { @apply cursor-pointer rounded-lg border border-line bg-panel2 px-3.5 py-2.5 text-left transition hover:border-dim; }
-    .choice[aria-checked="true"] { @apply border-accent bg-accent/10; }
-    .seg { @apply grid grid-cols-2 gap-1 rounded-lg bg-ink p-1; }
-    .seg button { @apply min-h-10 cursor-pointer rounded-md px-3 text-sm font-medium text-dim transition; }
-    .seg button[aria-checked="true"] { @apply bg-panel2 text-white; }
-    .tab { @apply relative flex min-h-12 flex-1 cursor-pointer select-none flex-col items-center justify-center gap-0.5 pt-2 pb-1.5 text-[11px] font-medium text-dim hover:text-white md:min-h-11 md:flex-none md:flex-row md:justify-start md:gap-3 md:rounded-lg md:px-3 md:py-2 md:text-sm; }
-    .tab .ico { @apply size-5; }
+    .head { @apply text-base font-semibold; }
+    .label { @apply mb-1.5 block text-[13px] font-medium text-white/85; }
+    .hint { @apply mt-1.5 text-xs leading-relaxed text-dim; }
+    .tab { @apply relative flex flex-1 cursor-pointer select-none flex-col items-center justify-center gap-0.5 pt-2 pb-1.5 text-[11px] font-medium text-dim md:flex-none md:flex-row md:justify-start md:gap-3 md:rounded-lg md:px-3 md:py-2.5 md:text-sm md:hover:text-white; }
+    .tab .ico { @apply size-[22px] md:size-[18px]; }
     .tab.on { @apply text-accent md:bg-panel2 md:text-white; }
-    .chip { @apply inline-flex max-w-full cursor-pointer items-center gap-2 rounded-full border border-line bg-panel2 px-3 py-1.5 text-xs transition hover:border-dim; }
+    .tab.on .ico { @apply text-accent; }
+    .tab.on::before { content: ""; @apply absolute top-0 h-0.5 w-8 rounded-full bg-accent md:hidden; }
+    .chip { @apply inline-flex max-w-full cursor-pointer items-center gap-2 rounded-full border border-line bg-panel2 px-3 py-1.5 text-xs transition active:scale-[.97]; }
   }
-  svg.ico, .task svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
-  html { color-scheme: dark; }
   html, body { background: var(--color-ink); overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+  input[type=checkbox] { appearance: none; flex: none; width: 18px; height: 18px; cursor: pointer; border: 1.5px solid #4a5263; border-radius: 5px; background: var(--color-panel2) center/14px no-repeat; transition: .12s; }
+  input[type=checkbox]:hover { border-color: var(--color-dim); }
+  input[type=checkbox]:checked, input[type=checkbox]:indeterminate { background-color: var(--color-accent); border-color: var(--color-accent); }
+  input[type=checkbox]:checked { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231a1200' stroke-width='3.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E"); }
+  input[type=checkbox]:indeterminate { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='%231a1200' stroke-width='4' stroke-linecap='round'%3E%3Cpath d='M6 12h12'/%3E%3C/svg%3E"); }
+  input[type=checkbox]:disabled { opacity: .4; cursor: default; }
+  input[type=checkbox]:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+  * { scrollbar-width: thin; scrollbar-color: var(--color-line) transparent; }
   .log { font: 12px/1.55 ui-monospace, Consolas, monospace; }
   /* two thumbs on one track: only the thumbs take the finger */
   .duo { position: relative; height: 40px; margin-inline: 2px; }
-  .duo::before, .duo i { content: ""; position: absolute; top: 17px; height: 6px; border-radius: 9px; }
+  .duo::before, .duo i { content: ""; position: absolute; top: 18px; height: 4px; border-radius: 9px; }
   .duo::before { left: 0; right: 0; background: var(--color-line); }
   .duo i { background: var(--color-accent); }
   .duo input { position: absolute; inset: 0; width: 100%; height: 40px; margin: 0; background: none; appearance: none; -webkit-appearance: none; pointer-events: none; }
   .duo input::-webkit-slider-runnable-track { background: none; height: 40px; }
-  .duo input::-webkit-slider-thumb { -webkit-appearance: none; pointer-events: auto; cursor: grab; width: 26px; height: 26px; margin-top: 7px; border-radius: 50%; background: #fff; border: 5px solid var(--color-accent); }
+  .duo input::-webkit-slider-thumb { -webkit-appearance: none; pointer-events: auto; cursor: grab; width: 22px; height: 22px; margin-top: 9px; border-radius: 50%; background: #fff; border: 5px solid var(--color-accent); }
   .duo input::-moz-range-track { background: none; }
   .duo input::-moz-range-thumb { pointer-events: auto; cursor: grab; width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 5px solid var(--color-accent); }
   .duo input:focus-visible::-webkit-slider-thumb { outline: 2px solid #fff; outline-offset: 2px; }
@@ -82,270 +76,249 @@
 </head>
 <body class="flex h-dvh flex-col overflow-hidden text-white antialiased md:flex-row">
 
-<!-- icons (stroke, one look everywhere) -->
-<svg class="hidden" aria-hidden="true"><defs>
-  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
-  <symbol id="i-list" viewBox="0 0 24 24"><path d="M4 6h10M4 12h16M4 18h7"/></symbol>
-  <symbol id="i-play" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/></symbol>
-  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-5 4v-4H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/></symbol>
-  <symbol id="i-many" viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="16" rx="1.5"/><rect x="17" y="4" width="4" height="16" rx="1.5"/></symbol>
-  <symbol id="i-one" viewBox="0 0 24 24"><rect x="8" y="3" width="8" height="18" rx="2"/><path d="M2 9h3M2 15h3M19 9h3M19 15h3"/></symbol>
-  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><circle cx="12" cy="10" r="2"/><path d="M9.5 16.5c.4-1.500 1.300-2.200 2.500-2.200s2.100.7 2.500 2.200"/></symbol>
-  <symbol id="i-wide" viewBox="0 0 24 24"><rect x="2.500" y="5" width="19" height="14" rx="2.500"/><circle cx="9" cy="10.500" r="2"/><path d="M5.500 16c.5-1.700 1.700-2.600 3.500-2.600s3 .9 3.500 2.600M15.500 10h3M15.500 13.500h3"/></symbol>
-  <symbol id="i-cut" viewBox="0 0 24 24"><circle cx="6" cy="6.500" r="2.500"/><circle cx="6" cy="17.500" r="2.500"/><path d="M8.200 8 20 17M8.200 16 20 7"/></symbol>
-  <symbol id="i-hill" viewBox="0 0 24 24"><path d="m2.500 19 6.500-11 4 6.500 2.500-3.500 6 8z"/><circle cx="17" cy="6" r="1.800"/></symbol>
-</defs></svg>
+<svg class="hidden" aria-hidden="true"><symbol id="i-chat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-8 8H4l2.3-2.9A8 8 0 1 1 21 12Z"/></symbol><symbol id="i-jobs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h8M16 18h4M16 4v4M8 10v4M14 16v4"/></symbol><symbol id="i-film" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v14H4zM8 5v14M16 5v14M4 9.5h4M4 14.5h4M16 9.5h4M16 14.5h4"/></symbol><symbol id="i-log" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6"/></symbol><symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></symbol><symbol id="i-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></symbol><symbol id="i-undo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6"/></symbol><symbol id="i-redo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 6M20 5v6h-6"/></symbol><symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6 6 18"/></symbol><symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol><symbol id="i-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></symbol><symbol id="i-drop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></symbol><symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></symbol><symbol id="i-cpu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></symbol><symbol id="i-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12ZM12 9.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5Z"/></symbol><symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 2.5 20h19zM12 10v4.5M12 17.4v.1"/></symbol><symbol id="i-pulse" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-7 4 14 3-7h4"/></symbol><symbol id="i-play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></symbol><symbol id="i-stop" viewBox="0 0 24 24" fill="currentColor"><path d="M7 7h10v10H7z"/></symbol><symbol id="i-pause" viewBox="0 0 24 24" fill="currentColor"><path d="M7 6h3.5v12H7zM13.5 6H17v12h-3.5z"/></symbol></svg>
 
-<!-- pages: bottom bar on the phone, side menu on a big screen -->
-<nav id="nav" class="order-last flex border-t border-line bg-panel pb-[max(4px,env(safe-area-inset-bottom))] md:order-first md:w-56 md:flex-col md:gap-1 md:border-t-0 md:border-r md:p-3">
-  <div class="mb-5 mt-1 hidden items-center gap-2.5 px-2 md:flex">
-    <img src="/logo-192.png" alt="" class="size-8 rounded-lg"><span class="text-lg font-bold">Chappie</span>
+<!-- tabs: bottom bar on the phone, side menu on a big screen -->
+<nav id="nav" class="order-last flex border-t border-line bg-panel/95 pb-[max(4px,env(safe-area-inset-bottom))] backdrop-blur md:order-first md:w-60 md:flex-col md:gap-1 md:border-t-0 md:border-r md:bg-panel md:p-4">
+  <div class="mb-6 hidden items-center gap-2 px-2 md:flex">
+    <img src="/logo-192.png" alt="" class="size-8 rounded-lg"><span class="text-xl font-extrabold tracking-wide">CHAP<span class="text-accent">PIE</span></span>
   </div>
-  <button class="tab on" data-tab="create"><svg class="ico"><use href="#i-plus"/></svg><span>Create</span></button>
-  <button class="tab" data-tab="jobs"><svg class="ico"><use href="#i-list"/></svg><span>Progress</span>
-    <span id="jobcount" class="absolute right-[calc(50%-24px)] top-1 hidden min-w-4 rounded-full bg-accent px-1 text-center text-[10px] font-bold leading-4 text-accent-ink md:static md:ml-auto"></span></button>
-  <button class="tab" data-tab="shorts"><svg class="ico"><use href="#i-play"/></svg><span>My videos</span></button>
-  <button class="tab" data-tab="chat"><svg class="ico"><use href="#i-chat"/></svg><span>Chat</span></button>
-  <div class="mt-auto hidden whitespace-pre-line px-3 pb-1 text-xs leading-relaxed text-dim md:block" id="side-status"></div>
+  <button class="tab on" data-tab="chat"><svg class="ico shrink-0" aria-hidden="true"><use href="#i-chat"/></svg><span>Chat</span></button>
+  <button class="tab" data-tab="jobs"><svg class="ico shrink-0" aria-hidden="true"><use href="#i-jobs"/></svg><span>Jobs</span>
+    <span id="jobcount" class="absolute right-[calc(50%-22px)] top-1 hidden min-w-4 rounded-full bg-accent px-1 text-center text-[10px] font-bold leading-4 text-accent-ink md:static md:ml-auto"></span></button>
+  <button class="tab" data-tab="shorts"><svg class="ico shrink-0" aria-hidden="true"><use href="#i-film"/></svg><span>Shorts</span></button>
+  <div class="mt-auto hidden px-2 text-xs leading-relaxed text-dim md:block" id="side-status" style="white-space:pre-line"></div>
 </nav>
 
 <div class="flex min-h-0 flex-1 flex-col">
-  <header class="flex items-center gap-3 border-b border-line px-4 pb-3 pt-[max(12px,env(safe-area-inset-top))] md:px-6">
+  <header class="flex items-center gap-3 border-b border-line bg-ink/95 px-4 pb-3 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur">
     <img src="/logo-192.png" alt="" class="size-7 rounded-lg md:hidden">
-    <h1 id="title" class="text-lg font-bold">Create</h1>
-    <button id="pill" type="button" class="ml-auto flex max-w-[60%] cursor-pointer items-center gap-2 truncate rounded-full bg-panel2 px-3 py-1 text-xs text-dim">connecting…</button>
+    <h2 id="title" class="text-lg font-bold">Chat</h2>
+    <div id="pill" class="ml-auto flex max-w-[60%] items-center gap-2 truncate rounded-full bg-panel2 px-3 py-1 text-xs text-dim">connecting…</div>
   </header>
 
   <main class="relative min-h-0 flex-1">
-    <!-- CREATE -->
-    <section id="create" class="view absolute inset-0 overflow-y-auto overscroll-contain px-3 py-4 md:px-6 md:py-6">
-      <div class="mx-auto max-w-5xl">
-        <h2 class="step"><b>1</b> What do you want to make?</h2>
-        <div id="tasks" class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3" role="radiogroup" aria-label="What do you want to make?"></div>
-        <select id="f-kind" class="hidden" aria-hidden="true" tabindex="-1">
-          <option value="gaming">gaming</option><option value="long">long</option><option value="short">short</option><option value="clips">clips</option><option value="travel">travel</option>
-        </select>
-
-        <form id="jobform" class="mt-7 grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]" novalidate>
-          <div class="min-w-0">
-            <h2 class="step"><b>2</b> <span id="f-step2">Add your video</span></h2>
-            <div class="card grid grid-cols-[minmax(0,1fr)] gap-5">
-              <!-- a stream or video: a link or a file, never both -->
-              <div id="f-srcbox" class="seg" role="radiogroup" aria-label="Where is the video?">
-                <button type="button" data-src="link">YouTube link</button><button type="button" data-src="file">File from this device</button>
-              </div>
-              <div id="f-linkbox">
-                <label class="label" for="f-url">YouTube link</label>
-                <input id="f-url" class="field" placeholder="https://www.youtube.com/live/…" inputmode="url" autocomplete="off">
-                <div id="f-secbox" class="mt-4 hidden">
-                  <p id="s-title" class="truncate text-sm text-dim"></p>
-                  <div id="s-box" class="mt-3 hidden">
-                    <div class="flex items-baseline justify-between gap-3">
-                      <span class="label !mb-0">Which part?</span>
-                      <button type="button" id="s-all" class="hidden cursor-pointer text-sm font-medium text-accent">Use the whole video</button>
-                    </div>
-                    <div class="duo mt-1"><i id="s-fill"></i>
-                      <input type="range" id="s-from" min="0" step="10" aria-label="Start of the part">
-                      <input type="range" id="s-to" min="0" step="10" aria-label="End of the part">
-                    </div>
-                    <div class="mt-1 grid grid-cols-2 gap-3">
-                      <label class="text-xs text-dim">Start<input id="s-a" class="field mt-1 text-center tabular-nums" autocomplete="off"></label>
-                      <label class="text-xs text-dim">End<input id="s-b" class="field mt-1 text-center tabular-nums" autocomplete="off"></label>
-                    </div>
-                    <p id="s-say" class="mt-2 text-center text-sm"></p>
-                  </div>
-                  <input id="f-sec" class="field mt-2 hidden" placeholder="For example 34:00-44:00" aria-label="Part of the video, start-end" autocomplete="off">
-                </div>
-              </div>
-              <div id="f-filebox">
-                <div id="f-donebox" class="mb-4 hidden">
-                  <label class="label" for="f-done">Which video?</label>
-                  <select id="f-done" class="field"></select>
-                  <p class="hint">Videos Chappie edited are cut without their captions, so nothing shows twice.</p>
-                </div>
-                <div id="f-upbox">
-                  <label class="label" for="f-file">Video file</label>
-                  <input id="f-file" type="file" accept="video/*,.mkv" class="field file">
-                  <p class="hint">Use a video without captions on it. Keep this page open while it uploads.</p>
-                </div>
-              </div>
-              <input type="checkbox" id="f-one" class="hidden" tabindex="-1" aria-hidden="true"><input type="checkbox" id="f-whole" class="hidden" tabindex="-1" aria-hidden="true">
-
-              <!-- a talking video -->
-              <div id="f-ownbox" class="hidden grid gap-5">
-                <div>
-                  <label class="label" for="o-file">Video file</label>
-                  <input id="o-file" type="file" accept="video/*,.mkv" class="field file">
-                  <p class="hint">Use a video without captions on it. Keep this page open while it uploads.</p>
-                </div>
-                <div>
-                  <label class="label" for="o-names">Names you say in it <span class="opt">optional</span></label>
-                  <textarea id="o-names" rows="3" maxlength="3000" class="field" placeholder="One per line&#10;iPhone 17 Pro&#10;Elden Ring"></textarea>
-                  <p class="hint">So people, games and products are spelled right in the captions.</p>
-                </div>
-              </div>
-
-              <!-- travel clips -->
-              <div id="f-travelbox" class="hidden grid gap-5">
-                <div>
-                  <label class="label" for="f-folder">Folder of clips on the PC</label>
-                  <input id="f-folder" class="field" list="f-folders" placeholder="E:\landsdowne" autocomplete="off">
-                  <datalist id="f-folders"></datalist>
-                  <p class="hint">The first look through a big folder can take an hour or more.</p>
-                </div>
-                <div class="grid grid-cols-2 gap-3">
-                  <div><label class="label" for="f-title">Title <span class="opt">optional</span></label><input id="f-title" class="field" maxlength="40" placeholder="LANSDOWNE" autocomplete="off"></div>
-                  <div><label class="label" for="f-sub">Small line <span class="opt">optional</span></label><input id="f-sub" class="field" maxlength="40" placeholder="Uttarakhand" autocomplete="off"></div>
-                </div>
-                <div>
-                  <span class="label">Style</span>
-                  <select id="f-tstyle" class="hidden">
-                    <option value="auto" data-hint="Every short looks different">Mixed styles</option>
-                    <option value="classic" data-hint="Calm, with soft crossfades">Classic cinematic</option>
-                  </select>
-                  <div class="choices" data-for="f-tstyle"></div>
-                </div>
-              </div>
-
-              <div id="f-numrow">
-                <label class="label" for="f-num">How many shorts?</label>
-                <div class="flex items-center gap-2">
-                  <button type="button" class="btn-ghost size-11 !p-0 text-lg" data-num="-1" aria-label="One less">−</button>
-                  <input id="f-num" class="field !w-20 text-center tabular-nums" type="number" min="1" max="60" value="3" inputmode="numeric">
-                  <button type="button" class="btn-ghost size-11 !p-0 text-lg" data-num="1" aria-label="One more">+</button>
-                </div>
-                <p class="hint">The best moments come first. You may get fewer when the video has fewer good ones.</p>
-              </div>
-              <div id="f-cropbox">
-                <span class="label">How much editing?</span>
-                <select id="f-crop" class="hidden">
-                  <option value="auto-pro" data-hint="Captions, effects, sounds and graphics">Full edit</option>
-                  <option value="clean" data-hint="Captions and light effects">Simple edit</option>
-                  <option value="action-pro" data-hint="Picks fights and cutscenes instead of talking">Action scenes</option>
-                  <option value="raw" data-hint="Just the cuts, no captions">No edit</option>
-                </select>
-                <div class="choices" data-for="f-crop"></div>
-              </div>
-
-              <details id="f-more" class="border-t border-line pt-4">
-                <summary class="flex cursor-pointer items-center gap-2 text-sm font-medium"><span class="chev text-dim transition">›</span> More options <span class="font-normal text-dim">all optional</span></summary>
-                <div class="mt-4 grid grid-cols-[minmax(0,1fr)] gap-5">
-                  <div id="f-wmbox">
-                    <label class="label" for="f-wm">Channel name on the video</label>
-                    <input id="f-wm" class="field" placeholder="Empty = the link's own channel, none for a file" autocomplete="off">
-                  </div>
-                  <div id="o-factsbox">
-                    <label class="label" for="o-facts">Numbers to show as cards</label>
-                    <textarea id="o-facts" rows="4" maxlength="12000" class="field" placeholder="Paste a table or notes: prices, dates, specs, scores"></textarea>
-                    <p class="hint">Only figures in your text are used.</p>
-                  </div>
-                  <div id="o-pathbox">
-                    <label class="label" for="o-path">A folder on the PC instead of a file</label>
-                    <input id="o-path" class="field" placeholder="D:\my video" autocomplete="off">
-                    <p class="hint">Clips are joined in the order of their names (1, 2, 3). A cleaned voice (wav or mp3) in the folder is used by itself.</p>
-                  </div>
-                  <div id="f-refbox">
-                    <label class="label" for="f-ref">Copy the style of another video</label>
-                    <input id="f-ref" class="field" placeholder="YouTube Short or Instagram Reel link" inputmode="url" autocomplete="off">
-                    <label id="f-refsongbox" class="mt-2.5 hidden items-center gap-2 text-sm"><input type="checkbox" id="f-refsong" class="size-4 accent-[#ffb020]" checked> Use its song too</label>
-                    <p id="f-refhint" class="hint"></p>
-                  </div>
-                  <div id="f-brollbox" class="hidden">
-                    <label class="flex items-center gap-2 text-sm font-medium"><input type="checkbox" id="f-brollon" class="size-4 accent-[#ffb020]" checked> Add footage of what is talked about</label>
-                    <textarea id="f-broll" rows="3" class="field mt-2" placeholder="Empty = found on YouTube by itself&#10;Or your own links, one per line:&#10;Iron Man suit=https://youtu.be/ID?t=40"></textarea>
-                    <p class="hint">Only for talking videos. <b>?t=40</b> starts the footage at 40 seconds.</p>
-                  </div>
-                  <label id="o-samplebox" class="flex items-center gap-2 text-sm"><input type="checkbox" id="o-sample" class="size-4 accent-[#ffb020]"> Try it on the first minute only</label>
-                  <div id="f-modelbox">
-                    <span class="label">AI model for the edit</span>
-                    <button id="f-model-btn" type="button" class="flex w-full cursor-pointer items-center gap-3 rounded-lg border border-line bg-panel2 px-3.5 py-2.5 text-left">
-                      <span class="min-w-0 flex-1">
-                        <span class="block truncate text-sm font-medium" id="f-model-name">Default</span>
-                        <span class="block truncate text-xs text-dim" id="f-model-note"></span>
-                      </span>
-                      <span class="text-sm text-accent" id="f-model-stars"></span><span class="text-dim">▾</span>
-                    </button>
-                  </div>
-                </div>
-              </details>
-            </div>
-          </div>
-
-          <!-- what will come out, before anything starts -->
-          <div class="min-w-0 lg:sticky lg:top-0">
-            <h2 class="step"><b>3</b> Check and start</h2>
-            <div class="card">
-              <dl id="r-list" class="grid gap-3"></dl>
-              <p id="r-warn" class="mt-4 hidden rounded-lg bg-accent/10 px-3 py-2.5 text-sm leading-relaxed text-accent" role="status"></p>
-              <button type="button" id="r-fix" class="btn-ghost btn-sm mt-2 hidden"></button>
-              <button id="f-go" class="btn-primary mt-4 w-full !py-3.5 text-base">Make shorts</button>
-              <div id="f-barbox" class="mt-3 hidden h-2 overflow-hidden rounded-full bg-panel2"><div id="f-bar" class="h-full w-0 rounded-full bg-accent transition-all"></div></div>
-              <p id="f-note" class="hint text-center" role="status">Videos are made one at a time. New ones wait in line.</p>
-            </div>
-          </div>
-        </form>
-      </div>
-    </section>
-
-    <!-- PROGRESS -->
-    <section id="jobs" class="view absolute inset-0 hidden overflow-y-auto overscroll-contain px-3 py-4 md:px-6 md:py-6">
-      <div class="mx-auto grid max-w-3xl grid-cols-[minmax(0,1fr)] gap-7">
-        <div>
-          <div class="mb-3 flex items-center gap-2">
-            <h2 class="text-base font-semibold">Now</h2>
-            <span id="queue-sum" class="text-sm text-dim"></span>
-            <button id="stop-all" class="btn-danger btn-sm ml-auto" hidden>Stop all</button>
-          </div>
-          <div id="queue" class="flex flex-col gap-3"><p class="hint">Loading…</p></div>
-        </div>
-        <div>
-          <div class="mb-1 flex items-center justify-between gap-2">
-            <h2 class="text-base font-semibold">Earlier</h2>
-            <button id="clear-hist" class="btn-ghost btn-sm" hidden>Clear list</button>
-          </div>
-          <div id="history" class="divide-y divide-line text-sm"><p class="hint">Loading…</p></div>
-        </div>
-        <details id="logwrap" class="card">
-          <summary class="flex cursor-pointer items-center gap-2 text-sm font-medium"><span class="chev text-dim transition">›</span> Technical log <span class="font-normal text-dim">for finding a fault</span></summary>
-          <div class="mt-4 mb-2 flex items-center gap-3">
-            <select id="log-pick" class="field !py-2 !text-sm" aria-label="Job"></select>
-            <label class="flex shrink-0 items-center gap-1.5 text-xs text-dim"><input type="checkbox" id="log-follow" class="accent-[#ffb020]" checked> Follow</label>
-          </div>
-          <pre id="logbox" class="log h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-ink p-3 text-dim md:h-[420px]">Pick a job to see its log.</pre>
-        </details>
-      </div>
-    </section>
-
-    <!-- MY VIDEOS -->
-    <section id="shorts" class="view absolute inset-0 hidden overflow-y-auto overscroll-contain px-3 py-4 md:px-6 md:py-6">
-      <div id="folders" class="mx-auto flex max-w-3xl flex-col gap-3"><p class="hint">Loading…</p></div>
-    </section>
-
     <!-- CHAT -->
-    <section id="chat" class="view absolute inset-0 hidden flex flex-col">
+    <section id="chat" class="view absolute inset-0 flex flex-col">
+      <div class="flex items-center gap-2 border-b border-line px-4 py-2">
+        <span class="text-xs text-dim">Chat model</span>
+        <button id="chat-model-btn" class="chip" type="button"><svg class="size-4 text-dim shrink-0" aria-hidden="true"><use href="#i-cpu"/></svg><span class="truncate" id="chat-model-name">…</span><span class="text-accent" id="chat-model-stars"></span><svg class="size-4 text-dim shrink-0" aria-hidden="true"><use href="#i-drop"/></svg></button>
+      </div>
       <div id="log" class="flex-1 overflow-y-auto overscroll-contain px-4 py-4">
         <div class="mx-auto max-w-3xl" id="msgs">
           <div id="hello" class="mt-[8vh] text-center">
-            <img src="/logo-192.png" alt="" class="mx-auto mb-4 size-14 rounded-2xl">
-            <p class="text-lg font-semibold">Ask Chappie</p>
-            <p class="mt-1 text-sm text-dim">Questions, status, or a quick job in your own words.</p>
+            <img src="/logo-192.png" alt="" class="mx-auto mb-4 size-16 rounded-2xl">
+            <p class="text-lg font-semibold">Hi, I'm Chappie</p>
+            <p class="mt-1 text-sm text-dim">Paste a YouTube link or ask me anything.</p>
             <div class="mt-5 flex flex-wrap justify-center gap-2">
-              <button class="chip !py-2 !text-sm" data-say="what is the status?">What is the status?</button>
-              <button class="chip !py-2 !text-sm" data-say="make shorts from the latest recording">Shorts from my latest recording</button>
+              <button class="chip !py-2 !text-sm" data-say="what is the status?">Status</button>
+              <button class="chip !py-2 !text-sm" data-say="make shorts from the latest recording">Shorts from the latest recording</button>
               <button class="chip !py-2 !text-sm" data-say="watch the OBS folder">Watch the OBS folder</button>
             </div>
           </div>
         </div>
       </div>
-      <form id="say" class="border-t border-line px-3 py-2.5">
+      <form id="say" class="border-t border-line bg-ink px-3 py-2.5">
         <div class="mx-auto flex max-w-3xl items-end gap-2">
-          <input id="text" class="field" placeholder="Write a message" aria-label="Message" autocomplete="off" enterkeyhint="send">
-          <button class="btn-primary shrink-0">Send</button>
-        </div>
-        <div class="mx-auto mt-2 max-w-3xl">
-          <button id="chat-model-btn" class="chip" type="button"><span class="text-dim">AI model</span><span class="truncate" id="chat-model-name">…</span><span class="text-accent" id="chat-model-stars"></span><span class="text-dim">▾</span></button>
+          <input id="text" class="field !rounded-full !px-4" placeholder="Message or YouTube link…" autocomplete="off" enterkeyhint="send">
+          <button class="grid size-12 shrink-0 cursor-pointer place-items-center rounded-full bg-accent text-xl text-accent-ink active:scale-95 md:size-11" aria-label="Send"><svg class="size-5 shrink-0" aria-hidden="true"><use href="#i-send"/></svg></button>
         </div>
       </form>
+    </section>
+
+    <!-- JOBS -->
+    <section id="jobs" class="view absolute inset-0 hidden overflow-y-auto overscroll-contain px-3 py-3 md:px-4 md:py-4">
+      <div class="mx-auto grid max-w-7xl grid-cols-[minmax(0,1fr)] items-start gap-3 md:gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] [&>.card]:min-w-0">
+        <!-- queue (first on the phone) -->
+        <div class="card order-1 xl:order-2">
+          <div class="mb-3 flex items-center gap-2">
+            <h3 class="head">Queue</h3>
+            <span id="queue-sum" class="text-xs text-dim"></span>
+            <button id="stop-all" class="btn-danger btn-sm ml-auto" hidden>Stop all</button>
+          </div>
+          <div id="queue" class="flex flex-col gap-3"><p class="hint">Loading…</p></div>
+        </div>
+
+        <!-- new job -->
+        <div class="card order-2 xl:order-1">
+          <h3 class="head mb-4">New video</h3>
+          <div class="mb-4">
+            <label class="label" for="f-kind">What to make</label>
+            <select id="f-kind" class="field font-medium">
+              <option value="gaming">Gaming / stream</option>
+              <option value="long">Long video</option>
+              <option value="short">Short video</option>
+              <option value="clips">Clips from my video</option>
+              <option value="travel">Travel vlog</option>
+            </select>
+            <p id="f-kindhint" class="hint"></p>
+          </div>
+          <form id="jobform" class="grid grid-cols-[minmax(0,1fr)] gap-3.5">
+            <div id="f-linkbox">
+              <label class="label" for="f-url">YouTube link</label>
+              <input id="f-url" class="field" placeholder="Video or live stream link" inputmode="url" autocomplete="off">
+              <div id="f-secbox" class="mt-3 hidden rounded-lg border border-line p-3.5">
+                <div class="flex items-baseline justify-between gap-3">
+                  <span class="label !mb-0">Part of the video</span>
+                  <button type="button" id="s-all" class="text-xs text-accent hidden">Use the whole video</button>
+                </div>
+                <p id="s-title" class="mt-1 truncate text-xs text-dim"></p>
+                <div id="s-box" class="hidden">
+                  <div class="duo mt-2"><i id="s-fill"></i>
+                    <input type="range" id="s-from" min="0" step="10" aria-label="Start of the part">
+                    <input type="range" id="s-to" min="0" step="10" aria-label="End of the part">
+                  </div>
+                  <div class="mt-1 grid grid-cols-2 gap-3">
+                    <label class="text-xs text-dim">Start<input id="s-a" class="field mt-1 text-center" autocomplete="off"></label>
+                    <label class="text-xs text-dim">End<input id="s-b" class="field mt-1 text-center" autocomplete="off"></label>
+                  </div>
+                  <p id="s-say" class="mt-2 text-center text-sm"></p>
+                </div>
+                <input id="f-sec" class="field mt-2 hidden" placeholder="Empty = whole video, or 34:00-44:00" aria-label="Part of the video, start-end" autocomplete="off">
+                <div id="f-onebox" class="mt-3 hidden">
+                  <label class="flex items-center gap-2 text-sm"><input type="checkbox" id="f-one"> Make one short from this part</label>
+                  <p id="f-onehint" class="hint"></p>
+                </div>
+              </div>
+            </div>
+            <div id="f-filebox">
+              <div id="f-donebox" class="mb-3.5 hidden">
+                <label class="label" for="f-done">Video</label>
+                <select id="f-done" class="field"></select>
+                <p class="hint">Videos Chappie edited are cut from the footage without captions, so nothing shows twice.</p>
+              </div>
+              <div id="f-upbox">
+              <label class="label" id="f-filelabel" for="f-file">Video file</label>
+              <input id="f-file" type="file" accept="video/*,.mkv" class="field !py-2 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-line file:px-3 file:py-1.5 file:font-medium file:text-white">
+              <p class="hint">Keep this page open while the video uploads.</p>
+              <div id="f-wholebox" class="mt-3 hidden rounded-lg border border-line p-3.5">
+                <label class="flex items-center gap-2 text-sm"><input type="checkbox" id="f-whole"> Edit this whole video as one short</label>
+                <p id="f-wholehint" class="hint"></p>
+              </div>
+              </div>
+            </div>
+            <div id="f-ownbox" class="hidden grid gap-3.5">
+              <p id="o-about" class="hint !mt-0">For any video you talk in. Footage, captions and data cards are added.</p>
+              <div>
+                <label class="label" for="o-file">Video file</label>
+                <input id="o-file" type="file" accept="video/*,.mkv" class="field !py-2 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-line file:px-3 file:py-1.5 file:font-medium file:text-white">
+              </div>
+              <div id="o-pathbox">
+                <label class="label" for="o-path">Or a folder on the PC</label>
+                <input id="o-path" class="field" placeholder="D:\my video" autocomplete="off">
+                <p class="hint">Several clips are joined in the order of their names (1, 2, 3 …); a short first clip is the hook. A cleaned voice (Auphonic wav / mp3) in the same folder is used by itself.</p>
+              </div>
+              <div id="o-factsbox">
+                <label class="label" for="o-facts">Data for cards <span class="font-normal text-dim">(optional)</span></label>
+                <textarea id="o-facts" rows="4" maxlength="12000" class="field" placeholder="Paste a table or notes: prices, sales, dates, specs, scores …"></textarea>
+                <p class="hint">Shown as small cards beside you. Only figures that stand in your text are used.</p>
+              </div>
+              <div>
+                <label class="label" for="o-names">Names to show <span class="font-normal text-dim">(optional, one per line)</span></label>
+                <textarea id="o-names" rows="3" maxlength="3000" class="field" placeholder="Empty = the AI finds them itself&#10;iPhone 17 Pro&#10;GTA 6=https://youtu.be/ID"></textarea>
+                <p class="hint">Helps when a name is misheard. With a link, that video is the footage.</p>
+              </div>
+              <label class="flex items-center gap-2 text-sm"><input type="checkbox" id="o-sample"> Only a sample of the first minute</label>
+            </div>
+            <div id="f-travelbox" class="hidden grid gap-3">
+              <div>
+                <label class="label" for="f-folder">Folder of clips on the PC</label>
+                <input id="f-folder" class="field" list="f-folders" placeholder="E:\landsdowne" autocomplete="off">
+                <datalist id="f-folders"></datalist>
+                <p class="hint">Cinematic 9:16 shorts: the AI picks the best mountain, ride, road and sunset shots, cut on the music, with slow motion and colour grade. The first scan of a big folder can take an hour or more.</p>
+              </div>
+              <div class="grid grid-cols-2 gap-3">
+                <div><label class="label" for="f-title">Title</label><input id="f-title" class="field" maxlength="40" placeholder="LANSDOWNE" autocomplete="off"></div>
+                <div><label class="label" for="f-sub">Small line</label><input id="f-sub" class="field" maxlength="40" placeholder="Uttarakhand" autocomplete="off"></div>
+              </div>
+              <div>
+                <label class="label" for="f-tstyle">Style</label>
+                <select id="f-tstyle" class="field">
+                  <option value="auto">Auto mix: every short gets a different style</option>
+                  <option value="classic">Classic cinematic: calm, crossfades</option>
+                </select>
+              </div>
+            </div>
+            <div id="f-numrow" class="grid grid-cols-[120px] gap-3">
+              <div>
+                <label class="label" for="f-num">Number of shorts</label>
+                <input id="f-num" class="field text-center" type="number" min="1" max="60" value="3" inputmode="numeric">
+              </div>
+            </div>
+            <div id="f-capbox" class="rounded-lg border border-line p-3.5">
+              <label class="flex cursor-pointer items-center gap-2.5 text-sm font-medium"><input type="checkbox" id="f-caps" checked> Add captions</label>
+              <p class="hint">Turn this off if the video already has captions on it.</p>
+            </div>
+            <div id="f-refbox" class="rounded-lg border border-line p-3.5">
+              <label class="label" for="f-ref">Reference <span class="font-normal text-dim">(optional)</span></label>
+              <input id="f-ref" class="field" placeholder="YouTube Short or Instagram Reel link" inputmode="url" autocomplete="off">
+              <label id="f-refsongbox" class="mt-2.5 hidden items-center gap-2 text-sm"><input type="checkbox" id="f-refsong" checked> Use the song of the reference</label>
+              <p id="f-refhint" class="hint"></p>
+            </div>
+            <div id="f-modelbox">
+              <span class="label">AI model for the edit</span>
+              <button id="f-model-btn" type="button" class="flex w-full cursor-pointer items-center gap-3 rounded-lg border border-line bg-panel2 px-3.5 py-2.5 text-left active:scale-[.99]">
+                <svg class="size-5 text-dim shrink-0" aria-hidden="true"><use href="#i-cpu"/></svg>
+                <span class="min-w-0 flex-1">
+                  <span class="block truncate text-sm font-semibold" id="f-model-name">Default</span>
+                  <span class="block truncate text-xs text-dim" id="f-model-note"></span>
+                </span>
+                <span class="text-sm text-accent" id="f-model-stars"></span><svg class="size-4 text-dim shrink-0" aria-hidden="true"><use href="#i-drop"/></svg>
+              </button>
+            </div>
+            <details id="f-more" class="rounded-lg border border-line">
+              <summary class="flex cursor-pointer items-center gap-2 px-3.5 py-3 text-sm"><svg class="chev size-4 text-dim transition shrink-0" aria-hidden="true"><use href="#i-chev"/></svg> More options <span class="text-xs text-dim">edit, channel name</span></summary>
+              <div class="grid gap-3 border-t border-line p-3.5 md:grid-cols-2">
+                <div class="md:col-span-2">
+                  <label class="label" for="f-crop">Edit</label>
+                  <select id="f-crop" class="field">
+                    <option value="auto-pro">Pro: full edit for gaming and talking videos</option>
+                    <option value="action-pro">Action scenes: fights, gunfights, cutscenes</option>
+                    <option value="clean">Clean: captions and light effects</option>
+                    <option value="raw">Raw clips: no captions, no effects</option>
+                  </select>
+                </div>
+                <div class="md:col-span-2">
+                  <label class="label" for="f-wm">Channel name</label>
+                  <input id="f-wm" class="field" placeholder="Empty = the link's own channel; none for a file" autocomplete="off">
+                </div>
+              </div>
+            </details>
+            <div id="f-brollbox" class="hidden rounded-lg border border-line p-3.5">
+              <label class="flex items-center gap-2 text-sm"><input type="checkbox" id="f-brollon" checked> Add b-roll</label>
+              <textarea id="f-broll" rows="3" class="field mt-2" placeholder="Empty = the AI searches YouTube itself&#10;Or your own links, one per line:&#10;Iron Man suit=https://youtu.be/ID?t=40"></textarea>
+              <p class="hint">Footage of what you talk about. Only for talking videos. <b>?t=40</b> starts it at 40 seconds.</p>
+            </div>
+            <button id="f-go" class="btn-primary w-full !py-3.5 text-base">Make shorts</button>
+            <div id="f-barbox" class="hidden h-2 overflow-hidden rounded-full bg-panel2"><div id="f-bar" class="h-full w-0 rounded-full bg-accent transition-all"></div></div>
+            <p id="f-note" class="hint !mt-0 text-center">Jobs run one at a time. New ones wait in the queue.</p>
+          </form>
+        </div>
+
+        <!-- log -->
+        <div class="card order-3 flex flex-col xl:order-4">
+          <div class="mb-2 flex items-center gap-2">
+            <h3 class="head">Live log</h3>
+            <label class="ml-auto flex items-center gap-1.5 text-xs text-dim"><input type="checkbox" id="log-follow" checked> Follow</label>
+          </div>
+          <select id="log-pick" class="field mb-2 !py-2 !text-sm"></select>
+          <pre id="logbox" class="log h-72 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-ink p-3 text-dim md:h-[420px]">Pick a job to see its log.</pre>
+        </div>
+
+        <!-- history -->
+        <div class="card order-4 xl:order-3">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="head">Recent jobs</h3>
+            <button id="clear-hist" class="btn-ghost btn-sm" hidden>Clear history</button>
+          </div>
+          <div id="history" class="divide-y divide-line text-sm"><p class="hint">Loading…</p></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SHORTS -->
+    <section id="shorts" class="view absolute inset-0 hidden overflow-y-auto overscroll-contain px-3 py-3 md:px-4 md:py-4">
+      <div id="folders" class="mx-auto flex max-w-5xl flex-col gap-3"><p class="hint">Loading…</p></div>
     </section>
   </main>
 </div>
@@ -356,7 +329,7 @@
     <div class="mx-auto mt-2.5 h-1 w-10 rounded-full bg-line md:hidden"></div>
     <div class="flex items-center gap-2 px-5 pb-2 pt-3">
       <h3 id="sheet-title" class="text-base font-bold">Choose a model</h3>
-      <button id="sheet-close" class="ml-auto grid size-8 cursor-pointer place-items-center rounded-full bg-panel2 text-dim">✕</button>
+      <button id="sheet-close" class="ml-auto grid size-8 cursor-pointer place-items-center rounded-full bg-panel2 text-dim" aria-label="Close"><svg class="size-4 shrink-0" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
     <p id="sheet-sub" class="px-5 text-xs text-dim"></p>
     <div id="sheet-list" class="flex flex-col gap-2.5 overflow-y-auto overscroll-contain px-4 py-3"></div>
@@ -368,7 +341,7 @@
 <div id="confirm" class="fixed inset-0 z-40 hidden items-end justify-center bg-black/70 md:items-center" data-overlay>
   <div class="sheet-in w-full rounded-t-3xl border border-bad/40 bg-panel p-5 pb-[max(20px,env(safe-area-inset-bottom))] md:max-w-md md:rounded-3xl">
     <div class="flex items-start gap-3">
-      <div class="grid size-11 shrink-0 place-items-center rounded-full bg-bad/15 text-xl">⚠️</div>
+      <div class="grid size-11 shrink-0 place-items-center rounded-full bg-bad/10 text-bad"><svg class="size-5 shrink-0" aria-hidden="true"><use href="#i-alert"/></svg></div>
       <div>
         <h3 id="c-title" class="text-lg font-bold">Stop?</h3>
         <p id="c-body" class="mt-1 text-sm leading-relaxed text-dim"></p>
@@ -395,23 +368,25 @@
 <!-- player -->
 <div id="player" class="fixed inset-0 z-50 hidden place-items-center bg-black">
   <video controls playsinline class="max-h-dvh max-w-full"></video>
-  <button id="close" class="absolute right-3 top-[max(12px,env(safe-area-inset-top))] grid size-10 cursor-pointer place-items-center rounded-full bg-white/15 text-lg backdrop-blur">✕</button>
+  <button id="close" class="absolute right-3 top-[max(12px,env(safe-area-inset-top))] grid size-10 cursor-pointer place-items-center rounded-full bg-white/15 text-lg backdrop-blur" aria-label="Close"><svg class="size-5 shrink-0" aria-hidden="true"><use href="#i-x"/></svg></button>
 </div>
 
 <!-- toast -->
 <div id="toast" class="pointer-events-none fixed inset-x-0 bottom-[calc(76px+env(safe-area-inset-bottom))] z-50 hidden justify-center px-4 md:bottom-6">
-  <div id="toast-text" class="fade-in max-w-md rounded-xl border border-line bg-panel2 px-4 py-3 text-sm shadow-2xl"></div>
+  <div id="toast-text" class="fade-in max-w-md rounded-2xl border border-line bg-panel2 px-4 py-3 text-sm shadow-2xl"></div>
 </div>
 
 <script>
 const $ = (s) => document.querySelector(s);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const icon = (name, cls) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), u = document.createElementNS("http://www.w3.org/2000/svg", "use"); s.setAttribute("class", (cls || "size-4") + " shrink-0"); s.setAttribute("aria-hidden", "true"); u.setAttribute("href", "#i-" + name); s.append(u); return s; };
+const button = (cls, name, text) => { const b = el("button", cls); b.append(icon(name)); if (text) b.append(el("span", "", text)); return b; };
 const OVERLAYS = { login: "grid", player: "grid", sheet: "flex", confirm: "flex", toast: "flex" };
 const show = (node, on) => {
   node.classList.toggle("hidden", !on);
   if (OVERLAYS[node.id]) node.classList.toggle(OVERLAYS[node.id], on);
 };
-let lastId = 0, timer = null, thinkEl = null, tab = "create", src = "gaming", models = [], skills = {}, state = null;
+let lastId = 0, timer = null, thinkEl = null, tab = "chat", src = "gaming", models = [], skills = {}, state = null;
 let chatModel = "", editModel = "", logId = "", logTimer = null, toastTimer = null;
 
 function toast(text, bad) {
@@ -565,13 +540,12 @@ const STAGES = { download: "Downloading the video", action: "Gemma is watching f
 function mins(sec) { const m = Math.round(sec / 60); return m < 1 ? "under 1 min" : m < 60 ? m + " min" : Math.floor(m / 60) + " h " + (m % 60) + " min"; }
 function stageText(p) { return !p ? "Starting…" : p.stage === "long" ? (p.what || "Editing") : p.stage === "clip" ? `Short ${p.clip} of ${p.total}` : STAGES[p.stage] || "Working"; }
 function bar(percent) {
-  const b = el("div", "h-2 overflow-hidden rounded-full bg-ink"), f = el("div", "h-full rounded-full bg-accent transition-all");
+  const b = el("div", "h-1.5 overflow-hidden rounded-full bg-line"), f = el("div", "h-full rounded-full bg-accent transition-all");
   f.style.width = Math.max(3, percent || 0) + "%"; b.append(f); return b;
 }
-const many = (n) => n + (n === 1 ? " short" : " shorts");
 function sourceName(s) { return (s || "").split(/[\\/]/).pop() || s; }
 function ago(ts) { const s = Date.now() / 1000 - ts; return s < 90 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 86400 ? Math.round(s / 3600) + " h ago" : new Date(ts * 1000).toLocaleDateString(); }
-const KIND = { face: "Talking video", "face-clean": "Talking video", blur: "Gaming", auto: "Gaming", "auto-pro": "Full edit", "action-pro": "Action scenes", clean: "Simple edit", "auto-full": "Gaming", "auto-clean": "Gaming", action: "Action scenes", long: "Long video", travel: "Travel shorts", raw: "No edit" };
+const KIND = { face: "Talking head", "face-clean": "Talking head (clean)", blur: "Full frame", auto: "Gaming", "auto-pro": "Pro", "action-pro": "Action scenes", clean: "Clean", "auto-full": "Gaming (+ cards)", "auto-clean": "Gaming (clean)", action: "Gaming (action scenes)", long: "Long video", travel: "Travel vlog (cinematic)", raw: "Raw clips" };
 
 async function stopJob(job) {
   const running = job && job.state === "running";
@@ -600,7 +574,7 @@ async function retryJob(j) {
 }
 $("#clear-hist").onclick = async () => {
   const ok = await ask("Clear job history?",
-    "All finished, failed and stopped jobs are removed from the list, with their logs, and stopped jobs can no longer be resumed. Your shorts videos are NOT deleted. Running and queued jobs stay. This cannot be undone.",
+    "All finished, failed and stopped jobs are removed from the list, with their log files, and stopped jobs can no longer be resumed. Your shorts videos are NOT deleted. Running and queued jobs stay. This cannot be undone.",
     "Clear history");
   if (!ok) return;
   try { const r = await api("/api/clear-history", {}); toast(r.reply); poll(); }
@@ -608,13 +582,13 @@ $("#clear-hist").onclick = async () => {
 };
 
 function jobCard(j, running) {
-  const c = el("div", "rounded-2xl border p-3.5 " + (running ? "border-accent/40 bg-accent/[.06]" : "border-line bg-panel2"));
+  const c = el("div", "rounded-lg border border-line bg-panel2 p-3.5");
   const top = el("div", "flex items-start gap-2.5");
-  top.append(el("span", "mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide " +
-    (running ? "bg-accent text-accent-ink" : "bg-line text-dim"), running ? "Making" : "In line"));
+  top.append(el("span", "mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium " +
+    (running ? "bg-accent/15 text-accent" : "bg-line text-dim"), running ? "Running" : "Waiting"));
   const info = el("div", "min-w-0 flex-1");
   info.append(el("div", "truncate text-sm font-semibold", (j.label || sourceName(j.source))),
-    el("div", "mt-0.5 truncate text-xs text-dim", [j.crop === "long" ? "1 video" : many(j.num_clips), (j.short ? "Short video" : KIND[j.crop] || "Gaming") + (j.reference ? " + reference" : ""), j.model].filter(Boolean).join(" · ")));
+    el("div", "mt-0.5 truncate text-xs text-dim", [j.crop === "long" ? "1 video" : j.num_clips + " shorts", (j.short ? "Short video" : KIND[j.crop] || "Gaming") + (j.reference ? " + reference" : ""), j.model].filter(Boolean).join(" · ")));
   top.append(info); c.append(top);
   if (running) {
     const p = j.progress, box = el("div", "mt-3");
@@ -628,8 +602,8 @@ function jobCard(j, running) {
     c.append(box);
   } else c.append(el("p", "mt-2 text-xs text-dim", "Starts when the current run finishes."));
   const acts = el("div", "mt-3 grid grid-cols-2 gap-2");
-  const logBtn = el("button", "btn-ghost btn-sm", "Log"); logBtn.onclick = () => openLog(j.id);
-  const stop = el("button", "btn-danger btn-sm", running ? "Stop" : "Remove"); stop.onclick = () => stopJob(j);
+  const logBtn = button("btn-ghost btn-sm", "log", "Log"); logBtn.onclick = () => openLog(j.id);
+  const stop = button("btn-danger btn-sm", running ? "stop" : "x", running ? "Stop" : "Remove"); stop.onclick = () => stopJob(j);
   acts.append(logBtn, stop); c.append(acts);
   return c;
 }
@@ -642,23 +616,22 @@ function renderJobs(s) {
   running.forEach((j) => q.append(jobCard(j, true)));
   queued.forEach((j) => q.append(jobCard(j, false)));
   if (s.external.busy) {
-    const c = el("div", "rounded-xl border border-line bg-panel2 p-3.5");
+    const c = el("div", "rounded-2xl border border-line bg-panel2 p-3.5");
     const top = el("div", "flex items-start gap-2.5");
     const info = el("div", "min-w-0 flex-1");
     info.append(el("div", "text-sm font-semibold", "Run outside Chappie"), el("div", "mt-0.5 text-xs text-dim", "Started from a .bat or a terminal. Stop it there."));
-    top.append(el("span", "mt-0.5 shrink-0 rounded-full bg-line px-2 py-0.5 text-[10px] font-bold tracking-wide text-dim", "On the PC"), info);
+    top.append(el("span", "mt-0.5 shrink-0 rounded-full bg-line px-2 py-0.5 text-[11px] font-medium text-dim", "On the PC"), info);
     c.append(top);
     const p = s.external.progress;
     if (p) { const box = el("div", "mt-3"); box.append(bar(p.percent), el("div", "mt-1.5 text-xs", p.percent + "% · " + stageText(p))); c.append(box); }
     if (s.external.line) c.append(el("div", "log mt-1 truncate text-[11px] text-dim", s.external.line));
-    const logBtn = el("button", "btn-ghost btn-sm mt-3 w-full", "Log"); logBtn.onclick = () => openLog("ext");
+    const logBtn = button("btn-ghost btn-sm mt-3 w-full", "log", "Log"); logBtn.onclick = () => openLog("ext");
     c.append(logBtn); q.append(c);
   }
-  if (s.watching) q.append(el("p", "hint", "Watching the OBS folder: every new recording becomes shorts."));
+  if (s.watching) q.append(el("p", "hint", "Watching the OBS folder: every new replay or recording becomes shorts."));
   if (!q.children.length) {
-    const empty = el("div", "card text-center !py-8");
-    const make = el("button", "btn-primary mt-4", "Create a video"); make.onclick = () => open("create");
-    empty.append(el("p", "text-sm text-dim", "Nothing is being made right now."), make);
+    const empty = el("div", "py-6 text-center");
+    empty.append(icon("pulse", "mx-auto size-7 text-dim/60"), el("p", "mt-2 text-sm text-dim", "Nothing is running."));
     q.append(empty);
   }
   $("#queue-sum").textContent = s.jobs.length ? `${running.length} running · ${queued.length} waiting` : "";
@@ -666,32 +639,33 @@ function renderJobs(s) {
 
   const h = $("#history"); h.textContent = "";
   const colors = { completed: "bg-ok/15 text-ok", failed: "bg-bad/15 text-bad", cancelled: "bg-line text-dim" };
-  const icons = { completed: "✓", failed: "✕", cancelled: "■" };
+  const icons = { completed: "✓", failed: "✕", cancelled: "■" }, signs = { completed: "check", failed: "x", cancelled: "stop" };
   for (const j of s.history) {
     const row = el("div", "flex w-full items-center gap-2 py-3");
     const open = el("button", "flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left");
-    open.append(el("span", "grid size-8 shrink-0 place-items-center rounded-full text-sm font-bold " + (j.interrupted ? "bg-accent/15 text-accent" : colors[j.state] || "bg-line text-dim"), j.interrupted ? "⏸" : icons[j.state] || "?"));
+    const sign = el("span", "grid size-8 shrink-0 place-items-center rounded-full " + (j.interrupted ? "bg-accent/15 text-accent" : colors[j.state] || "bg-line text-dim"));
+    sign.append(icon(j.interrupted ? "pause" : signs[j.state] || "stop")); open.append(sign);
     const info = el("div", "min-w-0 flex-1");
     info.append(el("div", "truncate", (j.label || sourceName(j.source))),
-      el("div", "truncate text-xs text-dim", [j.state === "completed" ? (j.crop === "long" ? "video ready" : many(j.made) + " ready") : (j.interrupted ? "interrupted" : j.state === "cancelled" ? "stopped" : j.state) + (j.resume ? ` at ${j.resume.done}/${j.resume.total}` : ""), j.model, ago(j.updated)].filter(Boolean).join(" · ")));
+      el("div", "truncate text-xs text-dim", [j.state === "completed" ? j.made + " shorts made" : (j.interrupted ? "interrupted" : j.state) + (j.resume ? ` at ${j.resume.done}/${j.resume.total}` : ""), j.model, ago(j.updated)].filter(Boolean).join(" · ")));
     if (j.error && !j.interrupted) info.append(el("div", "truncate text-xs text-bad", j.error));
     open.append(info);
     open.onclick = () => openLog(j.id);
     row.append(open);
     if (j.state !== "completed") {
       if (j.resume) {
-        const go = el("button", "btn-ghost btn-sm shrink-0 !text-accent", "Resume");
+        const go = button("btn-ghost btn-sm shrink-0 !text-accent", "play", "Resume");
         go.onclick = () => { go.disabled = true; resumeJob(j); };
         row.append(go);
       }
-      const again = el("button", "btn-ghost btn-sm shrink-0", "Start over");
+      const again = button("btn-ghost btn-sm shrink-0", "redo", j.resume ? "" : "Retry");
       again.title = "Start over"; again.setAttribute("aria-label", "Start over");
       again.onclick = () => retryJob(j);
       row.append(again);
     }
     h.append(row);
   }
-  if (!h.children.length) h.append(el("p", "hint", "Nothing here yet."));
+  if (!h.children.length) h.append(el("p", "hint", "No finished jobs yet."));
   $("#clear-hist").hidden = !s.history.length;
 
   const pickSel = $("#log-pick");
@@ -727,60 +701,22 @@ async function loadLog() {
   const live = state && (state.jobs.some((j) => j.id === logId && j.state === "running") || (logId === "ext" && state.external.busy));
   if (tab === "jobs" && live) logTimer = setTimeout(loadLog, 3000);
 }
-function openLog(id, quiet) { logId = id; if (!quiet) $("#logwrap").open = true; $("#log-pick").value = id; loadLog(); if (!quiet) $("#logbox").scrollIntoView({ behavior: "smooth", block: "center" }); }
+function openLog(id, quiet) { logId = id; $("#log-pick").value = id; loadLog(); if (!quiet) $("#logbox").scrollIntoView({ behavior: "smooth", block: "center" }); }
 $("#log-pick").onchange = (e) => openLog(e.target.value, true);
 
-// ---------------------------------------------------------------- create: 1 what, 2 the video, 3 check and start
-const TASKS = [
-  { id: "shorts", kind: "gaming", icon: "many", title: "Shorts from a stream", text: "Several upright shorts from a gaming stream or video.", step: "Add the stream or video" },
-  { id: "one", kind: "gaming", icon: "one", title: "One short from a stream", text: "The funniest moments joined into one short.", step: "Add the stream or video" },
-  { id: "short", kind: "short", icon: "phone", title: "Edit my short video", text: "You talk to the camera, up to 3 minutes. All of it is kept.", step: "Add your video" },
-  { id: "long", kind: "long", icon: "wide", title: "Edit my long video", text: "You talk to the camera, wide video for YouTube. Only long silences go.", step: "Add your video" },
-  { id: "clips", kind: "clips", icon: "cut", title: "Shorts from my long video", text: "The best moments of a finished video become shorts.", step: "Choose the video" },
-  { id: "travel", kind: "travel", icon: "hill", title: "Travel shorts", text: "Cinematic shorts from a folder of travel clips, cut to music.", step: "Choose the clips" },
-];
-let task = TASKS[0], from = "link";
-const isOne = () => task.id === "one", isOwn = () => src === "long" || src === "short";
-for (const t of TASKS) {
-  const b = el("button", "task"), words = el("span", "min-w-0");
-  b.type = "button"; b.dataset.task = t.id; b.setAttribute("role", "radio");
-  b.innerHTML = `<svg aria-hidden="true"><use href="#i-${t.icon}"/></svg>`;
-  words.append(el("span", "block text-[15px] font-semibold", t.title), el("span", "mt-0.5 block text-[13px] leading-snug text-dim", t.text));
-  b.append(words); b.onclick = () => { setTask(t.id); if (innerWidth < 640) $("#jobform").scrollIntoView({ behavior: "smooth" }); }; $("#tasks").append(b);
-}
-// a <select> shown as a few buttons with one line of explanation each
-for (const box of document.querySelectorAll(".choices")) {
-  const list = $("#" + box.dataset.for);
-  box.setAttribute("role", "radiogroup");
-  for (const o of list.options) {
-    const b = el("button", "choice"); b.type = "button"; b.setAttribute("role", "radio"); b.dataset.value = o.value;
-    b.append(el("span", "block text-sm font-medium", o.text), el("span", "block text-xs leading-snug text-dim", o.dataset.hint));
-    b.onclick = () => { list.value = o.value; list.dispatchEvent(new Event("change")); };
-    box.append(b);
-  }
-  const paint = () => box.querySelectorAll("button").forEach((b) => b.setAttribute("aria-checked", b.dataset.value === list.value));
-  list.addEventListener("change", paint); paint();
-}
-function setTask(id) {
-  task = TASKS.find((t) => t.id === id);
-  if (isOne()) { $("#f-crop").value = "auto-pro"; $("#f-crop").dispatchEvent(new Event("change")); }
-  $("#f-kind").value = task.kind; $("#f-kind").onchange();
-}
-function setFrom(where) { from = where; $("#f-kind").onchange(); }
-document.querySelectorAll("[data-src]").forEach((b) => b.onclick = () => setFrom(b.dataset.src));
-document.querySelectorAll("[data-num]").forEach((b) => b.onclick = () => { $("#f-num").value = shortsWanted(+b.dataset.num); review(); });
-const shortsWanted = (more = 0) => Math.max(1, Math.min(60, (Math.round(+$("#f-num").value) || 3) + more));
+// ---------------------------------------------------------------- new job form
+const KINDS = { gaming: "Shorts from a stream or video. Paste a link or pick a file.", long: "Your whole wide video, fully edited. Your words are never cut.",
+                short: "Your whole video as one short, up to 3 minutes. Nothing is cut out.", clips: "The best moments of a longer video become shorts.", travel: "Cinematic shorts from a folder of travel clips." };
 $("#f-kind").onchange = () => {
   src = $("#f-kind").value;
-  if (task.kind !== src) task = TASKS.find((t) => t.kind === src);
-  const own = isOwn(), travel = src === "travel", cut = src === "gaming" || src === "clips";
-  document.querySelectorAll("[data-task]").forEach((b) => b.setAttribute("aria-checked", b.dataset.task === task.id));
-  document.querySelectorAll("[data-src]").forEach((b) => { b.setAttribute("role", "radio"); b.setAttribute("aria-checked", b.dataset.src === from); });
-  $("#f-step2").textContent = task.step;
-  show($("#f-srcbox"), src === "gaming"); show($("#f-linkbox"), src === "gaming" && from === "link"); show($("#f-filebox"), src === "clips" || src === "gaming" && from === "file");
-  show($("#f-travelbox"), travel); show($("#f-ownbox"), own); show($("#o-factsbox"), own); show($("#o-samplebox"), own); show($("#o-pathbox"), src === "long");
-  show($("#f-numrow"), !own && !isOne()); show($("#f-cropbox"), cut && !isOne()); show($("#f-wmbox"), cut); show($("#f-modelbox"), cut); show($("#f-donebox"), false);
-  note(NOTE); showUpload(); showBroll(); showRef(); showOne();
+  const own = src === "long" || src === "short", travel = src === "travel", cut = src === "gaming" || src === "clips";
+  $("#f-kindhint").textContent = KINDS[src];
+  show($("#f-linkbox"), src === "gaming"); show($("#f-filebox"), cut);
+  show($("#f-travelbox"), travel); show($("#f-ownbox"), own); show($("#o-factsbox"), own); show($("#o-pathbox"), src === "long"); show($("#o-about"), src === "long");
+  show($("#f-numrow"), !own); show($("#f-modelbox"), cut); show($("#f-more"), cut); show($("#f-donebox"), false);
+  $("#f-filelabel").textContent = src === "gaming" ? "Or a video file" : "Video file";
+  $("#f-go").textContent = own ? "Edit my video" : "Make shorts";
+  showUpload(); showBroll(); showRef(); showWhole(); showOne();
   if (travel) loadTravelFolders();
   if (src === "clips") loadFinished();
 };
@@ -791,111 +727,61 @@ async function loadFinished() {
     for (const v of d.videos) l.append(new Option(v.name, v.id));
     l.append(new Option("Another video (upload it)", ""));
     if (was && [...l.options].some((o) => o.value === was)) l.value = was;
-    if (wantUpload) { l.value = ""; wantUpload = false; }
     show($("#f-donebox"), src === "clips" && d.videos.length > 0);
   } catch (err) { l.textContent = ""; }
   showUpload();
 }
-function showUpload() { show($("#f-upbox"), src !== "clips" || !$("#f-done").value); review(); }
+function showUpload() { show($("#f-upbox"), src !== "clips" || !$("#f-done").value); }
 $("#f-done").onchange = showUpload;
-function showBroll() { show($("#f-brollbox"), (src === "gaming" || src === "clips") && $("#f-crop").value === "auto-pro" && !isOne()); }
+function showBroll() { show($("#f-brollbox"), (src === "gaming" || src === "clips") && $("#f-crop").value === "auto-pro"); }
+const hasEdit = () => src !== "travel" && (src === "long" || src === "short" || $("#f-crop").value !== "raw");  // travel shorts and raw clips have no captions to turn off
 function showRef() {
+  show($("#f-capbox"), hasEdit());
   const travel = src === "travel", own = src === "long" || src === "short";
   show($("#f-refbox"), travel || own || $("#f-crop").value !== "raw");  // raw clips have no edit to style
   $("#f-refsongbox").classList.toggle("flex", travel); $("#f-refsongbox").classList.toggle("hidden", !travel);
   $("#f-refhint").textContent = own ? "Its way of editing is used first. Empty = a new mix for every video." : travel ? "Your clips follow its cuts, layout and colours."
     : "Its captions, colours and energy are copied.";
 }
-// "One short": a picked part of a link (its best moments joined), or a whole file of up to 3 minutes
-const PART_ONE = 1200, SHORT_MAX = 181;
-function showOne() {
-  $("#f-one").checked = isOne() && src === "gaming" && from === "link";
-  $("#f-whole").checked = isOne() && src === "gaming" && from === "file";
-  review();
+// a file for the Pro edit: the best moments of it, or all of it as one short (up to 3 minutes)
+let fileSeconds = 0;
+function showWhole() {
+  const can = src === "gaming" && !!$("#f-file").files[0] && $("#f-crop").value === "auto-pro", long = fileSeconds > 181;
+  if (!can || long) $("#f-whole").checked = false;
+  $("#f-whole").disabled = long;
+  show($("#f-wholebox"), can);
+  $("#f-wholehint").textContent = long ? `This video is ${(fileSeconds / 60).toFixed(1)} minutes long. One short can be up to 3 minutes: the best moments are picked instead.`
+    : $("#f-whole").checked ? "Nothing is cut out. A wide gaming video gets the facecam on top and the gameplay below." : "Off = the best moments are picked.";
+  if (src !== "long" && src !== "short") show($("#f-numrow"), !$("#f-whole").checked);
 }
-$("#f-sec").oninput = () => review();
-// length and shape of a picked file, read in the browser: a wrong choice is seen before anything is uploaded
-const facts = {};
-function readFile(id) {
-  facts[id] = null; review();
-  const file = $(id).files[0]; if (!file) return;
+// a picked part of a link: many shorts, or its best moments joined into one
+const PART_ONE = 1200;
+function showOne() {
+  const part = $("#f-sec").value, can = src === "gaming" && !!part && $("#f-crop").value === "auto-pro";
+  const long = can && partLen > 0 && ends()[1] - ends()[0] > PART_ONE;
+  if (!can || long) $("#f-one").checked = false;
+  $("#f-one").disabled = long;
+  show($("#f-onebox"), can);
+  $("#f-onehint").textContent = long ? "Pick up to 20 minutes for this." : $("#f-one").checked ? "The most entertaining moments are joined, 20 seconds to 1 minute." : "Off = separate shorts.";
+  if (src !== "long" && src !== "short") show($("#f-numrow"), !$("#f-one").checked && !$("#f-whole").checked);
+}
+$("#f-one").onchange = showOne;
+$("#f-sec").oninput = showOne;
+$("#f-whole").onchange = showWhole;
+$("#f-file").onchange = () => {
+  fileSeconds = 0; $("#f-whole").checked = false; showWhole();
+  const file = $("#f-file").files[0]; if (!file) return;
   const v = document.createElement("video"), link = URL.createObjectURL(file);
   v.preload = "metadata";
-  v.onloadedmetadata = () => { if ($(id).files[0] === file && isFinite(v.duration)) { facts[id] = { seconds: v.duration, wide: v.videoWidth > v.videoHeight, known: v.videoWidth > 0 }; review(); } URL.revokeObjectURL(link); };
-  v.onerror = () => URL.revokeObjectURL(link);  // a type the browser cannot read: the PC checks it
+  v.onloadedmetadata = () => { if ($("#f-file").files[0] === file && isFinite(v.duration)) { fileSeconds = v.duration; showWhole(); } URL.revokeObjectURL(link); };
+  v.onerror = () => URL.revokeObjectURL(link);  // a type the browser cannot read: the PC checks the length
   v.src = link;
-}
-for (const id of ["#f-file", "#o-file"]) $(id).onchange = () => readFile(id);
-
-// what is sent as the part: "One short" always names one, also when all of a video of up to 20 minutes is used
-const partSent = () => $("#f-sec").value.trim() || (isOne() && partLen > 0 && partLen <= PART_ONE ? `${clock(0)}-${clock(partLen)}` : "");
-const long = (sec) => sec < 60 ? Math.round(sec) + " s" : spoken(sec);
-/** Everything the job will do, in words. stop = why it can not start yet, warn = it can, but look first. */
-function check() {
-  const own = isOwn(), file = $(own ? "#o-file" : "#f-file").files[0], f = facts[own ? "#o-file" : "#f-file"], n = shortsWanted();
-  const link = src === "gaming" && from === "link", url = $("#f-url").value.trim();
-  const out = { get: "", from: "", look: "", name: "", stop: "", warn: "", fix: null };
-  const go = (label, id) => ({ label, run: () => { moveFile(id); setTask(id); } });
-  out.get = src === "long" ? "1 wide video, fully edited" : src === "short" ? "1 upright video, fully edited, nothing cut out"
-    : isOne() ? (link ? "1 upright short, 20 seconds to 1 minute" : "1 upright short of the whole video") : `${n} separate upright short${n > 1 ? "s" : ""}`;
-  if (own && $("#o-sample").checked) out.get += " (first minute only)";
-  if (src !== "travel" && !own) {
-    out.look = isOne() ? "Full edit" : $("#f-crop").selectedOptions[0].text;
-    out.name = $("#f-wm").value.trim() || (link ? "The link's own channel" : "None");
-  }
-  if (src === "travel") {
-    out.from = $("#f-folder").value.trim(); out.look = $("#f-tstyle").selectedOptions[0].text;
-    if (!out.from) out.stop = "Type or pick the folder of clips.";
-  } else if (link) {
-    const part = $("#f-sec").value.trim(), live = partState === "live";
-    out.from = !url ? "" : (partTitle || url) + (part ? `, ${part}` : partLen ? ", the whole video" : "");
-    if (!url) out.stop = "Paste a YouTube link.";
-    else if (isOne() && partState === "reading") out.stop = "Reading the video's length.";
-    else if (isOne() && live) { out.stop = "This stream is still live. One short needs a stream that has ended."; out.fix = { label: "Make several shorts instead", run: () => setTask("shorts") }; }
-    else if (isOne() && partLen > 0 && ends()[1] - ends()[0] > PART_ONE) out.stop = "Pick the part you want with the slider, up to 20 minutes.";
-    else if (isOne() && !partSent()) out.stop = "Write the part you want, for example 34:00-44:00.";
-    else if (live) out.warn = "This stream is live. It is recorded from now on.";
-    const id = (url.match(/(?:v=|be\/|live\/|shorts\/)([\w-]{11})/) || [])[1];
-    if (!out.stop && !out.warn && id && state && state.jobs.some((j) => j.source.includes(id))) out.warn = "This video is already in Progress. Starting again makes a second set.";
-  } else if (src === "clips" && $("#f-done").value) out.from = $("#f-done").selectedOptions[0].text;
-  else if (src === "long" && !file && $("#o-path").value.trim()) out.from = $("#o-path").value.trim();
-  else {
-    out.from = file ? file.name + (f ? `, ${long(f.seconds)}` : "") : "";
-    if (!file) out.stop = "Pick a video file.";
-    else if (f && isOne() && f.seconds > SHORT_MAX) { out.stop = "This file is longer than 3 minutes, too long for one short."; out.fix = go("Pick the best moments as shorts", "shorts"); }
-    else if (f && src === "short" && f.seconds > SHORT_MAX) { out.stop = "This video is longer than 3 minutes, too long for a short."; out.fix = f.known && f.wide ? go("Edit it as a long video", "long") : go("Cut shorts from it", "clips"); }
-    else if (f && f.known && src === "short" && f.wide) { out.warn = "This is a wide video. A short is upright, so the sides are cut off."; out.fix = go("Edit it as a long video", "long"); }
-    else if (f && f.known && src === "long" && !f.wide) { out.warn = "This is an upright video, but a long video comes out wide."; if (f.seconds <= SHORT_MAX) out.fix = go("Edit it as a short", "short"); }
-  }
-  return out;
-}
-// the picked file goes along when another kind of video is chosen
-function moveFile(id) {
-  const was = isOwn() ? "#o-file" : "#f-file", will = id === "long" || id === "short" ? "#o-file" : "#f-file";
-  if (will === was || !$(was).files[0]) return;
-  const t = new DataTransfer(); t.items.add($(was).files[0]);
-  $(will).files = t.files; facts[will] = facts[was]; $(was).value = ""; facts[was] = null;
-  if (id !== "long" && id !== "short") { from = "file"; if (id === "clips") wantUpload = true; }
-}
-let wantUpload = false;
-function review() {
-  const c = check(), box = $("#r-list"); box.textContent = "";
-  for (const [k, v] of [["You get", c.get], ["From", c.from || "Nothing chosen yet"], ["Editing", c.look], ["Channel name", c.name]]) {
-    if (!v) continue;
-    const row = el("div"); row.append(el("dt", "text-xs text-dim", k), el("dd", "mt-0.5 break-words text-sm font-medium" + (k === "From" && !c.from ? " text-dim" : ""), v)); box.append(row);
-  }
-  const text = c.stop || c.warn; $("#r-warn").textContent = text; show($("#r-warn"), !!text);
-  show($("#r-fix"), !!c.fix); $("#r-fix").onclick = c.fix ? c.fix.run : null; $("#r-fix").textContent = c.fix ? c.fix.label : "";
-  if (!c.stop && $("#f-note").classList.contains("!text-bad")) note(NOTE);
-  if (!$("#f-go").disabled) $("#f-go").textContent = isOwn() ? "Edit my video" : isOne() ? "Make 1 short" : `Make ${shortsWanted()} short${shortsWanted() > 1 ? "s" : ""}`;
-  return c;
-}
-for (const kind of ["input", "change"]) $("#jobform").addEventListener(kind, () => review());
-$("#f-crop").onchange = () => { showBroll(); showRef(); showOne(); };
+};
+$("#f-crop").onchange = () => { showBroll(); showRef(); showWhole(); showOne(); };
 
 // part of the video: the link's length comes from the PC, two thumbs pick start and end. #f-sec holds what is sent ("" = all of it)
 const PART_MIN = 60;
-let partLen = 0, partUrl = "", partTitle = "", partState = "", partTimer;  // partState: "" | reading | live | unknown | ready
+let partLen = 0, partUrl = "", partTimer;
 const clock = (t) => { t = Math.round(t); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = String(t % 60).padStart(2, "0"); return h || partLen >= 3600 ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`; };
 const spoken = (t) => { const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = Math.round(t % 60); return [h && h + " h", m && m + " min", s && !h && s + " s"].filter(Boolean).join(" ") || "0 s"; };
 function setPart(a, b, moved) {
@@ -930,23 +816,22 @@ for (const id of ["#s-a", "#s-b"]) $(id).onkeydown = (e) => { if (e.key === "Ent
 async function loadPart() {
   const url = $("#f-url").value.trim();
   if (url === partUrl) return;
-  partUrl = url; partLen = 0; partTitle = ""; $("#f-sec").value = "";
+  partUrl = url; partLen = 0; $("#f-sec").value = ""; showOne();
   show($("#s-box"), false); show($("#s-all"), false); show($("#f-sec"), false);
   const yes = /youtu\.?be/i.test(url);
-  show($("#f-secbox"), yes); partState = yes ? "reading" : ""; review();
+  show($("#f-secbox"), yes);
   if (!yes) return;
   $("#s-title").textContent = "Reading the video's length…";
   let d = null;
   try { d = await api("/api/video-length?url=" + encodeURIComponent(url)); } catch (err) {}
   if (url !== partUrl) return;  // another link was pasted meanwhile
-  if (d && d.live) { $("#s-title").textContent = "Live right now"; partState = "live"; return review(); }
-  if (!d || !d.seconds) { $("#s-title").textContent = "The length could not be read. Write the part here, or leave it empty for the whole video."; show($("#f-sec"), true); partState = "unknown"; return review(); }
-  partLen = d.seconds; partTitle = d.title || ""; partState = "ready";
+  if (d && d.live) { $("#s-title").textContent = "Live right now: it is recorded from this moment, no part to pick."; return; }
+  if (!d || !d.seconds) { $("#s-title").textContent = "The length could not be read. Write the part here if you want only one:"; show($("#f-sec"), true); return; }
+  partLen = d.seconds;
   $("#s-title").textContent = d.title;
   for (const id of ["#s-from", "#s-to"]) { $(id).step = partLen > 1200 ? 10 : 1; $(id).max = Math.ceil(partLen / $(id).step) * $(id).step; }
   show($("#s-box"), true); setPart(0, partLen);
 }
-const NOTE = "Videos are made one at a time. New ones wait in line.";
 $("#f-kind").onchange();
 $("#f-url").oninput = () => { clearTimeout(partTimer); partTimer = setTimeout(loadPart, 500); };
 async function loadTravelFolders() {
@@ -955,46 +840,47 @@ async function loadTravelFolders() {
 }
 $("#f-brollon").onchange = () => { $("#f-broll").disabled = !$("#f-brollon").checked; };
 
-function note(text, bad) { const n = $("#f-note"); n.textContent = text; n.className = "hint text-center " + (bad ? "!text-bad" : ""); }
+function note(text, bad) { const n = $("#f-note"); n.textContent = text; n.className = "hint !mt-0 text-center " + (bad ? "!text-bad" : ""); }
 // the texts belong to one job: empty them once it is accepted, so none slips into the next one
-function clearJobTexts() { for (const id of ["#f-url", "#f-file", "#f-wm", "#f-sec", "#f-ref", "#f-folder", "#f-title", "#f-sub", "#o-file", "#o-path", "#o-facts", "#o-names"]) $(id).value = ""; facts["#f-file"] = facts["#o-file"] = null; loadPart(); review(); }
-function accepted(text) { clearJobTexts(); note(NOTE); toast(text); poll(); open("jobs"); }  // on to Progress: the job is seen, and not sent twice
+function clearJobTexts() { $("#f-caps").checked = true; for (const id of ["#f-url", "#f-file", "#f-wm", "#f-sec", "#f-ref", "#f-folder", "#f-title", "#f-sub", "#o-file", "#o-path", "#o-facts", "#o-names"]) $(id).value = ""; loadPart(); fileSeconds = 0; showWhole(); }
 $("#jobform").onsubmit = async (e) => {
   e.preventDefault();
-  if ($("#f-go").disabled) return;
-  if (src === "gaming" && from === "link" && $("#f-url").value.trim() !== partUrl) loadPart();  // sent right after pasting: never with the last link's part
-  const c = review();
-  if (c.stop) return note(c.stop, true);
-  const common = { num_clips: shortsWanted(), crop: $("#f-crop").value, watermark: $("#f-wm").value,
-                   broll_on: $("#f-brollon").checked ? "1" : "", broll: $("#f-broll").value, model: editModel,
+  const common = { num_clips: +$("#f-num").value || 3, crop: $("#f-crop").value, watermark: $("#f-wm").value,
+                   broll_on: $("#f-brollon").checked ? "1" : "", broll: $("#f-broll").value, model: editModel, captions: $("#f-caps").checked || !hasEdit() ? "1" : "0",
                    reference: (src === "gaming" || src === "clips") && $("#f-crop").value === "raw" ? "" : $("#f-ref").value.trim() };
-  if (src === "gaming" && from === "link") {
-    try { const r = await api("/api/make", { ...common, url: $("#f-url").value, section: partSent(), one: $("#f-one").checked ? "1" : "" }); accepted(r.reply); }
+  if (src === "gaming" && !$("#f-url").value.trim() && !$("#f-file").files[0]) return note("Paste a link or pick a video file first.", true);
+  if (src === "gaming" && $("#f-url").value.trim()) {
+    if ($("#f-url").value.trim() !== partUrl) loadPart();  // sent right after pasting: never with the last link's part
+    if ($("#f-file").files[0]) return note("A link and a file are both there: remove one.", true);
+    try { const r = await api("/api/make", { ...common, url: $("#f-url").value, section: $("#f-sec").value, one: $("#f-one").checked ? "1" : "" }); note(r.reply); toast(r.reply); clearJobTexts(); poll(); }
     catch (err) { if (err.message !== "login") note(err.message, true); }
     return;
   }
   if (src === "travel") {
-    try { const r = await api("/api/make-travel", { folder: $("#f-folder").value, num_clips: common.num_clips, title: $("#f-title").value, sub: $("#f-sub").value, reference: common.reference, style: $("#f-tstyle").value, ref_song: $("#f-refsong").checked }); accepted(r.reply); }
+    if (!$("#f-folder").value.trim()) return note("Type or pick the folder first.", true);
+    try { const r = await api("/api/make-travel", { folder: $("#f-folder").value, num_clips: common.num_clips, title: $("#f-title").value, sub: $("#f-sub").value, reference: common.reference, style: $("#f-tstyle").value, ref_song: $("#f-refsong").checked }); note(r.reply); toast(r.reply); clearJobTexts(); poll(); }
     catch (err) { if (err.message !== "login") note(err.message, true); }
     return;
   }
   if (src === "clips" && $("#f-done").value) {
-    try { const r = await api("/api/make-clips", { ...common, id: $("#f-done").value }); accepted(r.reply); }
+    try { const r = await api("/api/make-clips", { ...common, id: $("#f-done").value }); note(r.reply); toast(r.reply); clearJobTexts(); poll(); }
     catch (err) { if (err.message !== "login") note(err.message, true); }
     return;
   }
   const own = src === "long" || src === "short";
   // the long texts of the form are read now: the upload can take a while
-  const long = own && { short: src === "short", facts: $("#o-facts").value, names: $("#o-names").value, reference: common.reference, seconds: $("#o-sample").checked ? 60 : 0 };
-  const startLong = async (source) => { const r = await api("/api/make-long", { ...long, source }); accepted(r.reply); };
+  const long = own && { short: src === "short", facts: $("#o-facts").value, names: $("#o-names").value, reference: common.reference, captions: common.captions, seconds: $("#o-sample").checked ? 60 : 0 };
+  const startLong = async (source) => { const r = await api("/api/make-long", { ...long, source }); note(r.reply); toast(r.reply); clearJobTexts(); poll(); };
   const file = $(own ? "#o-file" : "#f-file").files[0];
   if (own && !file) {
+    if (src === "short" || !$("#o-path").value.trim()) return note(src === "short" ? "Pick a video file first." : "Pick a video file or type a folder first.", true);
     try { await startLong($("#o-path").value); } catch (err) { if (err.message !== "login") note(err.message, true); }
     return;
   }
+  if (!file) return note("Pick a video file first.", true);
   const q = new URLSearchParams(own ? { name: file.name, crop: "file-only", reference: common.reference } : { name: file.name, ...common, whole: $("#f-whole").checked && src === "gaming" ? "1" : "" });
   const xhr = new XMLHttpRequest(), go = $("#f-go");
-  const done = (text, bad) => { note(text, bad); show($("#f-barbox"), false); go.disabled = false; review(); };
+  const done = (text, bad) => { note(text, bad); show($("#f-barbox"), false); go.disabled = false; };
   xhr.open("POST", "/api/upload?" + q);
   xhr.setRequestHeader("Content-Type", "application/octet-stream");
   xhr.upload.onprogress = (ev) => {
@@ -1007,10 +893,10 @@ $("#jobform").onsubmit = async (e) => {
     if (xhr.status === 401) { done("Log in, then upload again.", true); return showLogin(); }
     if (xhr.status !== 200) return done(data.error || ("Error " + xhr.status), true);
     if (own) { done("Starting…"); return startLong(data.path).catch((err) => { if (err.message !== "login") note(err.message, true); }); }
-    done(data.reply); accepted(data.reply);
+    clearJobTexts(); done(data.reply); toast(data.reply); poll();
   };
   xhr.onerror = () => done("The upload stopped. Check the connection.", true);
-  note("Upload starting…"); $("#f-bar").style.width = "0"; show($("#f-barbox"), true); go.disabled = true; go.textContent = "Uploading…";
+  note("Upload starting…"); $("#f-bar").style.width = "0"; show($("#f-barbox"), true); go.disabled = true;
   xhr.send(file);
 };
 window.addEventListener("beforeunload", (e) => { if ($("#f-go").disabled) { e.preventDefault(); e.returnValue = ""; } });
@@ -1037,7 +923,7 @@ async function deleteVideos(f, names) {
   loadShorts();
 }
 function tick(label) {
-  const c = el("input", "size-5 shrink-0 cursor-pointer accent-[#ffb020]"); c.type = "checkbox"; c.setAttribute("aria-label", label);
+  const c = el("input", ""); c.type = "checkbox"; c.setAttribute("aria-label", label);
   return c;
 }
 async function purge(items, what) {
@@ -1049,24 +935,24 @@ async function purge(items, what) {
 function deletedBox(items) {
   const d = el("details", "overflow-hidden rounded-xl border border-line bg-panel");
   const s = el("summary", "flex cursor-pointer items-center gap-3 px-4 py-3.5");
-  s.append(el("div", "min-w-0 flex-1 text-sm font-semibold", `Recently deleted (${items.length})`), el("span", "chev text-lg text-dim transition", "›"));
+  s.append(el("div", "min-w-0 flex-1 text-sm font-semibold", `Recently deleted (${items.length})`), icon("chev", "chev size-5 text-dim transition"));
   d.append(s);
   for (const x of items) {
     const row = el("div", "flex items-center gap-3 border-t border-line px-4 py-2.5");
     const name = el("div", "min-w-0 flex-1");
     name.append(el("div", "break-words text-sm", x.name), el("div", "text-xs text-dim", size(x.mb) + " · deleted " + ago(x.deleted)));
-    const b = el("button", "shrink-0 cursor-pointer rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-accent-ink active:scale-95 disabled:opacity-50", "Recover");
+    const b = button("btn-ghost btn-sm shrink-0", "undo", "Recover");
     b.onclick = async () => {
       b.disabled = true;
       try { const r = await api("/api/recover-folder", { id: x.id, drive: x.drive }); toast(r.reply); }
       catch (err) { if (err.message !== "login") toast(err.message, true); }
       loadShorts();
     };
-    const k = el("button", "btn-danger btn-sm shrink-0", "Delete"); k.title = "Delete forever"; k.setAttribute("aria-label", "Delete forever");
+    const k = button("btn-danger btn-sm shrink-0", "trash"); k.title = "Delete forever"; k.setAttribute("aria-label", "Delete forever");
     k.onclick = () => purge([x], `"${x.name}" (${size(x.mb)})`);
     row.append(name, b, k); d.append(row);
   }
-  const foot = el("div", "flex justify-end border-t border-line px-4 py-2.5"), every = el("button", "btn-danger btn-sm", "Delete all forever");
+  const foot = el("div", "flex justify-end border-t border-line px-4 py-2.5"), every = button("btn-danger btn-sm", "trash", "Delete all forever");
   every.onclick = () => purge(items, `All ${items.length} items in this list (${size(items.reduce((n, x) => n + x.mb, 0))})`);
   foot.append(every); d.append(foot);
   return d;
@@ -1077,33 +963,33 @@ async function loadShorts() {
     const data = await api("/api/shorts"); canRecover = Array.isArray(data.deleted);
     const wasOpen = new Set([...box.querySelectorAll("details[open]")].map((d) => d.dataset.path)), first = !box.querySelector("details");
     box.textContent = "";
-    if (!data.folders.length) { const e = el("div", "py-12 text-center"); e.append(el("p", "text-sm text-dim", "No videos yet. Finished ones appear here.")); box.append(e); }
+    if (!data.folders.length) { const e = el("div", "py-12 text-center"); e.append(icon("film", "mx-auto size-8 text-dim/60"), el("p", "mt-2 text-sm text-dim", "No shorts yet.")); box.append(e); }
     data.folders.forEach((f, i) => {
       const d = el("details", "overflow-hidden rounded-xl border border-line bg-panel"); d.dataset.path = f.path; d.open = first ? i === 0 : wasOpen.has(f.path);
       const s = el("summary", "flex cursor-pointer items-center gap-3 px-4 py-3.5");
       const t = el("div", "min-w-0 flex-1");
       t.append(el("div", "break-words text-sm font-semibold leading-snug", f.name), el("div", "mt-0.5 text-xs text-dim", f.files.length + (f.files.length === 1 ? " video · " : " videos · ") + size(f.mb) + " · " + ago(f.mtime)));
-      const del = el("button", "btn-danger btn-sm shrink-0", "Delete"); del.title = "Delete folder"; del.setAttribute("aria-label", "Delete folder");
+      const del = button("btn-danger btn-sm shrink-0", "trash"); del.title = "Delete folder"; del.setAttribute("aria-label", "Delete folder");
       del.onclick = (e) => { e.preventDefault(); e.stopPropagation(); deleteFolder(f); };
-      s.append(t, del, el("span", "chev text-lg text-dim transition", "›"));
+      s.append(t, del, icon("chev", "chev size-5 text-dim transition"));
       d.append(s);
       const ticks = [], all = tick("Select all videos");
       const pickBar = el("div", "flex min-h-14 items-center gap-3 border-t border-line px-4 py-2.5");
       const allBox = el("label", "flex cursor-pointer items-center gap-3 text-xs text-dim"); allBox.append(all, el("span", "", "Select all"));
-      const kill = el("button", "btn-danger btn-sm ml-auto"); kill.hidden = true;
+      const kill = button("btn-danger btn-sm ml-auto", "trash", "Delete"); kill.hidden = true;
       const chosen = () => f.files.filter((_, k) => ticks[k].checked).map((v) => v.name);
-      const count = () => { const n = chosen().length; kill.hidden = !n; kill.textContent = `Delete ${n} selected`; all.checked = n === ticks.length; all.indeterminate = n > 0 && n < ticks.length; };
+      const count = () => { const n = chosen().length; kill.hidden = !n; kill.lastChild.textContent = `Delete ${n} selected`; all.checked = n === ticks.length; all.indeterminate = n > 0 && n < ticks.length; };
       all.onchange = () => { for (const t of ticks) t.checked = all.checked; count(); };
       kill.onclick = () => deleteVideos(f, chosen());
       pickBar.append(allBox, kill); d.append(pickBar);
       for (const v of f.files) {
         const t = tick("Select " + v.name); t.onchange = count; ticks.push(t);
         const row = el("div", "flex items-center gap-3 border-t border-line px-4 py-2.5");
-        const play = el("button", "grid size-10 shrink-0 cursor-pointer place-items-center rounded-full bg-accent text-accent-ink active:scale-95"); play.innerHTML = '<svg class="size-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.500v15l13-7.500z"/></svg>'; play.setAttribute("aria-label", "Play");
+        const play = button("grid size-9 shrink-0 cursor-pointer place-items-center rounded-full border border-line bg-panel2 text-accent transition hover:border-accent active:scale-95", "play"); play.setAttribute("aria-label", "Play");
         play.onclick = () => { const p = $("#player video"); p.src = v.url; show($("#player"), true); p.play().catch(() => {}); };
         const name = el("div", "min-w-0 flex-1");
         name.append(el("div", "truncate text-sm", v.name.replace(/\.mp4$/i, "").replace(/_/g, " ")), el("div", "text-xs text-dim", v.mb + " MB"));
-        const dl = el("a", "grid size-10 shrink-0 place-items-center rounded-full border border-line text-lg text-dim", "⤓"); dl.href = v.url + "?dl=1"; dl.setAttribute("aria-label", "Download");
+        const dl = el("a", "grid size-9 shrink-0 place-items-center rounded-full text-dim transition hover:bg-panel2 hover:text-white"); dl.append(icon("down", "size-5")); dl.href = v.url + "?dl=1"; dl.setAttribute("aria-label", "Download");
         row.append(t, play, name, dl); d.append(row);
       }
       box.append(d);
@@ -1114,7 +1000,7 @@ async function loadShorts() {
 $("#close").onclick = () => { const p = $("#player video"); p.pause(); p.removeAttribute("src"); p.load(); show($("#player"), false); };
 
 // ---------------------------------------------------------------- tabs + polling
-const TITLES = { create: "Create", jobs: "Progress", shorts: "My videos", chat: "Chat" };
+const TITLES = { chat: "Chat", jobs: "Jobs", shorts: "Shorts" };
 function open(name) {
   tab = name;
   document.querySelectorAll(".view").forEach((v) => show(v, v.id === name));
@@ -1139,7 +1025,6 @@ async function poll() {
   timer = setTimeout(poll, document.hidden ? 15000 : 3000);
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && $("#login").classList.contains("hidden")) poll(); });
-$("#pill").onclick = () => open("jobs");
 function start() { loadModels(); poll(); }
 start();
 </script>
