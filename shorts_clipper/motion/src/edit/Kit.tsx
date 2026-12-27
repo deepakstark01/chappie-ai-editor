@@ -5,7 +5,10 @@ import { useFonts } from "./Html";
 
 /** Parts of info cards for shorts and long videos. kit.py fills them; the model chooses which parts go together. Every size is measured, so all of it always fits. */
 export type KitItem = { label: string; value?: string; share?: number; icon?: string; obj?: string; img?: string; t: number; low?: boolean };
+/** Where a card stands when it is not docked: canvas, corner, size and turn; "hole" shows the speaker through a full sheet, "boxes" are loose cards. kit.py measures it so that no face is covered. */
+export type KitSpot = { cw: number; ch: number; x: number; y: number; s: number; turn?: number; lean?: number; from?: "left" | "right" | "up" | "down"; hole?: [number, number, number, number]; boxes?: [number, number, number, number][] };
 export type KitData = {
+  spot?: KitSpot;
   d: number; w: number; h: number; top: number; place: "top" | "side" | "full"; scale: number; layout: string; title: string; note?: string; items: KitItem[]; obj?: string;
   skin: string; head: string; move: string; flip?: boolean; bg: string; ink: string; accent: string; accent2: string; font: string;
 };
@@ -15,6 +18,7 @@ const WEIGHT: Record<string, number> = { "Archivo Black": 400, Montserrat: 900, 
 const ITALIC = ["Kanit", "Instrument Serif", "Playfair Display"];
 const pen = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
 const wide = (s: string, font: string) => { if (!pen) return s.length * 60; pen.font = `${ITALIC.includes(font) ? "italic " : ""}${WEIGHT[font] ?? 700} 100px "${font}"`; return pen.measureText(s).width; };
+const design = (col: string) => { const v = [1, 3, 5].map((i) => parseInt(col.slice(i, i + 2), 16) / 255); return 0.299 * v[0] + 0.587 * v[1] + 0.114 * v[2] > 0.55 ? "#14151b" : "#ffffff"; }; // letters on the accent colour
 const out = Easing.bezier(0.16, 1, 0.3, 1);
 
 export const Kit: React.FC<KitData> = (p) => {
@@ -162,9 +166,47 @@ export const Kit: React.FC<KitData> = (p) => {
   const ease = (x: number) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3), e = Math.min(ease(now / 0.35), ease((p.d - now) / 0.35));
   const card = (
     <div style={{ position: "absolute", left: 0, top: 0, width: W, height: H, overflow: "hidden", ...(back[p.skin] ?? back.flat), ...(p.place === "top" ? { transform: `translateY(${(e - 1) * 108}%)`, boxShadow: "0 10px 40px rgba(0,0,0,.55)" } : { borderRadius: bold || p.skin === "grid" ? 22 : 54, border: `3px solid ${mix(ink, 20)}`, boxSizing: "border-box" }) }}>
-      <div style={{ position: "absolute", left: PAD, right: PAD, top: p.top }}>{TH > 0 && <div style={{ height: TH }}><Title /></div>}{(L[p.layout] ?? L.stats)()}</div>
+      <div style={{ position: "absolute", left: PAD, width: IW, top: p.top }}>{TH > 0 && <div style={{ height: TH }}><Title /></div>}{(L[p.layout] ?? L.stats)()}</div>
       {p.note && <div style={{ position: "absolute", right: PAD, bottom: 10, ...B, fontSize: 24, color: soft }}>{p.note}</div>}
     </div>);
+  if (p.spot) {
+    const q = p.spot, far = 1 - e, w = W * q.s, h = H * q.s;
+    const come = { left: `translateX(${-far * (q.x + w + 80)}px)`, right: `translateX(${far * (q.cw - q.x + 80)}px)`, up: `translateY(${-far * (q.y + h + 80)}px)`, down: `translateY(${far * (q.ch - q.y + 80)}px)` }[q.from ?? "up"];
+    if (q.boxes) { // loose cards around the speaker, each comes when it is said
+      const leave = interpolate(p.d - now, [0, 0.3], [0, 1], c);
+      return (
+        <AbsoluteFill style={{ opacity: leave }}>
+          {p.title && <div style={{ position: "absolute", left: q.x, top: q.y, background: hot, borderRadius: bold || p.skin === "grid" ? 8 : 40, padding: "10px 30px", ...F, fontSize: fit(p.title, 50, 620), color: design(hot), whiteSpace: "nowrap", boxShadow: "0 14px 30px rgba(0,0,0,.35)", ...enter(0.02) }}>{p.title}</div>}
+          {p.items.map((x, i) => { const [bx, by, bw, bh] = q.boxes![i], u = pop(x.t), pic = Math.min(bh * 0.6, 120), sway = Math.sin(now * 1.5 + i * 1.9); return (
+            <div key={i} style={{ position: "absolute", left: bx, top: by, width: bw, height: bh, perspective: 1100, opacity: Math.min(1, u * 1.8) }}>
+              <div style={{ ...box(i === 0), ...row, width: bw, height: bh, gap: 20, padding: "0 24px", background: bold && i === 0 ? hot : bg, boxShadow: p.skin === "dots" ? `9px 9px 0 ${hot}` : "0 22px 44px rgba(0,0,0,.42)", transform: `scale(${0.6 + 0.4 * u}) rotateY(${(bx < q.cw / 2 - bw / 2 ? 1 : -1) * (7 + sway * 2)}deg) translateY(${sway * 5}px)` }}>
+                <Pic x={x} s={pic} plain={!!x.obj} t={i} /><div style={{ ...col, flex: 1, gap: 2 }}>{x.value && <Value x={x} max={68} room={bw - pic - 76} col={hotOn(i === 0)} />}<Label s={x.label} max={x.value ? 38 : 50} room={bw - pic - 76} col={inkOn(i === 0)} big={!x.value} /></div>
+              </div>
+            </div>); })}
+        </AbsoluteFill>);
+    }
+    const inner = <div style={{ position: "absolute", left: PAD, width: IW, top: p.top }}>{TH > 0 && <div style={{ height: TH }}><Title /></div>}{(L[p.layout] ?? L.stats)()}</div>;
+    if (q.hole) { // a sheet over the whole picture, the speaker in a window of it
+      const [a, b, hw, hh] = q.hole, r = 44;
+      const shape = `M0 0H${q.cw}V${q.ch}H0Z M${a + r} ${b}H${a + hw - r}Q${a + hw} ${b} ${a + hw} ${b + r}V${b + hh - r}Q${a + hw} ${b + hh} ${a + hw - r} ${b + hh}H${a + r}Q${a} ${b + hh} ${a} ${b + hh - r}V${b + r}Q${a} ${b} ${a + r} ${b}Z`;
+      return (
+        <AbsoluteFill style={{ transform: q.cw > q.ch ? `translateX(${-far * 100}%)` : `translateY(${-far * 100}%)` }}>
+          <div style={{ position: "absolute", inset: 0, ...(back[p.skin] ?? back.flat), clipPath: `path(evenodd, "${shape}")` }} />
+          <div style={{ position: "absolute", left: a, top: b, width: hw, height: hh, boxSizing: "border-box", border: `7px solid ${hot}`, borderRadius: r }} />
+          <div style={{ position: "absolute", left: q.x, top: q.y, width: W, height: H, transform: `scale(${q.s})`, transformOrigin: "0 0" }}>{inner}</div>
+        </AbsoluteFill>);
+    }
+    const turn = (q.turn ?? 0) + Math.sin(now * 1.3) * (q.turn ? 2.2 : 0), sweep = interpolate(now, [0.55, 1.35], [-60, 160], c); // it keeps moving a little while it is read; one light runs over it
+    return (
+      <AbsoluteFill>
+        <div style={{ position: "absolute", left: q.x, top: q.y, width: w, height: h, perspective: 1500, opacity: Math.min(1, e * 1.6), transform: come }}>
+          <div style={{ width: w, height: h, transform: `rotateY(${turn + (q.turn ?? 0) * far * 2}deg) rotateZ(${q.lean ?? 0}deg)`, filter: "drop-shadow(0 26px 40px rgba(0,0,0,.45))" }}>
+            <div style={{ position: "absolute", left: 0, top: 0, width: W, height: H, transform: `scale(${q.s})`, transformOrigin: "0 0" }}>{card}
+              <div style={{ position: "absolute", inset: 0, borderRadius: bold || p.skin === "grid" ? 22 : 54, background: `linear-gradient(105deg, transparent ${sweep - 14}%, rgba(255,255,255,.16) ${sweep}%, transparent ${sweep + 14}%)` }} /></div>
+          </div>
+        </div>
+      </AbsoluteFill>);
+  }
   if (p.place === "top") return <AbsoluteFill>{card}</AbsoluteFill>;
   const w = W * p.scale, h = H * p.scale, go = 1 - e;
   return (

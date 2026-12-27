@@ -200,6 +200,7 @@ def moments(words: List[Dict], count: int, taken: List[Tuple[float, float]], fir
     busy = [str(i) for i in ids if any(a - 0.4 < words[i]["start"] < b for a, b in taken)]
     prompt = MOMENTS.format(words=" ".join(f"{i}:{words[i]['text']}" for i in range(max(0, lo - 8), min(len(words), hi + 9))), count=count, first=lo, last=hi, icons=" ".join(ICONS.values()),
                             taken=f"\nAlready taken by footage: words {', '.join(busy)}." if busy else "")
+    money = set(re.findall(r"\b(\d+)\W+(?:rupe|rupa|rs\b)", " ".join(w["text"] for w in words).lower().replace(",", "")))
     out: List[Dict] = []
     for _ in range(3):
         for m in _ask(prompt).get("moments") or []:
@@ -229,6 +230,10 @@ def moments(words: List[Dict], count: int, taken: List[Tuple[float, float]], fir
             if not any(i["value"] for i in card["items"]) and any(named(card) <= named(x) for x in out):
                 print(f"[kit] left out: {card['title']} shows only what a card before it showed", flush=True)
                 continue
+            figures = lambda c: {re.sub(r"[^\d.]", "", i["value"]) for i in c["items"]} - {""}  # noqa: E731
+            if len(figures(card)) > 1 and any(figures(card) <= figures(x) for x in out):
+                print(f"[kit] left out: {card['title']} shows the figures of a card before it", flush=True)
+                continue
             t = max(first, words[a]["start"] - 0.15)
             for x, y in sorted(taken + [(o["t"], o["t"] + o["d"] + 0.5) for o in out]):
                 if x - 0.4 < t < y + 0.4 and y + 0.45 - t <= 1.6:
@@ -243,6 +248,10 @@ def moments(words: List[Dict], count: int, taken: List[Tuple[float, float]], fir
                 print(f"[kit] left out: {card['kind']} {card['title']} at {t:.1f}s (no room)", flush=True)
                 continue
             d = round(d * FPS) / FPS
+            bare = [i for i in card["items"] if re.fullmatch(r"[\d,]+", i["value"])]
+            cash = [i for i in card["items"] if "₹" in i["value"] or i["value"].replace(",", "") in money]
+            for i in bare if cash and card["kind"] in ("versus", "compare", "before_after") else [i for i in bare if i in cash]:  # "100 rupe" -> ₹100, and what it is compared with too
+                i["value"] = "₹" + i["value"]
             for k, i in enumerate(card["items"]):  # each comes when it is said, all in time to be read
                 i["t"] = round(min(max(0.2 + 0.3 * k, words[i.pop("at")]["start"] - t if k else 0.2), d - 1.4 + 0.12 * k, (0.7 if card["kind"] in ("versus", "before_after") else 0.2 + 1.2 * k) if k else 9), 2)
             out.append({"t": t, "d": d, "a": a, "b": b, **card})
@@ -440,6 +449,93 @@ def dress(cards: List[Dict], words: List[Dict], mood: str, seen: str, assets: st
         _remember(file, v)
     print(f"[kit] look by Gemma: {skin}, titles {head}, {font}, moves {move}, {bg} {ink} {accent} {accent2}" + (", like the reference" if like else ""), flush=True)
     return cards
+
+
+# ---------------------------------------------------------------- where a card stands
+ZONE = {"top": 0, "float": 0, "left": 0, "right": 0, "window": 1, "loose": 2, "low": 3, "low_turned": 3, "side": 4, "turned": 4, "corner": 4}  # what looks alike
+
+
+def _turns(offers: List[List[str]], file: str) -> List[str]:
+    """A place for every card: none twice before all were used, the next one in another part of the picture, the last videos' places later."""
+    old, used, out = look_history(file)[-4:], [], []
+    for can in offers:
+        count = lambda q: (used.count(q), bool(used) and ZONE.get(q, q) == ZONE.get(used[-1], used[-1]), sum(ZONE.get(q, q) == ZONE.get(u, u) for u in used), q in old)  # noqa: E731
+        best = min(count(q) for q in can)
+        out.append(random.choice([q for q in can if count(q) == best]))
+        used.append(out[-1])
+    for q in out:
+        _remember(file, q)
+    return out
+
+
+def _loose(x: Dict) -> bool:
+    return x["kind"] in ("list", "stats", "versus", "compare", "specs") and 2 <= len(x["items"]) <= 4 and all(len(i["label"]) <= 22 for i in x["items"])
+
+
+def spots_short(cards: List[Dict], head) -> None:
+    """Eight places in an upright video. `head(t, d)` -> (x0, y0, x1, y1) or None. The speaker moves down as far as the card needs; the low places are only for a head high enough."""
+    offers = []
+    for x in cards:
+        z, h = head(x["t"], x["d"]), x["h"]
+        can = ["top", "float", "left", "right", "window"] + (["loose"] if _loose(x) else [])
+        if z and z[1] - 60 >= 470 and (1720 - z[3] - 10) / h >= 0.64:  # the card fits under the chin, the captions go above the head
+            can += ["low", "low_turned"]
+        offers.append(can)
+    for x, q in zip(cards, _turns(offers, "kit_spots.json")):
+        h, z = x["h"], head(x["t"], x["d"])
+        hair = z[1] - 60 if z else 520
+        x["spot"], x["cap"], x["oy"], bottom = q, None, 0, h
+        spot = None
+        if q == "float":
+            spot, bottom = {"x": 54, "y": 90, "s": 0.9, "from": "up"}, 90 + h * 0.9
+        elif q in ("left", "right"):
+            spot = {"x": 34 if q == "left" else 1080 - 34 - 778, "y": 130, "s": 0.72, "turn": 13 if q == "left" else -13, "lean": -1.5 if q == "left" else 1.5, "from": q}
+            bottom = 130 + h * 0.72
+        elif q in ("low", "low_turned"):
+            s = round(min(0.84 if q == "low" else 0.74, (1720 - z[3] - 10) / h if z else 0.7), 3)
+            y = round(1720 - h * s)
+            spot = {"x": round((1080 - 1080 * s) / 2) if q == "low" else 40, "y": 70, "s": s, "from": "down" if q == "low" else "left", **({} if q == "low" else {"turn": 12, "lean": 1.5})}
+            x["oy"], x["cap"], bottom = y - 70, round(hair - 190), 0
+        elif q == "window":
+            b = round(50 + h * 0.86)
+            spot, bottom = {"x": 76, "y": 30, "s": 0.86, "hole": [64, b, 952, 1810 - b]}, b
+        elif q == "loose":
+            n = len(x["items"])
+            spot = {"x": 40, "y": 84, "s": 1, "boxes": [[34 if i % 2 == 0 else 556, 190 + (i // 2) * 232 + (i % 2) * 44, 490, 204] for i in range(n)]}
+            bottom = 190 + ((n + 1) // 2) * 232 + (44 if n % 2 == 0 else 0)
+        if spot:
+            tall = 1920 if q == "window" else round(h * spot["s"]) + 150 if x["oy"] else round(bottom) + 60
+            x["props"].update(place="spot", spot={"cw": 1080, "ch": tall // 2 * 2, **spot})
+        x["down"] = 0 if x["oy"] else max(0, min(620 if q in ("window", "loose") else 500, round(bottom + 50 - hair)))
+        print(f"[kit] {x['t']:.1f}s place: {q}", flush=True)
+
+
+def spots_wide(cards: List[Dict]) -> None:
+    """Eight places in a wide video. The speaker stands on the other side; "full" is chosen before."""
+    side = [x for x in cards if x.get("place", "side") == "side"]
+    offers = [["side", "right", "turned", "right_turned", "corner", "window"] + (["loose"] if _loose(x) else []) for x in side]
+    for x, q in zip(side, _turns(offers, "kit_spots_wide.json")):
+        h = x["props"]["h"]
+        x["spot"], spot = q, None
+        w, y = 1080 * 0.69, max(40, round((850 - h * 0.69) / 2))
+        if q == "right":
+            spot = {"x": round(1920 - 72 - w), "y": y, "s": 0.69, "from": "right"}
+        elif q == "turned":
+            spot = {"x": 78, "y": y, "s": 0.69, "turn": 15, "lean": -1.5, "from": "left"}
+        elif q == "right_turned":
+            spot = {"x": round(1920 - 78 - w), "y": y, "s": 0.69, "turn": -15, "lean": 1.5, "from": "right"}
+        elif q == "corner":
+            spot = {"x": 64, "y": 60, "s": 0.56, "from": "up"}
+        elif q == "window":
+            spot = {"x": 50, "y": round((1080 - h * 0.74) / 2), "s": 0.74, "hole": [900, 80, 950, 920]}
+            x["place"] = "window"
+        elif q == "loose":
+            n = len(x["items"])
+            top = round((850 - 100 - n * 172) / 2) + 30
+            spot = {"x": 90, "y": top, "s": 1, "boxes": [[90 + (i % 2) * 110, top + 100 + i * 172, 560, 152] for i in range(n)]}
+        if spot:
+            x["props"].update(place="spot", spot={"cw": 1920, "ch": 1080, **spot})
+        print(f"[kit] {x['t']:.1f}s place: {q}", flush=True)
 
 
 def readable(colour: str, bg: str) -> str:

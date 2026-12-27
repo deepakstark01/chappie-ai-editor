@@ -1277,6 +1277,7 @@ def render(clip: str, start: float, duration: float, words: List[Dict], broll: L
         info = kit.dress(info, shown, p["mood"], sight["text"], os.path.join(work, "assets"), "top", ref)
         for x in info:
             x.update(id="Kit", idea=kit.say(x))
+        kit.spots_short(info, lambda t, d: _head(face, t, d))
     except Exception as e:  # noqa: BLE001 - an edit without details is better than none
         print(f"[details] not possible: {str(e)[:200]}", flush=True)
         info = []
@@ -1354,8 +1355,7 @@ def render(clip: str, start: float, duration: float, words: List[Dict], broll: L
     for s in scenes:
         s["keys"] = keys
     for x in info:  # the speaker moves down under a panel of its own height
-        zone = _head(face, x["t"], x["d"])
-        x.update(type="detail", mode="split", page=None, down=max(0, min(500, round(x["h"] + 50 - (zone[1] - 60 if zone else 520)))))
+        x.update(type="detail", mode="split", page=None)
     scenes = sorted(scenes + info, key=lambda s: s["t"])
     end.update(mode="", page=None)
     if captions_on():  # the closing line would lie on the video's own captions
@@ -1375,7 +1375,7 @@ def render(clip: str, start: float, duration: float, words: List[Dict], broll: L
             c.update(caption_look(c, style))
             for s in scenes:
                 if s["mode"] == "split" and min(c["t"] + c["d"], s["t"] + s["d"]) - max(c["t"], s["t"]) > 0.15:
-                    c["dy"] = min(130, s["down"])  # with the speaker
+                    c["dy"] = s["cap"] - CAPTION_Y if s.get("cap") else min(130, s["down"])  # with the speaker; above a low card
             if c["t"] + c["d"] > end["t"]:
                 c["dy"] = -80  # the closing line stands below
         _gen(scenes, caps)
@@ -1384,12 +1384,13 @@ def render(clip: str, start: float, duration: float, words: List[Dict], broll: L
                  "scenes": [{"type": "free", "mode": s["mode"], "t": round(s["t"], 3), "d": round(s["d"], 3), "words": [], "page": s["page"], "h": design.PANEL if s["mode"] == "split" else None} if s["page"] else {"type": "cta", "t": round(s["t"], 3), "d": round(s["d"], 3), "words": [{"text": s["text"], "t": 0}],
                                                               "kind": s["kind"], "handle": cta} for s in scenes if s["type"] != "detail"]}
         total = int(round(duration * fps))
-        cap_y = CAPTION_Y - 230
-        cap_h = min(H - cap_y, 460 + 300)
+        raised = max([0] + [-c.get("dy", 0) for c in caps])
+        cap_y = CAPTION_Y - 230 - raised
+        cap_h = min(H - cap_y, 460 + 300 + raised)
         parts = [{"file": os.path.join(work, "caps.mov"), "layer": "captions", "y": cap_y, "h": cap_h, "from": 0, "to": total - 1}] if caps else []
         for s in scenes:
             if s["type"] == "detail":  # drawn already
-                s["back"], s["part"] = None, {"file": s["file"], "y": 0, "from": round(s["t"] * fps)}
+                s["back"], s["part"] = None, {"file": s["file"], "y": s.get("oy", 0), "from": round(s["t"] * fps)}
                 continue
             a, b = round(s["t"] * fps), min(total - 1, int((s["t"] + s["d"]) * fps) + 1)
             y, h = (1400, 440) if s["type"] == "cta" else (0, design.PANEL * 3 + 60) if s["mode"] == "split" else (0, H)

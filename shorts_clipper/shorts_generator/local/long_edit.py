@@ -435,7 +435,8 @@ def kit_cards(facts: List[Dict], footage: List[Dict], words: List[Dict], end: fl
         for n in range(0, len(out), 8):  # another look after eight cards
             kit.dress(out[n:n + 8], words[max(0, out[n]["a"] - 60):out[min(len(out), n + 8) - 1]["b"] + 60], "engaging", f"a creator talking to the camera about {about}"[:300], os.path.join(work, "assets"), "wide",
                       ve.style_text())
-        return [{"a": m["a"], "b": m["b"], "t": m["t"], "d": m["d"], "mode": "kit", "place": m["place"], "key": m.get("key", ""), "idea": "", "how": {}, "games": [], "icon": "", "clip": "",
+        kit.spots_wide(out)
+        return [{"a": m["a"], "b": m["b"], "t": m["t"], "d": m["d"], "mode": "kit", "place": m["place"], "spot": m.get("spot", ""), "key": m.get("key", ""), "idea": "", "how": {}, "games": [], "icon": "", "clip": "",
                  "wish": {"strong": "", "layout": "", "paint": "", "move": ""}, "art": {"accent": "", "font": "", "second": "", "screen": m["title"] + " " + " ".join(i["label"] + " " + i.get("value", "") for i in m["items"])},
                  "props": m["props"]} for m in out]
     except Exception as e:  # noqa: BLE001
@@ -728,12 +729,12 @@ def dress(moments: List[Dict], words: List[Dict], work: str, names: Dict[str, st
 
 
 # ---------------------------------------------------------------- picture
-def _speaker(zoom: float, fx: float, side: bool, push: float, n: int) -> str:
-    """The speaker framed: closer or wider, and to the right when a graphic stands on the left."""
+def _speaker(zoom: float, fx: float, side: bool, push: float, n: int, at: float = 0.68) -> str:
+    """The speaker framed: closer or wider, and to the side (`at` of the width) when a graphic stands on the other."""
     z = f"({zoom}+{push}*n/{max(1, n)})"
     x = "0" if side else f"max(0,min(iw-{W},{fx:.3f}*iw-{W // 2}))"
     if side:  # the face goes to about 68 percent of the width
-        x = f"max(0,min(iw-{W},{fx:.3f}*iw-{int(W * 0.68)}))"
+        x = f"max(0,min(iw-{W},{fx:.3f}*iw-{int(W * at)}))"
     return (f"scale=w='trunc({W}*{z}/2)*2':h='trunc({H}*{z}/2)*2':eval=frame:flags=bicubic,crop={W}:{H}:x='{x}':y='(ih-{H})*0.3',eq=contrast=1.04:saturation=1.07")
 
 
@@ -786,8 +787,9 @@ def base_picture(video: str, keep: List[List[int]], footage: List[Dict], moments
             now = [x for x in face if x[0] <= src / FPS <= x[1]] or face
             fx = (now[0][2] + now[0][4]) / 2 / W if now else 0.52
             inp = ["-ss", f"{src / FPS:.4f}", "-i", video]
-            side = bool(m and (m["mode"] in ("side", "fact") or m.get("place") == "side"))
-            vf = _speaker(1.32 if side else 1.45 if m and m.get("zoom") else 1.0 if wide else 1.16, fx, side, 0.0 if side else 0.02, b - a)
+            side = bool(m and (m["mode"] in ("side", "fact") or m.get("place") in ("side", "window")))
+            left = bool(m and m.get("spot") in ("right", "right_turned"))  # the card is on the right
+            vf = _speaker(1.4 if left else 1.32 if side else 1.45 if m and m.get("zoom") else 1.0 if wide else 1.16, fx, side, 0.0 if side else 0.02, b - a, 0.31 if left else 0.715 if m and m.get("spot") == "window" else 0.68)
             if m and (m["mode"] in ("wide_over", "cards", "people") or m.get("place") == "full"):
                 vf += f",scale={W // 4}:{H // 4},gblur=sigma=5,eq=brightness=-0.1:contrast=0.8:saturation=0.9,scale={W}:{H}"
         _run(["ffmpeg", "-y", "-v", "error"] + inp + ["-an", "-vf", vf + ",setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=3", "-r", str(FPS), "-frames:v", str(b - a)] + ENC + [out])
