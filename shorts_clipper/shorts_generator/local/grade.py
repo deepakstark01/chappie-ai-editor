@@ -1,6 +1,7 @@
 """Colour grade for the gameplay: one look per creator, kept stable across shorts.
 
-COLOR_GRADE=on (default): each creator (the watermark / channel name) gets one of the looks below the
+The user wants no colour filter (it turned grey and white yellow), so COLOR_GRADE=off is the default.
+COLOR_GRADE=on: each creator (the watermark / channel name) gets one of the looks below the
 first time a short is made for them, and keeps it (output/color_grade.json). New creators get the look
 used least so far, so different channels look different. COLOR_GRADE=<look name> forces that look,
 COLOR_GRADE=off turns grading off.
@@ -36,7 +37,7 @@ FACECAM_STRENGTH = 0.3
 def _mode() -> str:
     from ..config import COLOR_GRADE
 
-    return (os.getenv("COLOR_GRADE") or COLOR_GRADE or "on").strip().lower()
+    return (os.getenv("COLOR_GRADE") or COLOR_GRADE or "off").strip().lower()
 
 
 def pick_look(creator: Optional[str]) -> Optional[str]:

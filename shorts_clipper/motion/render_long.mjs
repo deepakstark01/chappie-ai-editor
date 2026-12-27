@@ -1,3 +1,4 @@
+import { rmSync } from "node:fs";
 // Moments of a long video.  node render_long.mjs <job.json>   job: {assets, stills: bool, items: [{file, props}]}
 import { bundle } from "@remotion/bundler";
 import { openBrowser, renderMedia, renderStill, selectComposition } from "@remotion/renderer";
@@ -9,6 +10,8 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const job = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
 const serveUrl = await bundle({ entryPoint: path.join(here, "src", "edit", "index.tsx"), publicDir: job.assets, webpackOverride: enableTailwind, enableCaching: false });
+// each bundle is a ~100-300 MB copy in Temp that nothing else removes (380 of them filled the C drive, 2026-12-26)
+process.on("exit", () => { try { rmSync(serveUrl, { recursive: true, force: true }); } catch {} });
 const chromiumOptions = { gl: process.env.REMOTION_GL || "angle" };
 const browser = await openBrowser("chrome", { chromiumOptions });
 const common = { serveUrl, puppeteerInstance: browser, chromiumOptions, logLevel: "error" };

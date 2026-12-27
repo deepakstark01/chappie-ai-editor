@@ -1,3 +1,4 @@
+import { rmSync } from "node:fs";
 // Render only the stretches of the overlay where an effect is on screen (most of a short has none).
 // One bundle + one browser for all stretches. Each stretch → transparent ProRes 4444 .mov.
 //
@@ -51,6 +52,8 @@ if (!ranges.length) {
 }
 
 const serveUrl = await bundle({ entryPoint: path.join(here, "src", "index.ts"), publicDir: path.join(here, "..", "assets") });
+// each bundle is a ~100-300 MB copy in Temp that nothing else removes (380 of them filled the C drive, 2026-12-26)
+process.on("exit", () => { try { rmSync(serveUrl, { recursive: true, force: true }); } catch {} });
 // gl "angle": Chrome draws with the GPU (D3D11 on Windows) instead of the software rasteriser.
 const chromiumOptions = { gl: process.env.REMOTION_GL || "angle" };
 const browser = await openBrowser("chrome", {

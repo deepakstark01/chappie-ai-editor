@@ -193,7 +193,7 @@ CAPTION_EMPHASIS = os.getenv("CAPTION_EMPHASIS", "on").strip().lower()   # on | 
 CAPTION_MAX_WORDS = int(os.getenv("CAPTION_MAX_WORDS", "4"))
 # Colour grade of the gameplay: on = one look per creator (kept in output/color_grade.json),
 # off = no grade, or a look name: punchy | teal_orange | warm_vibrant | cool_neon.
-COLOR_GRADE = os.getenv("COLOR_GRADE", "on").strip().lower()
+COLOR_GRADE = os.getenv("COLOR_GRADE", "off").strip().lower()
 HOOK_SECONDS = float(os.getenv("HOOK_SECONDS", "3"))
 # Cold open: the clip's biggest moment (loudest peak, a reaction line) plays first for COLD_OPEN_SECONDS,
 # a quick rewind (reverse scrub + rewind sound) runs back to the start, then the short plays as usual

@@ -166,7 +166,8 @@ def _run_local(
     if full and duration > FULL_VIDEO_MAX_SECONDS + 1:
         raise RuntimeError(f"This video is {duration / 60:.1f} minutes long. The full edit without cuts takes up to "
                            f"{FULL_VIDEO_MAX_SECONDS / 60:.0f} minutes; use shorts for longer videos.")
-    if full or 0 < duration <= WHOLE_CLIP_MAX_SECONDS:
+    one = os.getenv("ONE_SHORT", "off").strip().lower() == "on"
+    if full or (0 < duration <= WHOLE_CLIP_MAX_SECONDS and not one):
         print(
             f"[pipeline/local] input is {duration:.0f}s ({'full edit, no cuts' if full else 'short input'}) — "
             "reframing the whole clip as one short",
@@ -208,6 +209,33 @@ def _run_local(
             "transcript": None,
             "highlights": top,
             "shorts": shorts,
+        }
+
+    if one:  # the best moments of this part, joined into one short
+        from .local import one_short
+
+        title, moments = one_short.pick(media_path, duration, language, call_local_llm)
+        for m in moments:
+            print(f"[one short] {offset + m['start']:.1f}s → {offset + m['end']:.1f}s  score={m['score']}  {m['why']}", flush=True)
+        parts = fetch_video_for([{"start_time": m["start"], "end_time": m["end"]} for m in moments])
+        cuts = [(p.get("_cut_source") or src.get("video"), p.get("_cut_start", p["start_time"]), p.get("_cut_end", p["end_time"]))
+                for p in parts if not p.get("_cut_error")]
+        if not cuts:
+            raise RuntimeError("The video of the chosen moments could not be downloaded.")
+        joined = one_short.join(cuts, f"one_{name}_{time.strftime('%H%M%S')}")
+        length = _media_duration(joined)
+        print(f"[one short] {len(cuts)} moments joined: {length:.0f}s", flush=True)
+        # from here on it is a video of its own (a resumed run goes on with it too)
+        src = {"kind": "video", "video": joined, "url": src.get("url"), "title": src.get("title"), "section": section}
+        whole = [{"title": title or src.get("title") or name, "start_time": 0.0, "end_time": length,
+                  "score": max(m["score"] for m in moments), "hook_sentence": "", "virality_reason": "best moments of the picked part"}]
+        return {
+            "mode": "local",
+            "source_video_url": src.get("url") or media_path,
+            "output_dir": run_dir,
+            "transcript": None,
+            "highlights": whole,
+            "shorts": choose(whole),
         }
 
     transcript = transcribe_local(media_path, language=language)

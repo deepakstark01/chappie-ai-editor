@@ -611,19 +611,20 @@ class App:
         return known[link]
 
     def make_shorts(self, url: str, num_clips: int, watermark: str, section_range: str,
-                    crop: str = "", footage=None, model: str = "", reference: str = "") -> str:
+                    crop: str = "", footage=None, model: str = "", reference: str = "", one: bool = False) -> str:
         link = find_youtube_url(url)
         if not link:
             raise ValueError("That is not a valid YouTube link.")
         model = self._edit_model(model)
         crop, no_broll = crop or "auto-pro", footage is None
         footage = footage if crop in ("auto-pro", "face", "face-clean") else None  # b-roll is for talking head only
-        self.add_message("user", f"{num_clips} shorts: {link}" + footage_note(footage)
+        one = one and crop == "auto-pro" and bool(section_range)
+        self.add_message("user", (f"One short from {section_range}: {link}" if one else f"{num_clips} shorts: {link}") + footage_note(footage)
                          + (f" (model: {model})" if model else ""))
         self.bot.shorts.make_shorts(
             no_broll=no_broll, source=link, num_clips=max(1, min(60, num_clips)),
             watermark=watermark or None, section_range=section_range or None,
-            crop=crop or None, broll=footage, model=model, reference=reference)
+            crop=crop or None, broll=footage, model=model, reference=reference, one=one)
         reply = self._queued_reply("Shorts job added.")
         self.add_message("chappie", reply)
         return reply
@@ -713,16 +714,16 @@ class App:
         return os.path.join(self.upload_dir, f"{time.strftime('%Y%m%d_%H%M%S')}_{stem}{ext.lower()}")
 
     def make_from_file(self, path: str, num_clips: int, crop: str, watermark: str,
-                       footage=None, model: str = "", reference: str = "", name: str = "") -> str:
+                       footage=None, model: str = "", reference: str = "", name: str = "", whole: bool = False) -> str:
         model = self._edit_model(model)
         crop, no_broll = crop or "auto-pro", footage is None
         footage = footage if crop in ("auto-pro", "face", "face-clean") else None  # b-roll is for talking head only
-        self.add_message("user", f"{num_clips} shorts: " + (name or f"{os.path.basename(path)} (upload)")
+        self.add_message("user", ("The whole video as one short: " if whole and crop == "auto-pro" else f"{num_clips} shorts: ") + (name or f"{os.path.basename(path)} (upload)")
                          + footage_note(footage) + (f" (model: {model})" if model else ""))
         self.bot.shorts.make_shorts(
             no_broll=no_broll, source=path, num_clips=max(1, min(60, num_clips)),
             crop=crop or None, watermark=watermark or None, broll=footage, model=model,
-            reference=reference)
+            reference=reference, whole=whole)
         reply = self._queued_reply("Video received.")
         self.add_message("chappie", reply)
         return reply
@@ -1207,7 +1208,8 @@ class Handler(BaseHTTPRequestHandler):
                     str(data.get("section", "")).strip()[:30],
                     crop if crop in WEB_CROPS else "",
                     footage_choice(data.get("broll_on"), str(data.get("broll", ""))[:3000]),
-                    str(data.get("model", "")).strip()[:100], str(data.get("reference") or "")[:300])
+                    str(data.get("model", "")).strip()[:100], str(data.get("reference") or "")[:300],
+                    one=str(data.get("one", "")) == "1")
             except ValueError as e:
                 return self._json({"error": str(e)}, 400)
             return self._json({"ok": True, "reply": reply})
@@ -1255,7 +1257,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             reply = self.app.make_from_file(
                 target, num, crop if crop in WEB_CROPS else "", arg("watermark")[:60],
-                footage_choice(arg("broll_on"), arg("broll")[:3000]), arg("model")[:100], arg("reference")[:300])
+                footage_choice(arg("broll_on"), arg("broll")[:3000]), arg("model")[:100], arg("reference")[:300], whole=arg("whole") == "1")
         except ValueError as e:
             return self._json({"error": str(e)}, 400)
         self._json({"ok": True, "reply": reply})

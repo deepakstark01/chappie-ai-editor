@@ -5,6 +5,7 @@ import "./fonts";
 import { Behind, SceneView } from "./Scenes";
 import { Free } from "./Free";
 import { Html, useFonts } from "./Html";
+import { Six, type SixStyle } from "./Six";
 import { Stack } from "./Text";
 import type { Block, EditProps, Look, Scene } from "./types";
 
@@ -17,6 +18,12 @@ const Caption: React.FC<{ b: Block; look: Look; y: number; i: number }> = ({ b, 
     </div>
   );
 };
+
+const SixBlock: React.FC<{ b: Block; y: number; now: number }> = ({ b, y, now }) => (
+  <div className="absolute inset-x-0 flex items-center justify-center" style={{ top: y - 225 + (b.dy ?? 0), height: 450, opacity: interpolate(now, [b.t + b.d - 0.06, b.t + b.d], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }) }}>
+    <Six style={b.six as SixStyle} words={b.words.map((w) => ({ text: w.text, t: w.t, strong: w.key }))} now={now} n={b.n ?? 0} width={930} accent={b.accent} lead={0.05} />
+  </div>
+);
 
 /** A moment designed by the model. "full" arrives and leaves like a camera move, "over" fades, "cutout" stands behind the speaker. */
 const Moment: React.FC<{ s: Scene; check?: string }> = ({ s, check }) => {
@@ -53,7 +60,7 @@ export const Edit: React.FC<EditProps> = (p) => {
     <div className="absolute left-0" style={{ top: -p.regionY, width: p.width, height: p.height }}>
       <AbsoluteFill>
         {p.layer === "captions" && p.shade?.some(on) && <div className="absolute inset-x-0" style={{ top: p.captionY - 225, height: 450, background: "radial-gradient(60% 50% at 50% 50%, rgba(0,0,0,.78), transparent)" }} />}
-        {p.layer === "captions" && p.blocks.map((b, i) => (!on(b) ? null : b.tree ? <div key={i} className="absolute left-0" style={{ top: p.captionY - 225 + (b.dy ?? 0), opacity: interpolate(now, [b.t + b.d - 0.1, b.t + b.d], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }) }}><Html root={b.tree} t0={0} h={150} /></div> : <Caption key={i} b={b} look={p.look} y={p.captionY} i={i} />))}
+        {p.layer === "captions" && p.blocks.map((b, i) => (!on(b) ? null : b.six ? <SixBlock key={i} b={b} y={p.captionY} now={now} /> : b.tree ? <div key={i} className="absolute left-0" style={{ top: p.captionY - 225 + (b.dy ?? 0), opacity: interpolate(now, [b.t + b.d - 0.1, b.t + b.d], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }) }}><Html root={b.tree} t0={0} h={150} /></div> : <Caption key={i} b={b} look={p.look} y={p.captionY} i={i} />))}
         {p.layer === "scene" && p.scenes.map((s, i) => (s.type !== "behind" && on(s) ? (s.page ? (s.mode === "cutout" ? null : <Moment key={i} s={s} check={p.check ? `${i}` : undefined} />) : s.type === "free" ? <Free key={i} s={s} look={p.look} part="front" /> : <SceneView key={i} s={s} look={p.look} />) : null))}
         {p.layer === "behind" && p.scenes.map((s, i) => (!on(s) ? null : s.page ? (s.mode === "cutout" ? <Moment key={i} s={s} check={p.check ? `${i}` : undefined} /> : null) : s.type === "free" ? <Free key={i} s={s} look={p.look} part="back" /> : s.type === "behind" ? <Behind key={i} s={s} look={p.look} /> : null))}
       </AbsoluteFill>

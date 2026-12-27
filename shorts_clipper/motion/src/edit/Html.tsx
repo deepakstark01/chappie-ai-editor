@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { continueRender, delayRender } from "remotion";
 import { icons } from "lucide-react";
+import { SIX_FONTS } from "./Six";
 import { AbsoluteFill, Easing, Img, interpolate, random, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 
 /** A design written by the model as HTML + Tailwind (checked and turned into a tree by design.py), set in motion here. */
@@ -186,7 +187,7 @@ export const useFonts = () => {
   const [handle] = useState(() => delayRender("design fonts"));
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    Promise.all(FONTS.map((f) => { const [n, w] = f.split(":"); const it = n.startsWith("italic "); return document.fonts.load(`${it ? "italic " : ""}${w} 40px "${n.replace("italic ", "")}"`); }))
+    Promise.all([...FONTS, ...SIX_FONTS.map((f) => `${f}:400`)].map((f) => { const [n, w] = f.split(":"); const it = n.startsWith("italic "); return document.fonts.load(`${it ? "italic " : ""}${w} 40px "${n.replace("italic ", "")}"`); }))
       .then(() => { setReady(true); continueRender(handle); });
   }, [handle]);
   return ready;

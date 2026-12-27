@@ -784,10 +784,6 @@ def _wrap(n: Dict, room: int) -> Dict:
 
 
 def caption(block: Dict, st: Dict, room: int = 325) -> Dict:
-    if st["layout"] == "house":
-        from . import kit
-
-        return kit.house_tree(block, st)
     if st["layout"] == "own":
         side = {"left": "items-start pl-5", "right": "items-end pr-5"}.get(st["place"], "items-center")
         return {"tag": "div", "cls": f"absolute inset-0 flex flex-col justify-center {side}", "kids": [_wrap(_fill(st["tree"], block, room, st.get("pale", False)), room)]}

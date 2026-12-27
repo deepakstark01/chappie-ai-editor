@@ -16,7 +16,7 @@ export type Scene = {
   type: "focus" | "screen" | "objects" | "warning" | "behind" | "stat" | "cta" | "free";
   t: number; d: number; words: Word[]; items?: Item[]; number?: string; top?: number; variant?: number; kind?: string; mode?: string; page?: Node; floor?: number; h?: number; free?: FreeScene; handle?: string;
 };
-export type Block = { t: number; d: number; words: Word[]; dy?: number; tree?: Node };
+export type Block = { t: number; d: number; words: Word[]; dy?: number; tree?: Node; six?: string; n?: number; accent?: string };
 export type EditProps = {
   fps: number; duration: number; width: number; height: number; look: Look;
   layer: "captions" | "scene" | "behind"; regionY: number; regionH: number; captionY: number;

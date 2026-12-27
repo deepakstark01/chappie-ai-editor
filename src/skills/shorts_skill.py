@@ -214,6 +214,8 @@ class ShortsSkill:
         model: Optional[str] = None,
         reference: str = "",
         no_broll: bool = False,
+        whole: bool = False,
+        one: bool = False,
     ) -> str:
         """Start a shorts job. Returns the job id (raises ValueError if the source is unclear).
         `model`: the Ollama model that plans the edit (OLLAMA_MODEL for main.py); None = the .env default."""
@@ -235,6 +237,10 @@ class ShortsSkill:
             "reference": reference_link(reference),
             "no_broll": bool(no_broll),
         }
+        if whole and params["crop"] == "auto-pro" and not params["section"]:  # the whole file as one short, nothing cut out (main.py --full)
+            params.update(whole=True, num_clips=1)
+        if one and params["crop"] == "auto-pro" and params["section"]:  # the best moments of the picked part, joined (main.py --one-short)
+            params.update(one=True, num_clips=1)
         return self.start_saved(params, wait=wait)
 
     def make_travel(self, folder: str, num_clips: int = 5, title: str = "", sub: str = "",
@@ -291,6 +297,10 @@ class ShortsSkill:
             "--language", p.get("language") or self.defaults["language"],
             "--live-minutes", str(p.get("live_minutes") or self.defaults["live_minutes"]),
         ]
+        if p.get("whole"):
+            args += ["--full"]
+        if p.get("one"):
+            args += ["--one-short"]
         if p.get("section"):
             args += ["--section", p["section"]]
         if p.get("style") in ("auto", "hype", "meme", "clean"):

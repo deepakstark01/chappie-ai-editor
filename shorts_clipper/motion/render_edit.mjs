@@ -1,3 +1,4 @@
+import { rmSync } from "node:fs";
 // Captions and scenes of a "Video edit" (src/edit, Tailwind).
 //   node render_edit.mjs <job.json>
 // job: {props, parts: [{file, layer, y, h, from, to, opaque}], stills: [{file, layer, frame, props?}]}  (frames, inclusive)
@@ -11,6 +12,8 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const job = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
 const serveUrl = await bundle({ entryPoint: path.join(here, "src", "edit", "index.tsx"), publicDir: job.assets || null, webpackOverride: enableTailwind, enableCaching: false }); // the classes of a video are only in its own files
+// each bundle is a ~100-300 MB copy in Temp that nothing else removes (380 of them filled the C drive, 2026-12-26)
+process.on("exit", () => { try { rmSync(serveUrl, { recursive: true, force: true }); } catch {} });
 const chromiumOptions = { gl: process.env.REMOTION_GL || "angle" };
 const browser = await openBrowser("chrome", {
   ...(process.env.REMOTION_BROWSER ? { browserExecutable: process.env.REMOTION_BROWSER } : {}),

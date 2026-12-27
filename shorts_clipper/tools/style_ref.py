@@ -281,8 +281,6 @@ def edit_env(p: Dict, gaming: bool) -> Dict[str, str]:
         return {}
     env = {"CAPTION_PRESET": "oneword" if p["captions"] == "one_word" else "pill" if p["caption_box"] else "default",
            "CAPTION_COLORS": {"green": "lime", "cyan": "cyan", "pink": "pink", "orange": "orange"}.get(p["caption_color"], "classic"),
-           "COLOR_GRADE": "warm_vibrant" if p["warm"] > 0.08 else "cool_neon" if p["warm"] < -0.06
-           else "punchy" if p["sat"] > 0.42 else "teal_orange",
            "MEME_CUTAWAYS": "on" if p["memes"] or p["funny"] else "off",
            "SHORTS_STYLE": "meme" if p["funny"] or p["memes"] else "hype" if p["energy"] == "hype" else "clean"}
     if gaming:

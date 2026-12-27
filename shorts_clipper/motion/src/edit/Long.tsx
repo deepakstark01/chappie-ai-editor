@@ -2,6 +2,7 @@ import React from "react";
 import { AbsoluteFill, Easing, Img, interpolate, staticFile, useCurrentFrame } from "remotion";
 import { icons } from "lucide-react";
 import { Html, useFonts, type Node } from "./Html";
+import { Six, type SixStyle } from "./Six";
 
 type Word = { text: string; t: number; strong?: boolean };
 export type Type = {
@@ -204,12 +205,17 @@ export const Long: React.FC<{ type: Type; d: number; mode: string }> = ({ type: 
 
 type Cap = { t0: number; t1: number; n: number; words: Word[]; tree?: Node };
 /** The running captions, a strip of 1920 x 300: a few words at a time, one of them strong, each coming when it is spoken. */
-export const Caps: React.FC<{ caps: Cap[]; look: { looks: string[]; font: string; second: string; accents: string[] } }> = ({ caps, look }) => {
+export const Caps: React.FC<{ caps: Cap[]; look: { six?: string; accent?: string; looks: string[]; font: string; second: string; accents: string[] } }> = ({ caps, look }) => {
   const now = useCurrentFrame() / 30;
   if (!useFonts()) return null;
   const g = caps.find((x) => now >= x.t0 && now < x.t1);
   if (!g) return null;
   if (g.tree) return <div style={{ opacity: interpolate(now, [g.t1 - 0.1, g.t1], [1, 0], c) }}><Html root={g.tree} t0={0} w={960} h={150} k={2} /></div>; // a design of its own (design.py, kit.py)
+  if (look.six) return (
+    <AbsoluteFill style={{ display: "flex", alignItems: "center", justifyContent: "center", opacity: interpolate(now, [g.t1 - 0.06, g.t1], [1, 0], c) }}>
+      <Six style={look.six as SixStyle} words={g.words} now={now} n={g.n} width={1400} k={0.88} accent={look.accent} />
+    </AbsoluteFill>
+  );
   const kind = look.looks[Math.floor(g.n / 3) % 2], accent = look.accents[Math.floor(g.n / 6) % 2];
   const firstS = g.words.findIndex((w) => w.strong), lastS = g.words.length - 1 - [...g.words].reverse().findIndex((w) => w.strong);
   // two lines only where the order of the words stays as it is spoken

@@ -184,6 +184,39 @@ def _same_sound(w: Dict) -> bool:
     return bool(a and b) and difflib.SequenceMatcher(None, a, b).ratio() >= 0.79
 
 
+def gta(words: List[Dict]) -> List[Dict]:
+    """The game is heard as "GT 6", "GT6" or a doubtful "gta" before the number: always "GTA 6"."""
+    out = [dict(w) for w in words]
+    for w, after in zip(out, out[1:] + [{"word": ""}]):
+        one = re.fullmatch(r"gta?([456])", _bare(w["word"]))
+        if one or re.fullmatch(r"[456]", _bare(after["word"])) and "gt" in (_bare(w["word"])[:2], _bare(w.get("alt") or "")[:2]) and len(_bare(w["word"])) <= 4:
+            w["word"] = f"GTA {one[1]}" if one else "GTA"
+            w.pop("hide", None)
+    return out
+
+
+# creators of these videos: their names are heard in many ways ("bishaak", "bashakha")
+CREATORS = {"Bishakha": r"b[aei]*sh+a+k+h?a*"}
+
+
+def _figures(out: List[Dict]) -> List[Dict]:
+    """A price must be read at once: "bis" (20, also taken for "bas") and a lone "sau" are shown as figures."""
+    from . import kit
+
+    number = lambda w: bool(w) and (_bare(w["text"]) in kit.NUM or w["text"][:1].isdigit())  # noqa: E731
+    whole = [number(w) for w in out]
+    for i, w in enumerate(out):
+        bare = _bare(w["text"])
+        if bare in ("bis", "bees") and not (i and whole[i - 1]) and not (i + 1 < len(out) and whole[i + 1]):
+            w["text"] = "20"
+        elif bare == "sau" and not (i and whole[i - 1]) and not (i + 1 < len(out) and whole[i + 1]):
+            w["text"] = "100"
+        for name, sound in CREATORS.items():
+            if re.fullmatch(sound, bare):
+                w["text"] = name
+    return out
+
+
 def tidy(words: List[Dict]) -> List[Dict]:
     """Words fit to be shown: doubtful ones out, a word the model wrote twice with another capital once."""
     out: List[Dict] = []
@@ -211,7 +244,7 @@ def tidy(words: List[Dict]) -> List[Dict]:
         if len(text) > 1 and text[0].isupper() and text[1:].islower() and out:  # the model capitalises at random
             text = text if _bare(text) in NAMES else text.lower()
         out.append({"text": text, "start": float(w["start"]), "end": float(w["end"])})
-    return out
+    return _figures(out)
 
 
 STOPS = {("ruk", "jao"), ("ruk", "jaiye"), ("ruk", "jaao"), ("mat", "karo"), ("mat", "karna"), ("mat", "kariye"), ("mat", "lena"),
@@ -234,6 +267,8 @@ was said, give "" for it. Return JSON: {{"fixes": [{{"n": 0, "heard": "", "right
 def proofread(words: List[Dict], raw: List[Dict], seen: str = "") -> List[Dict]:
     """Gemma reads the words in their sentences. Only a word that sounds like the heard one may replace it, so
     nothing is made up; a word it calls nonsense is not shown."""
+    from . import kit
+
     alts = {round(float(w["start"]), 2): str(w.get("alt") or "") for w in raw if w.get("doubt") or w.get("hide")}
     if not words:
         return words
@@ -250,6 +285,8 @@ def proofread(words: List[Dict], raw: List[Dict], seen: str = "") -> List[Dict]:
         if i is None or not 0 <= i < len(words) or _bare(f.get("heard")) != _bare(words[i]["text"]):
             continue
         old = words[i]["text"]
+        if old[:1].isdigit() or _bare(old) in {_bare(c) for c in CREATORS} or _bare(old) in kit.NUM and _bare(old) not in ("do", "ek", "das"):
+            continue  # a figure is never "corrected" into a word
         if not right:
             gone.add(i)
             print(f"[video edit] word not shown: {old}", flush=True)
@@ -257,6 +294,8 @@ def proofread(words: List[Dict], raw: List[Dict], seen: str = "") -> List[Dict]:
         me = {_bare(x["text"]) for x in words[max(0, i - 3):i + 3]}
         if right[:1].isupper() and _bare(right) not in NAMES or me & {"hoon", "hun"} and me & {"main", "mein", "mai", "naam"} and _bare(old) not in SMALL:
             continue  # the name of a person: the model knows no better than what was heard
+        if _bare(old) in kit.PLAIN and _bare(right) not in kit.PLAIN:
+            continue  # "the" (they were) is right as it is, not "thee"
         near = max(difflib.SequenceMatcher(None, _bare(h), _bare(right)).ratio() for h in (old, alts.get(round(words[i]["start"], 2)) or old))
         if len(right.split()) == len(old.split()) and right.isascii() and near >= 0.65 and _bare(old) not in in_sight and _bare(right) != _bare(old):
             out[i]["text"] = right + ("?" if old.endswith("?") and not right.endswith("?") else "")
@@ -551,13 +590,20 @@ def _free_times(s: Dict, words: List[Dict]) -> None:
             w["t"] = max(s["t"] + 0.05, min(s["t"] + s["d"] * 0.7, w["t"]))
 
 
+def caption_look(block: Dict, style: Dict) -> Dict:
+    """How a caption is drawn: one of the six styles (Six.tsx), or a tree of its own."""
+    from . import design
+
+    return {"six": style["six"], "accent": style.get("accent")} if style["layout"] == "house" else {"tree": design.caption(block, style)}
+
+
 def _gen(scenes: List[Dict], caps: List[Dict]) -> None:
     """Tailwind makes css only for classes it finds in files: this video's classes go into one."""
     from . import design
 
     folder = os.path.join(MOTION_DIR, "src", "edit", "gen")
     os.makedirs(folder, exist_ok=True)
-    all_ = sorted({c for s in scenes if s["page"] for c in design.classes(s["page"])} | {c for b in caps for c in design.classes(b["tree"])})
+    all_ = sorted({c for s in scenes if s["page"] for c in design.classes(s["page"])} | {c for b in caps if b.get("tree") for c in design.classes(b["tree"])})
     with open(os.path.join(folder, "video.html"), "w", encoding="utf-8") as f:
         f.write(f'<div class="{" ".join(all_)}"></div>')
 
@@ -585,7 +631,7 @@ def _stills(scenes: List[Dict], styles: List[Dict], base: str, work: str, tag: s
     stills = [{"file": os.path.join(work, f"{tag}_{n}.png"), "layer": "scene", "frame": int((s["t"] + s["d"] * 0.8) * fps)}
               for n, s in enumerate(scenes)]
     sample = {"t": 0, "d": 5, "words": [{"text": "bilkul", "t": 0}, {"text": "sahi", "t": 0, "key": True}, {"text": "baat", "t": 0}]}
-    caps = [dict(sample, tree=design.caption(sample, st)) for st in styles]
+    caps = [dict(sample, **caption_look(sample, st)) for st in styles]
     stills += [{"file": os.path.join(work, f"{tag}_cap{k}.png"), "layer": "captions", "frame": 60, "props": {"blocks": [c]}} for k, c in enumerate(caps)]
     _gen(scenes, caps)
     path = os.path.join(work, f"{tag}.json")
@@ -1210,7 +1256,7 @@ def render(clip: str, start: float, duration: float, words: List[Dict], broll: L
     if not words or not available():
         return False
     sight = watch(clip if start == 0 else _part(clip, start, duration, work), duration)
-    shown = enemies(proofread(tidy(words), words, sight["text"]))
+    shown = enemies(proofread(tidy(gta(words)), words, sight["text"]))
     if not shown:
         return False
     spell_names(shown, broll)
@@ -1321,7 +1367,7 @@ def render(clip: str, start: float, duration: float, words: List[Dict], broll: L
         if style["layout"] == "house":
             kit.house_words(caps, NAMES)
         for c in caps:
-            c["tree"] = design.caption(c, style)
+            c.update(caption_look(c, style))
             for s in scenes:
                 if s["mode"] == "split" and min(c["t"] + c["d"], s["t"] + s["d"]) - max(c["t"], s["t"]) > 0.15:
                     c["dy"] = min(130, s["down"])  # with the speaker

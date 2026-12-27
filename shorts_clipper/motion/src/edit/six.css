@@ -1,0 +1,10 @@
+/* The letters of the six caption styles, under names of their own: no other design changes. */
+@font-face { font-family: "Six Thin"; font-weight: 400; src: url("../../node_modules/@fontsource/inter-tight/files/inter-tight-latin-300-normal.woff2") format("woff2"); }
+@font-face { font-family: "Six Sans"; font-weight: 400; src: url("../../node_modules/@fontsource/inter-tight/files/inter-tight-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Six Bold"; font-weight: 400; src: url("../../node_modules/@fontsource/inter-tight/files/inter-tight-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "Six Black"; font-weight: 400; src: url("../../node_modules/@fontsource/inter-tight/files/inter-tight-latin-900-normal.woff2") format("woff2"); }
+@font-face { font-family: "Six Mont"; font-weight: 400; src: url("../../node_modules/@fontsource/montserrat/files/montserrat-latin-900-normal.woff2") format("woff2"); }
+@font-face { font-family: "Six Mont Bold"; font-weight: 400; src: url("../../node_modules/@fontsource/montserrat/files/montserrat-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "Six Wide"; font-weight: 400; src: url("../../node_modules/@fontsource/archivo-black/files/archivo-black-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Six Serif"; font-weight: 400; src: url("../../node_modules/@fontsource/instrument-serif/files/instrument-serif-latin-400-italic.woff2") format("woff2"); }
+@font-face { font-family: "Six Script"; font-weight: 400; src: url("../../node_modules/@fontsource/playfair-display/files/playfair-display-latin-500-italic.woff2") format("woff2"); }

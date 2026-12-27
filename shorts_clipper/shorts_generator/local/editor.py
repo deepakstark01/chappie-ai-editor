@@ -579,6 +579,123 @@ def romanize_words(words: List[Dict], names: bool = True) -> List[Dict]:
 # ---------------------------------------------------------------------------
 # Facecam detection (static webcam overlay on gameplay)
 # ---------------------------------------------------------------------------
+_STREAM_FRAMES: Dict[Tuple, List] = {}  # one main.py run edits many clips of one stream: read them once
+
+
+def _stream_frames(source: str, size: Tuple[int, int], small: Tuple[int, int], yunet, face) -> List:
+    """Frames of other clips of the same stream with the face in the same place. The webcam stays where it is
+    for the whole stream, a wall or a menu of the game does not: together they leave only the webcam's sides."""
+    import cv2  # type: ignore
+    import glob
+
+    m = re.search(r"_([\w-]{11})_\d+-\d+", os.path.basename(source))
+    if not m:
+        return []
+    key = (os.path.dirname(os.path.abspath(source)), m.group(1), size)
+    if key not in _STREAM_FRAMES:
+        found = _STREAM_FRAMES[key] = []
+        files = sorted(glob.glob(os.path.join(glob.escape(key[0]), f"*_{m.group(1)}_*.mp4")))
+        for f in files[::max(1, -(-len(files) // 10))]:
+            cap = cv2.VideoCapture(f)
+            if (int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))) == size:
+                for part in (0.3, 0.7):
+                    cap.set(cv2.CAP_PROP_POS_FRAMES, int(cap.get(cv2.CAP_PROP_FRAME_COUNT) * part))
+                    ok, frame = cap.read()
+                    if ok:
+                        frame = cv2.resize(frame, small)
+                        _, faces = yunet.detect(frame)
+                        found.append((cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY).astype(np.float32),
+                                      [] if faces is None else [g[:4] for g in faces]))
+            cap.release()
+    return [gray for gray, faces in _STREAM_FRAMES[key]
+            if any(abs(g[0] - face[0]) < face[2] and abs(g[1] - face[1]) < face[3] for g in faces)]
+
+
+def _webcam_box(grays: List, face: Tuple[float, float, float, float]) -> Optional[Tuple[int, int, int, int]]:
+    """The rectangle around the face whose sides are sharp lines along their whole length in most frames
+    (a side may be the edge of the picture). A shelf or a poster in the room is a line too, but a short one.
+    None when no rectangle is clear enough."""
+    import cv2  # type: ignore
+
+    fx, fy, fw, fh = face
+    dh, dw = grays[0].shape
+    line = lambda dx, dy: np.median([np.abs(cv2.Sobel(g, cv2.CV_32F, dx, dy, ksize=3)) for g in grays], axis=0)
+    gx, gy = line(1, 0), line(0, 1)
+    v, h = (gx > 20).astype(np.float32), (gy > 20).astype(np.float32)
+    v, h = cv2.dilate(v, np.ones((1, 3))), cv2.dilate(h, np.ones((3, 1)))  # a border can sit between two pixels
+    vs = np.vstack([np.zeros((1, dw)), v.cumsum(axis=0)])  # vs[b, x] - vs[a, x]: sharp pixels of column x in a..b
+    hs = np.hstack([np.zeros((dh, 1)), h.cumsum(axis=1)])
+    # second sign of a real side: the picture changes more outside (the game) than inside (the room)
+    std = np.stack(grays).std(axis=0).astype(np.float32)
+
+    def calmer(axis, sign):
+        """0..1 per pixel: how much calmer it is 2-6 pixels to the inside than to the outside, summed along the side."""
+        near = cv2.blur(std, (5, 1) if axis == 1 else (1, 5))
+        d = np.clip((np.roll(near, 4 * sign, axis) - np.roll(near, -4 * sign, axis)) / 25.0, 0, 1)
+        return np.vstack([np.zeros((1, dw)), d.cumsum(axis=0)]) if axis == 1 else np.hstack([np.zeros((dh, 1)), d.cumsum(axis=1)])
+
+    cl, cr, ct, cb = calmer(1, 1), calmer(1, -1), calmer(0, 1), calmer(0, -1)
+
+    def best(score, lo, hi, edge):
+        lo, hi = int(max(2, lo)), int(min(len(score) - 2, hi))
+        found: List[int] = []
+        for i in sorted(range(lo, hi), key=lambda i: -score[i]):
+            if len(found) == 14:
+                break
+            if all(abs(i - j) > 2 for j in found):  # a line is a few pixels wide: take it once
+                found.append(i)
+        return found + ([edge] if lo <= 2 or hi >= len(score) - 2 else [])
+
+    ya, yb, xa, xb = int(max(0, fy)), int(min(dh, fy + fh)), int(max(0, fx)), int(min(dw, fx + fw))
+    cols = v[ya:yb].mean(axis=0) + gx[ya:yb].mean(axis=0) / 1e4  # equally long lines: the sharper one first
+    rows = h[:, xa:xb].mean(axis=1) + gy[:, xa:xb].mean(axis=1) / 1e4
+    down, across = (lambda m: (m[yb] - m[ya]) / max(1, yb - ya)), (lambda m: (m[:, xb] - m[:, xa]) / max(1, xb - xa))
+    lefts = best(cols + down(cl), fx - 4 * fw, fx + 0.1 * fw, 0)
+    rights = best(cols + down(cr), fx + 0.9 * fw, fx + 5 * fw, dw)
+    tops = best(rows + across(ct), fy - 2.5 * fh, fy + 0.1 * fh, 0)
+    bottoms = best(rows + across(cb), fy + 0.6 * fh, fy + 4 * fh, dh)
+    top_score, out = 0.0, None
+    for t in tops:
+        for b in bottoms:
+            for l in lefts:
+                for r in rights:
+                    w, k = r - l, max(1, b - t)
+                    if k < 1.5 * fh or w < 2 * fw or not 0.9 <= w / k <= 2.4 or w > dw * 0.6 or k > dh * 0.7:
+                        continue
+                    sides = [(vs[b, x] - vs[t, x] + 0.8 * (m[b, x] - m[t, x])) / k for x, e, m in ((l, 0, cl), (r, dw, cr)) if x != e]
+                    sides += [(hs[y, r] - hs[y, l] + 0.8 * (m[y, r] - m[y, l])) / w for y, e, m in ((t, 0, ct), (b, dh, cb)) if y != e]
+                    if len(sides) < 2 or min(sides) < 0.6:
+                        continue
+                    score = sum(sides) + 0.97 * (4 - len(sides)) + 0.3 * min(sides)
+                    if score > top_score:
+                        top_score, out = score, (l, t, w, k)
+    if not out:
+        return None
+    # A line inside the room can win over the real side. At a real corner the lines stop: where both of them
+    # run on to a further side, the webcam does too.
+    l, t, r, b = out[0], out[1], out[0] + out[2], out[1] + out[3]
+    along_x = lambda y, a, c: y in (0, dh) or (hs[y, c] - hs[y, a]) / max(1, c - a) >= 0.85
+    along_y = lambda x, a, c: x in (0, dw) or (vs[c, x] - vs[a, x]) / max(1, c - a) >= 0.85
+    for x in sorted(lefts):
+        if x < l - 4 and along_x(t, x, l) and along_x(b, x, l) and (x == 0 or (vs[b, x] - vs[t, x]) / (b - t) >= 0.6):
+            l = x
+            break
+    for x in sorted(rights, reverse=True):
+        if x > r + 4 and along_x(t, r, x) and along_x(b, r, x) and (x == dw or (vs[b, x] - vs[t, x]) / (b - t) >= 0.6):
+            r = x
+            break
+    for y in sorted(tops):
+        if y < t - 4 and along_y(l, y, t) and along_y(r, y, t) and (y == 0 or (hs[y, r] - hs[y, l]) / (r - l) >= 0.6):
+            t = y
+            break
+    for y in sorted(bottoms, reverse=True):
+        if y > b + 4 and along_y(l, b, y) and along_y(r, b, y) and (y == dh or (hs[y, r] - hs[y, l]) / (r - l) >= 0.6):
+            b = y
+            break
+    l, t, r, b = l + (l > 0), t + (t > 0), r - (r < dw), b - (b < dh)  # not one line of the game
+    return l, t, r - l, b - t
+
+
 def detect_facecam(source: str, start: float, end: float, samples: int = 12) -> Optional[Tuple[int, int, int, int]]:
     """Find a streamer's webcam overlay: a face that stays put across frames, then the
     overlay's rectangle from edges that stay put while the game moves.
@@ -632,6 +749,11 @@ def detect_facecam(source: str, start: float, end: float, samples: int = 12) -> 
     # The webcam is an overlay in a corner/side, not the middle of the game.
     if dw * 0.3 < fx + fw / 2 < dw * 0.7 and dh * 0.3 < fy + fh / 2 < dh * 0.7:
         return None
+
+    box = _webcam_box(grays + _stream_frames(source, (src_w, src_h), (dw, dh), yunet, best), (fx, fy, fw, fh))
+    if box:
+        x, y, w, h = [int(v / scale) for v in box]
+        return x - x % 2, y - y % 2, w - w % 2, h - h % 2
 
     # The overlay border is a persistent straight edge with a still picture (webcam) on
     # one side and the moving game on the other. Score candidate lines by both.
@@ -1093,8 +1215,30 @@ def _g(f: str) -> str:
     return f",{f}" if f else ""
 
 
+def black_rows(source: str, start: float, end: float) -> Tuple[int, int]:
+    """Rows of the stream that stay black above and below the game (a capture a little too small for the
+    canvas): only thin ones, 0 when the picture is simply dark there."""
+    import cv2  # type: ignore
+
+    cap, rows = cv2.VideoCapture(source), []
+    for t in np.linspace(start + 0.3, max(start + 0.4, end - 0.3), 6):
+        cap.set(cv2.CAP_PROP_POS_MSEC, float(t) * 1000)
+        ok, frame = cap.read()
+        if ok:
+            rows.append(np.percentile(frame.max(axis=2), 95, axis=1))
+    cap.release()
+    if len(rows) < 3:
+        return 0, 0
+    lit = np.max(rows, axis=0) > 28
+    out = []
+    for side in (lit, lit[::-1]):
+        n = int(np.argmax(side))
+        out.append(n + n % 2 + 2 if 0 < n <= 0.03 * len(lit) else 0)
+    return out[0], out[1]
+
+
 def stack_layout(src_w: int, src_h: int, cam: Tuple[int, int, int, int], zexpr: str,
-                 grade: str = "", cam_grade: str = "") -> Tuple[str, Dict]:
+                 grade: str = "", cam_grade: str = "", black: Tuple[int, int] = (0, 0)) -> Tuple[str, Dict]:
     """Facecam band on top (its own aspect, max 40%), centre-cropped gameplay below.
 
     Camera geometry from OpenShorts camera_inset.inset_filtergraph (widen the crop to
@@ -1104,7 +1248,12 @@ def stack_layout(src_w: int, src_h: int, cam: Tuple[int, int, int, int], zexpr: 
     cam_h = max(int(OUT_H * 0.30), min(cam_h, int(OUT_H * 0.40)))
     cam_h -= cam_h % 2
     band_aspect = OUT_W / float(cam_h)
-    if cw / float(ch) < band_aspect:
+    trim_h, trim_w = int(round(cw / band_aspect)), int(round(ch * band_aspect))
+    if ch * 0.8 <= trim_h <= ch:  # stay inside the webcam: widening it shows a strip of the game beside the face
+        cy, ch = cy + (ch - trim_h) // 4, trim_h  # most of it comes off below (desk, mic), not off the head
+    elif cw * 0.8 <= trim_w <= cw:
+        cx, cw = cx + (cw - trim_w) // 2, trim_w
+    elif cw / float(ch) < band_aspect:
         want = min(src_w, int(round(ch * band_aspect)))
         cx, cw = int(round(cx + cw / 2 - want / 2)), want
     else:
@@ -1114,7 +1263,8 @@ def stack_layout(src_w: int, src_h: int, cam: Tuple[int, int, int, int], zexpr: 
     cx, cy, cw, ch = cx - cx % 2, cy - cy % 2, cw - cw % 2, ch - ch % 2
 
     game_h = OUT_H - cam_h
-    gw = int(round(src_h * OUT_W / float(game_h)))
+    gh = src_h - black[0] - black[1]
+    gw = int(round(gh * OUT_W / float(game_h)))
     gw = min(src_w, gw - gw % 2)
     gx = (src_w - gw) // 2
     # If the centre crop would swallow the webcam, slide away from it.
@@ -1124,7 +1274,7 @@ def stack_layout(src_w: int, src_h: int, cam: Tuple[int, int, int, int], zexpr: 
     graph = (
         f"[0:v]split=2[g][c];"
         f"[c]crop={cw}:{ch}:{cx}:{cy},scale={OUT_W}:{cam_h}:flags=lanczos{_g(cam_grade)},setsar=1[cam];"
-        f"[g]crop={gw}:{src_h}:{gx}:0{_g(grade)},{_zoomed(OUT_W, game_h, zexpr)},setsar=1[game];"
+        f"[g]crop={gw}:{gh}:{gx}:{black[0]}{_g(grade)},{_zoomed(OUT_W, game_h, zexpr)},setsar=1[game];"
         f"[cam][game]vstack[base]"
     )
     return graph, {"caption_y": cam_h + int(game_h * 0.62), "hook_y": cam_h + 50, "game": (cam_h, game_h)}
@@ -1712,7 +1862,7 @@ def render_short(
         # once per job (one main.py run): a rewind in every short reads as a gimmick (owner: Pro edit must
         # never repeat a style). The shorts come best first, so the first strong moment gets it.
         if os.getenv("COLD_OPEN", "off").strip().lower() == "on" and not _COLD_OPEN_USED \
-                and not (full and any(_cold_open_history()[-COLD_OPEN_REST:])):
+                and not any(_cold_open_history()[-COLD_OPEN_REST:]):
             cold = pick_cold_open(clip_src, clip_start, duration, words, beats,
                                   not_before=(min(HOOK_SECONDS, duration) + 0.2) if title else 0.5)
 
@@ -1729,7 +1879,8 @@ def render_short(
             graph, pos = vertical_layout(motion, grade_filter(grade_look, FACECAM_STRENGTH))  # gentle on skin
             applied["layout"] = "vertical"
         elif cam:
-            graph, pos = stack_layout(src_w, src_h, cam, motion, grade, grade_filter(grade_look, FACECAM_STRENGTH))
+            graph, pos = stack_layout(src_w, src_h, cam, motion, grade, grade_filter(grade_look, FACECAM_STRENGTH),
+                                      black_rows(source, start, end))
             applied["layout"] = f"stack (facecam {cam})"
         elif layout == "center":
             graph, pos = center_layout(src_w, src_h, motion, grade)
@@ -1751,6 +1902,9 @@ def render_short(
                                   cap_preset, **cap_args)
         hook = make_hook_image(title, os.path.join(work, "hook.png")) if title else None
         mark = make_watermark_image(mark_text, os.path.join(work, "mark.png")) if mark_text else None
+
+        # a word no model was sure of is not captioned: the big texts and stickers must not be made from it either
+        heard = [w for w in words if not w.get("hide")] or words
 
         # 4b. motion graphics (Remotion): keyword pop-ups, emoji bursts, cut streaks, shockwave, end card
         # 4a. effects pass plan (talking head: one big face; gaming keeps the built-in layer)
@@ -1811,7 +1965,7 @@ def render_short(
                         globals()["_COLD_OPEN_USED"] = True
                         applied.update(cold_open=f"peak {cold['peak']:.1f}s + rewind", timeline_shift=done["shift"],
                                        duration=done["duration"])
-                if full:
+                if pro:
                     _remember_cold_open(bool(applied.get("cold_open")))
                 return applied
             print("[video edit] not possible here: edited like a short instead", flush=True)
@@ -1821,7 +1975,7 @@ def render_short(
             from . import fx_pass
 
             if fx_pass.available():
-                fx_plan = fx_pass.pick_fx(words, duration,
+                fx_plan = fx_pass.pick_fx(heard, duration,
                                           not_before=(min(HOOK_SECONDS, duration) + 0.3) if title else 0.5,
                                           blocked=[(b["t"] - 0.4, b["t"] + b["d"] + 0.4) for b in broll_items],
                                           front=bool(broll_items),
@@ -1842,7 +1996,7 @@ def render_short(
 
             if opus_pass.available():
                 style, opus_items = opus_pass.plan(
-                    words, duration, style=style_pick, gaming=bool(cam), title=title or "", hits=hits,
+                    heard, duration, style=style_pick, gaming=bool(cam), title=title or "", hits=hits,
                     busy=[p["start"] + 0.5 for p in fx_plan],
                     not_before=(min(HOOK_SECONDS, duration) + 0.3) if title else 0.5, size=(OUT_W, OUT_H),
                     game=pos["game"], caption_y=pos["caption_y"], channel=mark_text)
@@ -1856,14 +2010,14 @@ def render_short(
         props: Dict = {}
         motion_segs, moments = [], {"keywords": [], "emojis": [], "marks": []}
         fun: Dict[str, List[Dict]] = {"fx": [], "stickers": []}  # FUN_FX: screen effects + animated stickers
-        memes = pick_sfx_moments(words, duration) if SFX_ENABLED and MEME_SFX else {"funny": [], "wait": []}
+        memes = pick_sfx_moments(heard, duration) if SFX_ENABLED and MEME_SFX else {"funny": [], "wait": []}
         if MOTION_GFX:
             from . import motion as mg
 
             if mg.available():
                 hook_end = min(HOOK_SECONDS, duration) + 0.3 if hook else 0.5
                 theme = mg.pick_theme() if pro else "classic"  # style theme of this short's graphics (not one of the last few shorts')
-                moments = mg.pick_motion_moments(words, duration, not_before=hook_end, meme_sfx=memes)
+                moments = mg.pick_motion_moments(heard, duration, not_before=hook_end, meme_sfx=memes)
                 if has_caps and moments["keywords"]:  # Gemma's keywords are the words to punch in the captions too
                     cap_args["keywords"] = [k["text"] for k in moments["keywords"]]
                     write_captions(words, os.path.join(work, "subs.ass"), pos["caption_y"],
@@ -1897,7 +2051,7 @@ def render_short(
                     if key_y:
                         lay["keywordY"] = key_y
                     spans = [(p["start"], p["end"]) for p in fx_plan]
-                    fun = fun_pass.plan(words, duration, not_before=hook_end, busy=[a + 0.5 for a, _ in spans]
+                    fun = fun_pass.plan(heard, duration, not_before=hook_end, busy=[a + 0.5 for a, _ in spans]
                                         + [b["t"] + b["d"] * k / 2 for b in broll_items for k in range(3)], keep_clear=clear,
                                         layout=lay, cards=[], spans=spans,
                                         avoid=[e["emoji"] for e in moments["emojis"]])
@@ -1949,7 +2103,7 @@ def render_short(
 
             busy = ([s["t"] for s in fun["stickers"]] + [f["t"] for f in fun["fx"]] + [p["start"] for p in fx_plan]
                     + [i["start"] + k * 0.5 for i in opus_items for k in range(int(i["frames"] / 15) + 1)])
-            meme_items = meme_pass.plan(words, duration, not_before=(min(HOOK_SECONDS, duration) + 0.3) if hook else 0.5,
+            meme_items = meme_pass.plan(heard, duration, not_before=(min(HOOK_SECONDS, duration) + 0.3) if hook else 0.5,
                                         layout=lay, occ=occ, busy=busy)
             if meme_items:
                 applied["memes"] = [f"{m['label']} ({m['tag']})@{m['t']:.1f}s: {m['why']}" for m in meme_items]
@@ -1963,7 +2117,7 @@ def render_short(
             occ = fun_pass._occupied(lay, [], [(p["start"], p["end"]) for p in fx_plan]) + clear
             occ += [(s["t"], s["t"] + s["d"], s["x"], s["y"], s["x"] + s["size"], s["y"] + s["size"] * 1.4) for s in fun["stickers"] if "x" in s]
             y = int(pos["game"][0] + 30) if cam else 420
-            sign_items = sg.for_short(words, duration, [(OUT_W - 400, y, 0.55), (15, y, 0.55), (int(OUT_W / 2 - 192), y, 0.55)], occ, work, most=2,
+            sign_items = sg.for_short(heard, duration, [(OUT_W - 400, y, 0.55), (15, y, 0.55), (int(OUT_W / 2 - 192), y, 0.55)], occ, work, most=2,
                                       blocked=[(0, (min(HOOK_SECONDS, duration) + 0.3) if hook else 0.5)] + [(m["t"], m["t"] + m["d"]) for m in meme_items]
                                       + [(i["start"], i["start"] + i["frames"] / 30) for i in opus_items])
             if sign_items:
@@ -2160,7 +2314,7 @@ def render_short(
                 applied["timeline_shift"] = done["shift"]
                 applied["loop"] = loop_on
                 applied["duration"] = done["duration"]
-        if full and pro:
+        if pro:
             _remember_cold_open(bool(applied.get("cold_open")))
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -2357,7 +2511,7 @@ def _frame_count(path: str, fps: int) -> int:
         return 0
 
 
-COLD_OPEN_REST = 2  # --full makes one video per run: after a cold open the next 2 videos go without
+COLD_OPEN_REST = 11  # after a cold open the next 11 shorts go without, whatever job they come from (owner: once in 10 to 12 videos)
 
 
 def _cold_open_file() -> str:
@@ -2367,7 +2521,7 @@ def _cold_open_file() -> str:
 
 
 def _cold_open_history() -> List[bool]:
-    """Did the last full videos open with the teaser + rewind? Oldest first."""
+    """Did the last shorts open with the teaser + rewind? Oldest first."""
     try:
         with open(_cold_open_file(), encoding="utf-8") as f:
             data = json.load(f)
@@ -2377,7 +2531,9 @@ def _cold_open_history() -> List[bool]:
 
 
 def _remember_cold_open(used: bool) -> None:
-    history = _cold_open_history()[-9:] + [used]
+    if used:
+        print("[edit] cold open: the loudest moment first, then the rewind", flush=True)
+    history = _cold_open_history()[-29:] + [used]
     try:
         with open(_cold_open_file(), "w", encoding="utf-8") as f:
             json.dump(history, f)

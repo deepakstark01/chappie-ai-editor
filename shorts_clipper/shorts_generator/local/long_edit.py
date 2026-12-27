@@ -942,7 +942,7 @@ def edit(folder: str, upto: Optional[float] = None) -> str:
     caps = _load(work, "caps.json", lambda: captions(spelled(words, info["names"]), moments, end, info["names"]))
     from . import kit
 
-    look = _load(work, "caplook.json", lambda: {q: v for q, v in kit.house(False).items() if q in ("looks", "font", "second", "accents")})
+    look = _load(work, "caplook.json", lambda: {q: v for q, v in kit.house(False).items() if q in ("six", "accent")})
     style: Dict = {}  # the captions the user likes; designs of their own (caption_design) were not
     if style:
         for c in caps:

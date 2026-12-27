@@ -43,7 +43,7 @@ LOUD = {"Bangers", "Luckiest Guy", "Baloo 2"}  # not for serious topics
 # a reference video allows only what looks like it (style_ref.design_of)
 LIKE = {"chalk": (("chalk",), ("underline", "marker"), ("checklist", "map", "steps", "versus", "stats", "beforeafter", "bars")), "pills": (("glow", "flat", "glass"), ("ticker", "marker", "big"), ()),
         "note": (("paper",), ("marker", "underline"), ()), "tiles": (("flat", "bold", "dots"), ("big", "object"), ()), "type": (("flat", "bold"), ("big",), ("wall", "bignum")), "panel": (("glow", "flat", "grid"), ("big", "object"), ())}
-NUM = {"ek": 1, "do": 2, "teen": 3, "char": 4, "chaar": 4, "paanch": 5, "chhah": 6, "saat": 7, "aath": 8, "nau": 9, "das": 10, "gyarah": 11, "barah": 12, "pandrah": 15, "bees": 20, "pachees": 25, "tees": 30,
+NUM = {"ek": 1, "do": 2, "teen": 3, "char": 4, "chaar": 4, "paanch": 5, "chhah": 6, "saat": 7, "aath": 8, "nau": 9, "das": 10, "gyarah": 11, "barah": 12, "pandrah": 15, "bees": 20, "bis": 20, "pachees": 25, "tees": 30,
        "chalis": 40, "pachas": 50, "sau": 100}
 
 MOMENTS = """You edit a video of an Indian creator (Hinglish). The spoken words with their numbers:
@@ -173,6 +173,24 @@ def _card(m: Dict, check, kinds=NEED) -> Optional[Dict]:
     return {"kind": kind, "title": title, "items": items}
 
 
+# a label that ends like this is a piece of a sentence ("Creator Ban" of "creator ban bhi jaaye")
+OPEN = set("ban bana kar de do di diya le li liya ho hue hua hui ja aa aaya lage laga lagi rahe raha rahi ki ka ke ko se ne par mein jo jitne itne utne bhi aur ek hai hain the tha thi".split())
+
+
+VAGUE = {"koi", "kuch", "kuchh", "sab", "sabhi", "yeh", "ye", "woh", "wo", "abhi"}  # "Koi bhi game" is no information
+
+
+def weak(card: Dict) -> bool:
+    """A card of a short that tells the viewer nothing: pieces of sentences, or rows that only repeat the title."""
+    if any(i["value"] for i in card["items"]) or card["kind"] not in ("list", "steps", "versus", "fact", "timeline"):
+        return False
+    title = {_bare(q) for q in card["title"].split()}
+    rows = [[_bare(q) for q in i["label"].split()] for i in card["items"]]
+    if card["kind"] == "steps" and len(rows) < 3 or any(set(r) & VAGUE for r in rows):
+        return True
+    return any(r[-1] in OPEN for r in rows) or card["kind"] != "fact" and all(set(r) <= title | SMALL for r in rows)
+
+
 def moments(words: List[Dict], count: int, taken: List[Tuple[float, float]], first: float, end: float, side: bool = False) -> List[Dict]:
     """Cards about what is said: {"t", "d", "a", "b", "kind", "title", "items"}, none of them over `taken`."""
     ids = [i for i, w in enumerate(words) if first <= w["start"] <= end - 2.2]
@@ -200,7 +218,12 @@ def moments(words: List[Dict], count: int, taken: List[Tuple[float, float]], fir
                     at = a if _said(label, words, 0, len(words) - 1) is not None else None  # the two sides are named somewhere in the video
                 return None if at is None else min(b, max(a, at))
             card = _card(m, check)
+            if card and card["kind"] == "steps" and len(card["items"]) == 2:
+                card["kind"] = "list"  # two things to check ("Composition", "Strength") are no steps, but a good list
             if not card or any(x["kind"] == card["kind"] and x["kind"] in ("fact", "question") for x in out):
+                continue
+            if not side and weak(card):
+                print(f"[kit] left out, a piece of a sentence: {say(card)}", flush=True)
                 continue
             named = lambda c: {_bare(q) for i in c["items"] for q in i["label"].split()}  # noqa: E731
             if not any(i["value"] for i in card["items"]) and any(named(card) <= named(x) for x in out):
@@ -225,6 +248,7 @@ def moments(words: List[Dict], count: int, taken: List[Tuple[float, float]], fir
             out.append({"t": t, "d": d, "a": a, "b": b, **card})
         fresh = [x for x in out if not x.get("read")]
         kept = sense(sorted(fresh, key=lambda x: x["t"]), words)
+        kept = [x for x in kept if side or not weak(x)]  # the title may be a new one
         for x in kept:
             x["read"] = True
         out = [x for x in out if x.get("read")]
@@ -437,29 +461,24 @@ HOUSE_COLOURS = ["#FFD60A", "#FF8A1F", "#4CC2FF", "#3DDC97"]
 PLAIN = set("""hai hain ho ka ke ki ko se mein me par aur to toh jo yeh ye woh wo is us ek ne bhi hi na tha thi the kya kar raha rahi rahe gaya gayi gaye matlab main aap log hum jaise kuch apna apne apni wala wale wali uske uski uska
 unke unki inke iske iski jinko jinka jisne jiska jis haan hoon hue hua hui hota hoti hote chuka chuki tak kaafi bola bolta wahan yahan humara humari kyunki jaata jaati jaate jata jati jate deta deti dete karta karti karte kiya kiye
 liya liye diya diye sakta sakti sakte chahiye saath sath jab tab agar lekin balki jabki aapko aapka aapki aapke mujhe hamein kisi koi sabhi dono donon aaie aaiye isliye bas bis abhi ab phir fir karo karna karne karke hum tum
-the a an and of to in it for so much logon logo""".split())
+the a an and of to in it for so much logon logo jitna jitne jitni itna itne itni utna utne utni kitna kitne kitni lage laga lagi laane lane dene karwane paaya paaye paayi paya shaayad shayad din thank you ban banaya""".split())
 
 
-SIX = [("inline", "box"), ("inline", "stack"), ("inline", "under"), ("box", "stack"), ("box", "under"), ("stack", "under")]
+# the captions of the owner's six reference videos (D:\\chappie_references), drawn by motion/src/edit/Six.tsx
+SIX = {"pill": "LyAoEo4NnDc", "plain": "MoVlt-ptxIk", "red": "U19CfIxYJQs", "metal": "aTF6WGVsNH8", "tight": "rii5YptGx2g", "serif": "vkQXGPUVsfs"}
 
 
 def house(upright: bool) -> Dict:
     """This video's captions: one of the six styles, none again before all six were used, in shorts and long videos together. No model has a say here."""
-    old = look_history("house_captions.json")
-    name = lambda x: "+".join(x)  # noqa: E731
-    used = [o.split("|")[0] for o in old]
-    last = {name(x): max((i for i, u in enumerate(used) if u == name(x)), default=-1) for x in SIX}
-    never = [x for x in SIX if last[name(x)] < 0]
-    looks = list(random.choice(never) if never else min(SIX, key=lambda x: last[name(x)]))
-    font = random.choice([f for f in HOUSE_FONTS if not any(f"|{f}|" in o for o in old[-2:])])
-    second = random.choice(("Inter Tight", "Poppins", "Outfit"))
-    accents = random.sample([c for c in HOUSE_COLOURS if not old or not old[-1].endswith(c)], 2)
-    m = re.search(r"caption colour\s+(\w+)", reference())  # a reference gives the colour, the build stays
+    used = look_history("house_captions.json")
+    last = {x: max((i for i, u in enumerate(used) if u == x), default=-1) for x in SIX}
+    never = [x for x in SIX if last[x] < 0]
+    six = random.choice(never) if never else min(SIX, key=lambda x: last[x])
+    m = re.search(r"caption colour\s+(\w+)", reference())  # a reference gives the colour of the two coloured styles, the build stays
     named = {"yellow": "#FFD60A", "orange": "#FF8A1F", "blue": "#4CC2FF", "cyan": "#4CC2FF", "green": "#3DDC97", "pink": "#FF7AB6", "red": "#FF5A4F"}.get(m[1].lower() if m else "")
-    accents = [named, named] if named else accents
-    _remember("house_captions.json", f"{name(looks)}|{font}|{accents[0]}")
-    return {"layout": "house", "build": name(looks), "looks": looks, "font": font, "second": second, "accents": accents, "words": 4, "letters": 22 if upright else 24,
-            "strong_font": font, "other_font": second, "strong": name(looks), "other": " ".join(accents)}
+    _remember("house_captions.json", six)
+    return {"layout": "house", "build": six, "six": six, "accent": named or None, "words": 4, "letters": 22 if upright else 24,
+            "strong_font": six, "other_font": "like " + SIX[six], "strong": six, "other": named or "its own colours"}
 
 
 def house_words(caps: List[Dict], names=frozenset()) -> None:
@@ -473,9 +492,12 @@ def house_words(caps: List[Dict], names=frozenset()) -> None:
             k = max(good, key=lambda i: (bool(re.search(r"\d", w[i]["text"])), _bare(w[i]["text"]) in names, len(w[i]["text"])))
         for i, x in enumerate(w):
             x["key"] = i == k
+        if k and re.fullmatch(r"\d+", _bare(w[k]["text"])) and re.match(r"[A-Z]", w[k - 1]["text"]):
+            w[k - 1]["key"] = True  # "GTA 6" stays together
 
 
 def house_tree(c: Dict, st: Dict, room: int = 318) -> Dict:
+    """The captions before the six styles (not used now)."""
     n, words = c.get("n", 0), c["words"]
     kind, accent = st["looks"][n // 3 % 2], st["accents"][n // 6 % 2]
     k = next((i for i, w in enumerate(words) if w.get("key")), None)

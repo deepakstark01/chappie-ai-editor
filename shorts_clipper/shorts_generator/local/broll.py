@@ -180,6 +180,10 @@ def _in_topic(names: List[str], words: List[Dict]) -> List[str]:
 REFUSED: set = set()  # videos that were looked at and show nothing but text or a speaker
 
 
+# previews of picture agencies: their name lies across the whole picture
+AGENCY = r"after effects|shutterstock|envato|videohive|motion array|pond5|adobe stock|istock|getty|storyblocks|dreamstime|depositphotos|alamy|template"
+
+
 def _search(query: str, spoken: str = "", what: str = "") -> Optional[Dict]:
     """The first YouTube result that looks like usable footage (20 s - 20 min, not live, not a Short)."""
     from .downloader import _import_ytdlp, _js_opts
@@ -199,6 +203,8 @@ def _search(query: str, spoken: str = "", what: str = "") -> Optional[Dict]:
         if e and e.get("id") and e["id"] not in REFUSED and 20 <= dur <= 1200 and not e.get("live_status") in ("is_live", "is_upcoming"):
             good.append({"id": e["id"], "duration": float(dur), "title": str(e.get("title") or ""),
                          "channel": str(e.get("channel") or e.get("uploader") or "")})
+    if not link:
+        good = [g for g in good if not re.search(AGENCY, f"{g['title']} {g['channel']}", re.I)]
     if link or not spoken or not good:
         return good[0] if good else None
     try:  # the first hit may be about something else
