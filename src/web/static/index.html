@@ -338,6 +338,14 @@
           <div><label class="label" for="t-words">Words on it</label>
             <input id="t-words" class="field" maxlength="40" autocomplete="off" placeholder="1 VS 4 CLUTCH">
             <p class="hint">In English letters. Empty: Gemma picks the words.</p></div>
+          <div class="grid gap-2"><span class="label !mb-0">Your photo</span>
+            <div class="flex flex-wrap items-center gap-3">
+              <img id="t-face" class="size-16 rounded-xl border border-line object-cover" alt="Your saved photo" hidden>
+              <label class="btn-ghost btn-sm cursor-pointer focus-within:outline-2"><span id="t-pick">Add photo</span><input id="t-photo" type="file" accept="image/*" class="sr-only"></label>
+              <button id="t-drop" type="button" class="btn-ghost btn-sm" hidden>Remove</button>
+            </div>
+            <label id="t-userow" class="flex cursor-pointer items-center gap-2.5 text-sm [&[hidden]]:hidden" hidden><input id="t-use" type="checkbox" class="size-4 accent-accent" checked>Put me on the thumbnail</label>
+            <p class="hint">Best: face to the camera, good light, waist up, a strong expression. It stays on this PC.</p></div>
           <label class="flex cursor-pointer items-center gap-2.5 text-sm"><input id="t-none" type="checkbox" class="size-4 accent-accent">No words</label>
           <button id="t-go" class="btn-primary w-full !py-3.5 text-base">Make thumbnail</button>
         </form>
@@ -1170,10 +1178,33 @@ function thumbLink(name, cls) {  // a tap saves the picture
   a.href = pic.src = "/api/thumb?name=" + encodeURIComponent(name); a.download = name; a.title = "Download";
   pic.alt = "Thumbnail " + name.slice(20, -4); pic.loading = "lazy"; a.append(pic); return a;
 }
+function showFace(there) {
+  for (const id of ["#t-face", "#t-drop", "#t-userow"]) $(id).hidden = !there;
+  $("#t-pick").textContent = there ? "Change photo" : "Add photo";
+  if (there) $("#t-face").src = "/api/thumb-photo?" + Date.now(); else $("#t-face").removeAttribute("src");
+}
+async function asJpeg(file) {  // smaller, upright, and readable by the PC also when the phone took a HEIC
+  const pic = await createImageBitmap(file), k = Math.min(1, 2400 / Math.max(pic.width, pic.height)), c = document.createElement("canvas");
+  c.width = Math.round(pic.width * k); c.height = Math.round(pic.height * k); c.getContext("2d").drawImage(pic, 0, 0, c.width, c.height);
+  return new Promise((ok, bad) => c.toBlob((b) => b ? ok(b) : bad(new Error("This photo can't be read.")), "image/jpeg", 0.95));
+}
+$("#t-photo").onchange = async () => {
+  const file = $("#t-photo").files[0]; if (!file) return;
+  $("#t-pick").textContent = "Saving…";
+  try {
+    const body = await asJpeg(file).catch(() => { throw new Error("This photo can't be read. Pick a JPG or PNG."); });
+    const r = await fetch("/api/thumb-photo", { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body });
+    const d = await r.json().catch(() => ({}));
+    if (r.status === 401) showLogin(); else if (!r.ok) throw new Error(d.error || "Error " + r.status); else { $("#t-use").checked = true; toast("Photo saved"); }
+  } catch (err) { toast(err.message, true); }
+  $("#t-photo").value = ""; loadThumbs();
+};
+$("#t-drop").onclick = async () => { try { await api("/api/thumb-photo-remove", {}); } catch (err) { if (err.message !== "login") toast(err.message, true); } loadThumbs(); };
 async function loadThumbs() {
   try {
     const d = await api("/api/thumbs"), box = $("#t-list"); box.textContent = "";
     for (const n of d.thumbs) box.append(thumbLink(n));
+    showFace(d.photo);
     if (!d.thumbs.length) box.append(el("p", "p-4 text-center text-sm text-dim sm:col-span-2", "Your thumbnails appear here. Tap one to download it."));
   } catch (err) { if (err.message !== "login") toast(err.message, true); }
 }
@@ -1181,7 +1212,7 @@ $("#t-none").onchange = () => { $("#t-words").disabled = $("#t-none").checked; }
 $("#t-form").onsubmit = async (e) => {
   e.preventDefault(); const go = $("#t-go"), text = $("#t-text").value.trim(); if (!text) return;
   go.disabled = true; go.textContent = "Making it, about a minute…";
-  try { await api("/api/make-thumb", { text, words: $("#t-none").checked ? "" : $("#t-words").value, no_text: $("#t-none").checked }); toast("Thumbnail ready"); await loadThumbs(); }
+  try { await api("/api/make-thumb", { text, words: $("#t-none").checked ? "" : $("#t-words").value, no_text: $("#t-none").checked, photo: !$("#t-userow").hidden && $("#t-use").checked }); toast("Thumbnail ready"); await loadThumbs(); }
   catch (err) { if (err.message !== "login") toast(err.message, true); }
   go.disabled = false; go.textContent = "Make thumbnail";
 };

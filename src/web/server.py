@@ -575,8 +575,8 @@ class App:
         self.bot.memory.add_interaction("assistant", text)
         self.add_message("chappie", text)
 
-    def make_thumbnail(self, text: str, words: str = "", no_text: bool = False) -> Dict[str, str]:
-        name, words = thumbs.make(text, self.bot.ollama.model_name, words, no_text)
+    def make_thumbnail(self, text: str, words: str = "", no_text: bool = False, photo: bool = False) -> Dict[str, str]:
+        name, words = thumbs.make(text, self.bot.ollama.model_name, words, no_text, photo)
         return {"name": name, "words": words}
 
     def chat(self, text: str) -> None:
@@ -588,7 +588,7 @@ class App:
             def draw():
                 reply, image = "", ""
                 try:
-                    image = self.make_thumbnail(text)["name"]
+                    image = self.make_thumbnail(text, photo=bool(thumbs.MINE.search(text)))["name"]
                     reply = "Thumbnail ready. All of them are in the Thumbnail tab."
                 except ValueError as e:
                     reply = str(e)
@@ -1162,7 +1162,12 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/travel-folders":
             return self._json({"folders": self.app.travel_folders()})
         if url.path == "/api/thumbs":
-            return self._json({"thumbs": thumbs.recent()})
+            return self._json({"thumbs": thumbs.recent(), "photo": thumbs.has_photo()})
+        if url.path == "/api/thumb-photo":
+            if not thumbs.has_photo():
+                return self._json({"error": "not found"}, 404)
+            with open(thumbs.PHOTO, "rb") as f:
+                return self._send(200, f.read(), "image/jpeg")
         if url.path == "/api/thumb":
             path = thumbs.path_of(parse_qs(url.query).get("name", [""])[0])
             if not path:
@@ -1208,6 +1213,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": "login"}, 401)
         if url.path == "/api/upload":
             return self._upload(parse_qs(url.query))
+        if url.path == "/api/thumb-photo":
+            return self._thumb_photo()
         data = self._body()
         if data is None:
             return
@@ -1251,12 +1258,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True, "reply": self.app.purge_deleted(items[:100])})
             except ValueError as e:
                 return self._json({"error": str(e)}, 400)
+        if url.path == "/api/thumb-photo-remove":
+            thumbs.remove_photo()
+            return self._json({"ok": True})
         if url.path == "/api/make-thumb":
             text = " ".join(str(data.get("text", "")).split())[:600]
             if not text:
                 return self._json({"error": "Say what should be seen on it."}, 400)
             try:
-                return self._json({"ok": True, **self.app.make_thumbnail(text, str(data.get("words", ""))[:60], data.get("no_text") is True)})
+                return self._json({"ok": True, **self.app.make_thumbnail(text, str(data.get("words", ""))[:60], data.get("no_text") is True,
+                                                                       data.get("photo") is True)})
             except ValueError as e:
                 return self._json({"error": str(e)}, 400)
             except Exception:
@@ -1335,6 +1346,27 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": str(e)}, 400)
             return self._json({"ok": True, "reply": reply})
         self._json({"error": "not found"}, 404)
+
+    def _thumb_photo(self):
+        """Raw picture in the body: the owner's photo for the thumbnails."""
+        self.close_connection = True  # on an early answer the body is not read
+        origin = self.headers.get("Origin")
+        if origin and urlparse(origin).netloc != (self.headers.get("Host") or ""):
+            return self._json({"error": "bad origin"}, 403)
+        try:
+            size = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            size = 0
+        if not 0 < size <= thumbs.MAX_PHOTO:
+            return self._json({"error": f"The photo is too big (limit {thumbs.MAX_PHOTO // 1024 ** 2} MB)."}, 413)
+        try:
+            thumbs.save_photo(self.rfile.read(size))
+        except ValueError as e:
+            return self._json({"error": str(e)}, 400)
+        except Exception:
+            logger.exception("photo failed")
+            return self._json({"error": "The photo could not be saved. Try again."}, 500)
+        return self._json({"ok": True})
 
     def _upload(self, query: Dict[str, List[str]]):
         """Raw video in the body: saved to the upload folder, then a shorts job is started from it."""
