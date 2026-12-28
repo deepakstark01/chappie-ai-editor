@@ -229,6 +229,7 @@ class ShortsSkill:
         no_broll: bool = False,
         whole: bool = False,
         one: bool = False,
+        raw: str = "",
         captions: bool = True,
         person: str = "",
     ) -> str:
@@ -258,6 +259,8 @@ class ShortsSkill:
             params.update(whole=True, num_clips=1)
         if one and params["crop"] == "auto-pro" and params["section"]:  # the best moments of the picked part, joined (main.py --one-short)
             params.update(one=True, num_clips=1)
+        if raw in ("also", "only") and params["section"]:  # the picked part itself, horizontal and unedited (main.py --raw-part / --raw-only)
+            params.update(raw=raw, **({"num_clips": 1} if raw == "only" else {}))
         return self.start_saved(params, wait=wait)
 
     def make_travel(self, folder: str, num_clips: int = 5, title: str = "", sub: str = "",
@@ -318,6 +321,8 @@ class ShortsSkill:
             args += ["--full"]
         if p.get("one"):
             args += ["--one-short"]
+        if p.get("raw"):
+            args += ["--raw-only" if p["raw"] == "only" else "--raw-part"]
         if p.get("section"):
             args += ["--section", p["section"]]
         if p.get("style") in ("auto", "hype", "meme", "clean"):
@@ -519,7 +524,8 @@ class ShortsSkill:
         minutes = (time.time() - started) / 60
         if code == 0 and shorts:
             self.jobs.complete_job(job_id, result={"folder": folder, "shorts": shorts, "log": log_path})
-            self.notify(f"{len(shorts)} shorts ready ho gaye, {minutes:.0f} minute lage.")
+            self.notify(f"Horizontal video ready hai, {minutes:.0f} minute lage." if "--raw-only" in args
+                        else f"{len(shorts)} shorts ready ho gaye, {minutes:.0f} minute lage.")
             if self.open_folder and folder and os.path.isdir(folder):
                 os.startfile(folder)
         else:

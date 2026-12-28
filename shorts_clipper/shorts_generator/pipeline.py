@@ -80,6 +80,10 @@ def _run_local(
     audio_first: bool = True,
     resume_file: Optional[str] = None,
 ) -> Dict:
+    if os.getenv("RAW_PART", "") == "only":  # no shorts, just the picked part as it is
+        from .local import raw_part
+
+        return raw_part.only(youtube_url, section)
     from .local import editor
     from .local.checkpoint import Checkpoint
     from .local.clipper import crop_highlights_local
@@ -112,6 +116,14 @@ def _run_local(
 
     run_dir = saved.data["run_dir"] if resuming else os.path.join(
         person_folder(SHORTS_DIR, channel or os.environ.get("WATERMARK_TEXT")), run_folder_name(src.get("title") or name, section))
+
+    if os.getenv("RAW_PART", "") == "also" and section and src.get("url"):
+        from .local import raw_part
+
+        try:  # the shorts are made even when this one fails
+            raw_part.save(src["url"], section, os.path.join(run_dir, raw_part.file_name(os.path.basename(run_dir))))
+        except Exception as e:
+            print(f"[raw part] not saved: {e}", flush=True)
 
     def fetch_video_for(highlights: List[Dict]) -> List[Dict]:
         """Audio-first: download only the chosen ranges and point each highlight at its own clip file."""

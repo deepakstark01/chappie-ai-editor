@@ -229,6 +229,8 @@ def parse_progress(text: str) -> Dict[str, Any]:
     if steps:
         return {"stage": "long", "percent": min(99, int(steps[-1][0])), "what": steps[-1][1].strip()[:60]}
     text = text[max(0, text.rfind("[resume]")):]  # a resumed run goes on in the same log
+    if text.rfind("[raw part] saving") > max(text.rfind("[raw part] saved"), text.rfind("[raw part] not saved")):
+        return {"stage": "raw", "percent": 5}
     clips = list(CLIP_RE.finditer(text))
     if clips:
         i, n = int(clips[-1][1]), max(1, int(clips[-1][2]))
@@ -626,7 +628,7 @@ class App:
         return known[link]
 
     def make_shorts(self, url: str, num_clips: int, watermark: str, section_range: str,
-                    crop: str = "", footage=None, model: str = "", reference: str = "", one: bool = False, captions: bool = True, person: str = "") -> str:
+                    crop: str = "", footage=None, model: str = "", reference: str = "", one: bool = False, captions: bool = True, person: str = "", raw: str = "") -> str:
         link = find_youtube_url(url)
         if not link:
             raise ValueError("That is not a valid YouTube link.")
@@ -634,12 +636,14 @@ class App:
         crop, no_broll = crop or "auto-pro", footage is None
         footage = footage if crop in ("auto-pro", "face", "face-clean") else None  # b-roll is for talking head only
         one = one and crop == "auto-pro" and bool(section_range)
-        self.add_message("user", (f"One short from {section_range}: {link}" if one else f"{num_clips} shorts: {link}") + footage_note(footage)
+        raw = raw if section_range and raw in ("also", "only") else ""
+        self.add_message("user", (f"Horizontal video of {section_range}: {link}" if raw == "only" else
+                                  (f"One short from {section_range}: {link}" if one else f"{num_clips} shorts: {link}") + footage_note(footage) + (" + horizontal video" if raw else ""))
                          + (f" (model: {model})" if model else ""))
         self.bot.shorts.make_shorts(
             no_broll=no_broll, source=link, num_clips=max(1, min(60, num_clips)),
             watermark=watermark or None, section_range=section_range or None,
-            crop=crop or None, broll=footage, model=model, reference=reference, one=one, captions=captions, person=self.bot.shorts.add_person(person))
+            crop=crop or None, broll=footage, model=model, reference=reference, one=one, raw=raw, captions=captions, person=self.bot.shorts.add_person(person))
         reply = self._queued_reply("Shorts job added.")
         self.add_message("chappie", reply)
         return reply
@@ -814,6 +818,7 @@ class App:
                 "crop": job.params.get("crop"),
                 "short": bool(job.params.get("short")),
                 "whole": bool(job.params.get("whole")),
+                "raw": job.params.get("raw") or "",
                 "person": job.params.get("person") or "",
                 "reference": bool(job.params.get("reference")),
                 "model": job.params.get("model") or self.settings.get("edit_model") or "default",
@@ -1268,7 +1273,7 @@ class Handler(BaseHTTPRequestHandler):
                     crop if crop in WEB_CROPS else "",
                     footage_choice(data.get("broll_on"), str(data.get("broll", ""))[:3000]),
                     str(data.get("model", "")).strip()[:100], str(data.get("reference") or "")[:300],
-                    one=str(data.get("one", "")) == "1", captions=str(data.get("captions", "1")) != "0", person=str(data.get("person") or "")[:60])
+                    one=str(data.get("one", "")) == "1", raw=str(data.get("raw", "")), captions=str(data.get("captions", "1")) != "0", person=str(data.get("person") or "")[:60])
             except ValueError as e:
                 return self._json({"error": str(e)}, 400)
             return self._json({"ok": True, "reply": reply})

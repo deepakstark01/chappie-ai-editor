@@ -179,6 +179,11 @@
                   <label class="flex items-center gap-2 text-sm"><input type="checkbox" id="f-one"> Make one short from this part</label>
                   <p id="f-onehint" class="hint"></p>
                 </div>
+                <div id="f-rawbox" class="mt-3 hidden">
+                  <label class="flex items-center gap-2 text-sm"><input type="checkbox" id="f-raw"> Also save this part as a horizontal video</label>
+                  <label id="f-rawonlybox" class="mt-2 hidden items-center gap-2 pl-6 text-sm"><input type="checkbox" id="f-rawonly"> Only this, no shorts</label>
+                  <p class="hint">Raw and in full quality: no captions, no crop, no edit.</p>
+                </div>
               </div>
             </div>
             <div id="f-filebox">
@@ -555,7 +560,7 @@ document.querySelectorAll("[data-say]").forEach((b) => b.onclick = () => say(b.d
 
 // ---------------------------------------------------------------- jobs
 const STAGES = { download: "Downloading the video", action: "Gemma is watching for action scenes", travel: "Gemma is looking at your travel clips", transcribe: "Turning speech into text",
-                 highlights: "AI is picking the best moments", cut: "Preparing the chosen clips" };
+                 highlights: "AI is picking the best moments", cut: "Preparing the chosen clips", raw: "Saving the horizontal video" };
 function mins(sec) { const m = Math.round(sec / 60); return m < 1 ? "under 1 min" : m < 60 ? m + " min" : Math.floor(m / 60) + " h " + (m % 60) + " min"; }
 function stageText(p) { return !p ? "Starting…" : p.stage === "long" ? (p.what || "Editing") : p.stage === "clip" ? (p.total > 1 ? `Short ${p.clip} of ${p.total}` : "Editing the video") : STAGES[p.stage] || "Working"; }
 // the steps of a job in plain words; the current one also says what is happening right now
@@ -569,10 +574,11 @@ function stepsOf(j, p) {
   const make = p.total === 1 || j.num_clips === 1 && !p.total ? "Edit the video" : "Make the shorts", clip = [make, s === "clip" ? (p.total > 1 ? `Short ${p.clip} of ${p.total}: ${p.doing}` : p.doing) : ""];
   const own = j.short || j.whole;
   let list, at;
+  if (j.raw === "only") return [["Save the horizontal video", "Downloading the part in full quality.", 0]];
   if (s === "travel" || j.crop === "travel") { list = [["Look at your clips", "Finding the best scenes."], clip]; at = s === "clip" ? 1 : 0; }
-  else if (s === "action" || j.crop === "action-pro") { list = [["Get the video", "Downloading it to the PC."], ["Watch for action scenes", "Looking for fights and cutscenes."], ["Cut out the chosen parts", ""], clip]; at = { download: 0, transcribe: 1, action: 1, highlights: 1, cut: 2, clip: 3 }[s]; }
+  else if (s === "action" || j.crop === "action-pro") { list = [["Get the video", "Downloading it to the PC."], ["Watch for action scenes", "Looking for fights and cutscenes."], ["Cut out the chosen parts", ""], clip]; at = { download: 0, raw: 0, transcribe: 1, action: 1, highlights: 1, cut: 2, clip: 3 }[s]; }
   else if (own) { list = [["Listen to your video", "Every spoken word is written down."], clip]; at = s === "clip" ? 1 : 0; }
-  else { list = [["Get the video", "Downloading it to the PC."], ["Listen to it", talk], ["Pick the best moments", p.parts ? `Part ${p.part} of ${p.parts} of the video` : ""], ["Cut out the chosen parts", "Downloading them in full quality."], clip]; at = { download: 0, transcribe: 1, highlights: 2, cut: 3, clip: 4 }[s]; }
+  else { list = [["Get the video", s === "raw" ? "Saving the horizontal video first." : "Downloading it to the PC."], ["Listen to it", talk], ["Pick the best moments", p.parts ? `Part ${p.part} of ${p.parts} of the video` : ""], ["Cut out the chosen parts", "Downloading them in full quality."], clip]; at = { download: 0, raw: 0, transcribe: 1, highlights: 2, cut: 3, clip: 4 }[s]; }
   return list.map((x, i) => [...x, i - (at ?? 0)]);
 }
 function stepList(j, p) {
@@ -834,9 +840,16 @@ function showOne() {
   $("#f-one").disabled = long;
   show($("#f-onebox"), can);
   $("#f-onehint").textContent = long ? "Pick up to 20 minutes for this." : $("#f-one").checked ? "The most entertaining moments are joined, 20 seconds to 1 minute." : "Off = separate shorts.";
-  if (src !== "long" && src !== "short") show($("#f-numrow"), !$("#f-one").checked && !$("#f-whole").checked);
+  // the picked part itself, wide and unedited
+  const wide = src === "gaming" && !!part, only = () => $("#f-raw").checked && $("#f-rawonly").checked;
+  show($("#f-rawbox"), wide);
+  if (!wide) $("#f-raw").checked = false;
+  if (!$("#f-raw").checked) $("#f-rawonly").checked = false;
+  $("#f-rawonlybox").classList.toggle("hidden", !$("#f-raw").checked); $("#f-rawonlybox").classList.toggle("flex", $("#f-raw").checked);
+  if (only()) { $("#f-one").checked = false; show($("#f-onebox"), false); }
+  if (src !== "long" && src !== "short") show($("#f-numrow"), !$("#f-one").checked && !$("#f-whole").checked && !only());
 }
-$("#f-one").onchange = showOne;
+$("#f-one").onchange = $("#f-raw").onchange = $("#f-rawonly").onchange = showOne;
 $("#f-sec").oninput = showOne;
 $("#f-whole").onchange = showWhole;
 $("#f-file").onchange = () => {
@@ -924,7 +937,7 @@ $("#jobform").onsubmit = async (e) => {
   if (src === "gaming" && $("#f-url").value.trim()) {
     if ($("#f-url").value.trim() !== partUrl) loadPart();  // sent right after pasting: never with the last link's part
     if ($("#f-file").files[0]) return note("A link and a file are both there: remove one.", true);
-    try { const r = await api("/api/make", { ...common, url: $("#f-url").value, section: $("#f-sec").value, one: $("#f-one").checked ? "1" : "" }); note(r.reply); toast(r.reply); clearJobTexts(); poll(); }
+    try { const r = await api("/api/make", { ...common, url: $("#f-url").value, section: $("#f-sec").value, one: $("#f-one").checked ? "1" : "", raw: !$("#f-raw").checked ? "" : $("#f-rawonly").checked ? "only" : "also" }); note(r.reply); toast(r.reply); clearJobTexts(); poll(); }
     catch (err) { if (err.message !== "login") note(err.message, true); }
     return;
   }

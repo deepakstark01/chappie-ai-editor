@@ -154,6 +154,8 @@ def main() -> int:
     parser.add_argument("--crop", choices=["auto", "auto-pro", "auto-full", "auto-clean", "stack", "blur", "center", "face", "face-clean", "action", "raw", "pro", "face-pro", "action-pro", "clean"], default=None, help="Layout: auto-pro = pro; clean = captions + effects only, talking head or gaming found by itself; pro = Pro edit, talking head or gaming found by itself; face-pro = Pro edit for a talking head (b-roll, stickers and memes clear of the face); action-pro = action scenes with the Pro edit; raw = the chosen moments cut out in the original frame, no captions or effects, for manual editing; action = gaming, Gemma watches the video and clips only fist fights, gunfights and cutscenes (facecam on top like auto, same look); auto (default) = facecam on top + gameplay below if a webcam overlay is found, else blur; gaming uses the fun look (captions, keyword pop-ups, emoji bursts, stickers, screen effects; no cards); auto-full = the same plus cards; auto-clean = captions + effects only (no keyword pop-ups, emoji, stickers or cards); blur = full frame on blurred background; center; face = follow speaker; face-clean = follow speaker, only captions, hook, zoom, sound and face effects (no keyword pop-ups, emoji, stickers or cards)")
     parser.add_argument("--full", action="store_true", help="Edit the whole video as one short, nothing cut out (up to 3 minutes)")
     parser.add_argument("--one-short", action="store_true", help="Join the most entertaining moments of the video or --section (up to 20 minutes) into one short of 20-60 s")
+    parser.add_argument("--raw-part", action="store_true", help="Also save the --section itself: horizontal, best quality, no captions or crop")
+    parser.add_argument("--raw-only", action="store_true", help="Only save the --section itself like that, no shorts")
     parser.add_argument("--watch", default=None, metavar="FOLDER", help="Watch a folder (OBS replay buffer / recordings) and make shorts from every new video")
     parser.add_argument("--watch-interval", type=float, default=3.0, help="Seconds between folder checks in --watch mode")
     parser.add_argument("--style", choices=["auto", "hype", "meme", "clean"], default=None, help="Editing style tadka: clean (default) | auto (Gemma picks per short) | hype | meme")
@@ -176,6 +178,8 @@ def main() -> int:
     # keep the earlier edit (a setting in the environment still wins).
     if args.full:
         os.environ["FULL_VIDEO"] = "on"
+    if args.raw_only or args.raw_part:
+        os.environ["RAW_PART"] = "only" if args.raw_only else "also"
     if args.one_short:
         os.environ["ONE_SHORT"] = "on"
     # "auto-pro" looks at each short: a talking head gets the scenes, captions and b-roll of the Video edit, a stream the gaming edit.
