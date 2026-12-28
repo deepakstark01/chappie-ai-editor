@@ -28,7 +28,7 @@ from src.skills.shorts_skill import ShortsSkill, find_youtube_url, has_travel_cl
 from src.utils import recycle
 from src.utils.config import PROJECT_ROOT, section
 from src.utils.logger import get_logger
-from src.web import bots
+from src.web import bots, thumbs
 
 logger = get_logger("web")
 
@@ -564,9 +564,9 @@ class App:
         return list_models(self.settings.get("ratings"))
 
     # ---- chat
-    def add_message(self, role: str, text: str) -> None:
+    def add_message(self, role: str, text: str, image: str = "") -> None:
         with self._lock:
-            self.messages.append({"id": self._next_id, "role": role, "text": text, "ts": time.time()})
+            self.messages.append({"id": self._next_id, "role": role, "text": text, "ts": time.time(), **({"image": image} if image else {})})
             self._next_id += 1
             del self.messages[:-MAX_MESSAGES]
 
@@ -575,8 +575,33 @@ class App:
         self.bot.memory.add_interaction("assistant", text)
         self.add_message("chappie", text)
 
+    def make_thumbnail(self, text: str, words: str = "", no_text: bool = False) -> Dict[str, str]:
+        name, words = thumbs.make(text, self.bot.ollama.model_name, words, no_text)
+        return {"name": name, "words": words}
+
     def chat(self, text: str) -> None:
         self.add_message("user", text)
+        if thumbs.wanted(text):
+            with self._lock:
+                self.thinking += 1
+
+            def draw():
+                reply, image = "", ""
+                try:
+                    image = self.make_thumbnail(text)["name"]
+                    reply = "Thumbnail ready. All of them are in the Thumbnail tab."
+                except ValueError as e:
+                    reply = str(e)
+                except Exception:
+                    logger.exception("thumbnail failed")
+                    reply = "The thumbnail could not be made. Try again."
+                finally:
+                    with self._lock:
+                        self.thinking -= 1
+                self.add_message("chappie", reply, image)
+
+            threading.Thread(target=draw, daemon=True).start()
+            return
         with self._lock:
             self.thinking += 1
 
@@ -1136,6 +1161,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": str(e)}, 400)
         if url.path == "/api/travel-folders":
             return self._json({"folders": self.app.travel_folders()})
+        if url.path == "/api/thumbs":
+            return self._json({"thumbs": thumbs.recent()})
+        if url.path == "/api/thumb":
+            path = thumbs.path_of(parse_qs(url.query).get("name", [""])[0])
+            if not path:
+                return self._json({"error": "not found"}, 404)
+            with open(path, "rb") as f:
+                return self._send(200, f.read(), "image/png")
         if url.path == "/api/bots":
             try:
                 return self._json({"bots": bots.state()})
@@ -1218,6 +1251,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True, "reply": self.app.purge_deleted(items[:100])})
             except ValueError as e:
                 return self._json({"error": str(e)}, 400)
+        if url.path == "/api/make-thumb":
+            text = " ".join(str(data.get("text", "")).split())[:600]
+            if not text:
+                return self._json({"error": "Say what should be seen on it."}, 400)
+            try:
+                return self._json({"ok": True, **self.app.make_thumbnail(text, str(data.get("words", ""))[:60], data.get("no_text") is True)})
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
+            except Exception:
+                logger.exception("thumbnail failed")
+                return self._json({"error": "The thumbnail could not be made. Try again."}, 500)
         if url.path == "/api/bot":
             if not isinstance(data.get("on"), bool):
                 return self._json({"error": "on must be true or false"}, 400)
