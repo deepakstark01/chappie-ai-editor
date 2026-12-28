@@ -35,6 +35,7 @@ for _s in (sys.stdout, sys.stderr):  # Windows consoles default to cp1252
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)  # shorts_generator, also when this file is started by its path
 OUT = os.path.join(ROOT, "output", "travel")
 BGM = os.path.join(ROOT, "assets", "bgm", "travel")
 FONT = os.path.join(ROOT, "assets", "fonts", "Montserrat-ExtraBold.ttf")
