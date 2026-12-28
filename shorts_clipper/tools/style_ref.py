@@ -295,6 +295,8 @@ def cut_plan(p: Dict, shots: List[Dict], src: str, n: int, title: str, year: str
     """A plan for ref_render.py: this folder's shots on the cut times of the reference. `shots`: candidates,
     best first ({clip, t, len, label, score, fps}); `used` collects (clip, t) over the shorts of a run."""
     total = min(p["duration"], 60.0)
+    if p.get("only"):  # kinds of shots this reel is made of
+        shots = [s for s in shots if s["label"] in p["only"]] or shots
     cuts = [c for c in p["cuts"] if c < total - 0.2]
     if len(cuts) < 3:  # one long take: a calm pace of our own
         step = max(1.2, total / 12)
@@ -349,6 +351,11 @@ def cut_plan(p: Dict, shots: List[Dict], src: str, n: int, title: str, year: str
               "grade": {"sat": round(max(1.0, min(1.35, 1.0 + (p["sat"] - 0.2) * 0.8)), 3), "contrast": 1.08,
                         "warm": round(max(-0.05, min(0.08, p["warm"] / 2)), 3)},
               "audio": track or (p["video"] if p["audio"] else None), "audio_start": 0.0}
+    for k in ("band_h", "words", "snow", "black"):  # written by hand into <id>.style.json beside the reference
+        if p.get(k):
+            result[k] = p[k]
+    if p.get("grade"):
+        result["grade"] = p["grade"]
     if intro:
         text = year if intro.isdigit() and len(intro) == 4 else title.upper()[:12]
         letters = len(text.replace(" ", ""))

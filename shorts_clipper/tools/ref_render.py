@@ -7,7 +7,9 @@ Plan: {"layout": "band" | "rotated" | "full", "fps": 60, "duration": s, "audio":
        "shots": [{"start", "end", "clip", "t", "speed"}],
        "intro": {"text": "2026", "reveal": [s per letter], "shots": [one per letter: {"clip", "t"}]},   optional
        "cards": [{"start", "end", "x", "y", "w", "clip", "t"}],   optional: x, y, w are shares of the picture
-       "flash": [s, ...]}                                          optional white flashes
+       "flash": [s, ...],                                          optional white flashes
+       "band_h": 1440, "snow": 0.6, "black": [[start, end], ...],  optional: height of the band, falling snow 0..1, fades to black
+       "words": [{"text", "t", "end", "x", "y", "size", "dark"}]}  optional: a word goes from blurred to sharp at t; x, y = its left middle, shares of the picture
 layout: band = wide picture in the middle of a plain vertical frame; rotated = wide picture turned 90 degrees
 (the viewer turns the phone); full = 9:16 crop.
 """
@@ -63,6 +65,11 @@ def encoder() -> List[str]:
 
 def grade_filter(g: Dict) -> str:
     warm = max(-0.12, min(0.12, float(g.get("warm", 0.0))))
+    cold = max(0.0, min(1.0, float(g.get("cold", 0.0))))  # winter look: greens go grey-blue, light areas go to a cool white
+    if cold:
+        return (f"hue=s={1 - 0.62 * cold:.3f},eq=contrast={1 + 0.16 * cold:.3f}:brightness={0.035 * cold:.3f},"
+                f"colorbalance=rs={-0.07 * cold:.3f}:bs={0.10 * cold:.3f}:rm={-0.07 * cold:.3f}:bm={0.09 * cold:.3f}:rh={-0.02 * cold:.3f}:bh={0.05 * cold:.3f},"
+                f"vignette=angle={0.42 * cold:.3f}")
     return (f"eq=saturation={float(g.get('sat', 1.15)):.3f}:contrast={float(g.get('contrast', 1.08)):.3f}:gamma=1.05,"
             f"colorbalance=rs={-0.04 + warm / 2:.3f}:bs={0.04 - warm / 2:.3f}:rh={0.04 + warm:.3f}:bh={-0.04 - warm:.3f}")
 
@@ -88,6 +95,71 @@ def letters(text: str, width: int) -> List[Dict]:
     return out
 
 
+def word_layers(words: List[Dict], pw: int, ph: int) -> List[Dict]:
+    """Each word as masks, blurred to sharp: thin wide slanted letters."""
+    font_file, out = os.path.join(ROOT, "assets", "fonts", "Inter.ttf"), []
+    for w in words:
+        size = int(ph * float(w.get("size", 0.05)))
+        font = ImageFont.truetype(font_file, size)
+        try:
+            font.set_variation_by_axes([32, 400] if len(font.get_variation_axes()) > 1 else [400])
+        except (OSError, AttributeError):
+            pass
+        gap, pad = size * 0.06, size
+        wide = int(sum(font.getlength(c) * 1.12 + gap for c in w["text"]) + pad * 2 + size * 0.4)
+        img, x = Image.new("L", (wide, size * 3), 0), float(pad)
+        for c in w["text"]:
+            ImageDraw.Draw(img).text((x, size * 1.5), c, font=font, fill=255, anchor="lm")
+            x += font.getlength(c) * 1.12 + gap
+        img = img.transform(img.size, Image.AFFINE, (1, 0.21, -0.21 * size * 1.5, 0, 1, 0), Image.BICUBIC)  # slanted
+        sharp = np.asarray(img, np.float32) / 255
+        out.append({**w, "x0": int(pw * w["x"]) - pad, "y0": int(ph * w["y"]) - int(size * 1.5),
+                    "masks": [cv2.GaussianBlur(sharp, (0, 0), size * b) if b else sharp for b in (0.30, 0.20, 0.12, 0.06, 0.02, 0)],
+                    "shade": cv2.GaussianBlur(sharp, (0, 0), size * 0.10)})
+    return out
+
+
+def draw_words(pic: np.ndarray, layers: List[Dict], t: float) -> None:
+    for w in layers:
+        if not w["t"] <= t < w["end"]:
+            continue
+        p = min(1.0, (t - w["t"]) / 0.45)
+        a = min(1.0, p * 1.6) * min(1.0, (w["end"] - t) / 0.2)
+        m = w["masks"][min(5, int(p * 6))]
+        x, y, (h, wd) = w["x0"], w["y0"], m.shape
+        l, tp, r, b = max(0, x), max(0, y), min(pic.shape[1], x + wd), min(pic.shape[0], y + h)
+        if r <= l or b <= tp:
+            continue
+        part = (slice(tp - y, b - y), slice(l - x, r - x))
+        area, ink = pic[tp:b, l:r].astype(np.float32), 20.0 if w.get("dark") else 255.0
+        area *= 1 - (w["shade"][part][..., None] * a * (0.0 if w.get("dark") else 0.55))
+        k = m[part][..., None] * a
+        pic[tp:b, l:r] = np.clip(area * (1 - k) + ink * k, 0, 255).astype(np.uint8)
+
+
+class Snow:
+    """Soft flakes in three depths that fall and sway."""
+
+    def __init__(self, w: int, h: int, amount: float):
+        rng = np.random.default_rng(7)
+        self.w, self.h, self.flakes = w, h, []
+        for count, r, speed, light in ((150, 2.0, 150, 0.75), (60, 3.6, 260, 0.65), (14, 10.0, 430, 0.28)):
+            y, x = np.mgrid[-3 * r:3 * r + 1, -3 * r:3 * r + 1]
+            dot = np.exp(-(x * x + y * y) / (2 * (r * 0.75) ** 2)).astype(np.float32) * light
+            for _ in range(int(count * amount)):
+                self.flakes.append((rng.uniform(0, w), rng.uniform(0, h), speed * rng.uniform(0.7, 1.3), rng.uniform(0, 6.3), rng.uniform(8, 30), dot * rng.uniform(0.5, 1.0)))
+
+    def draw(self, pic: np.ndarray, t: float) -> None:
+        for x, y, v, phase, sway, dot in self.flakes:
+            s = dot.shape[0]
+            px, py = int((x + t * v * 0.22 + sway * np.sin(t * 1.3 + phase)) % (self.w + s)) - s, int((y + t * v) % (self.h + s)) - s
+            l, tp, r, b = max(0, px), max(0, py), min(self.w, px + s), min(self.h, py + s)
+            if r > l and b > tp:
+                a = dot[tp - py:b - py, l - px:r - px, None]
+                area = pic[tp:b, l:r]
+                area[:] = (area + (255 - area) * a).astype(np.uint8)
+
+
 def ease(v: float) -> float:
     v = max(0.0, min(1.0, v))
     return 1 - (1 - v) ** 3
@@ -96,7 +168,7 @@ def ease(v: float) -> float:
 def render(plan: Dict, out: str) -> str:
     fps, total = float(plan.get("fps", 60)), float(plan["duration"])
     layout = plan.get("layout", "full")
-    pw, ph = {"band": (W, 608), "rotated": (H, W), "full": (W, H)}[layout]
+    pw, ph = {"band": (W, int(plan.get("band_h") or 608) // 2 * 2), "rotated": (H, W), "full": (W, H)}[layout]
     look = grade_filter(plan.get("grade") or {})
     bg = np.empty((H, W, 3), np.uint8)
     bg[:] = tuple(int(c) for c in reversed(plan.get("bg") or [0, 0, 0]))
@@ -106,6 +178,8 @@ def render(plan: Dict, out: str) -> str:
     glyphs = letters(str(intro.get("text") or ""), 900) if intro else []
     intro_end = shots[0]["start"] if shots else 0.0
     readers: Dict[str, Reader] = {}
+    words = word_layers(plan.get("words") or [], pw, ph)
+    snow = Snow(pw, ph, float(plan["snow"])) if plan.get("snow") else None
 
     def reader(key: str, *args, **kw) -> Reader:
         if key not in readers:
@@ -159,6 +233,12 @@ def render(plan: Dict, out: str) -> str:
                     if f <= t < f + 0.22:
                         a = 1 - (t - f) / 0.22
                         pic = (pic * (1 - a) + 255 * a).astype(np.uint8)
+                if snow:
+                    snow.draw(pic, t)
+                draw_words(pic, words, t)
+                for a, b in plan.get("black") or []:
+                    if a <= t < b:
+                        pic = (pic * max(0.0, 1 - (t - a) / max(0.05, (b - a) * 0.7))).astype(np.uint8)
                 if layout == "rotated":
                     pic = cv2.rotate(pic, cv2.ROTATE_90_CLOCKWISE)
                 y = (H - pic.shape[0]) // 2

@@ -28,6 +28,7 @@ from src.skills.shorts_skill import ShortsSkill, find_youtube_url, has_travel_cl
 from src.utils import recycle
 from src.utils.config import PROJECT_ROOT, section
 from src.utils.logger import get_logger
+from src.web import bots
 
 logger = get_logger("web")
 
@@ -1135,6 +1136,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": str(e)}, 400)
         if url.path == "/api/travel-folders":
             return self._json({"folders": self.app.travel_folders()})
+        if url.path == "/api/bots":
+            try:
+                return self._json({"bots": bots.state()})
+            except ValueError as e:
+                return self._json({"error": str(e)}, 503)
         if url.path == "/api/people":
             return self._json({"people": sorted(self.app.bot.shorts.people())})
         if url.path == "/api/finished":
@@ -1210,6 +1216,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": "bad items"}, 400)
             try:
                 return self._json({"ok": True, "reply": self.app.purge_deleted(items[:100])})
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
+        if url.path == "/api/bot":
+            if not isinstance(data.get("on"), bool):
+                return self._json({"error": "on must be true or false"}, 400)
+            try:
+                return self._json({"ok": True, "bots": bots.switch(str(data.get("name", "")), data["on"])})
             except ValueError as e:
                 return self._json({"error": str(e)}, 400)
         if url.path == "/api/clear-history":

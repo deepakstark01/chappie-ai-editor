@@ -154,8 +154,7 @@ otherwise YouTube Content ID may claim the short. Sound files are not part of th
 
 ## Run
 
-Make sure Ollama is running, then double-click **`start_chappie.bat`** (type to chat) or
-**`start_chappie_voice.bat`** (talk through the mic). Or from a terminal:
+Double-click **`start_chappie_web.bat`** for the web app (it starts Ollama too). To talk to Chappie, from a terminal:
 ```powershell
 .\.venv\Scripts\python.exe chappie.py --text   # type
 .\.venv\Scripts\python.exe chappie.py          # voice
