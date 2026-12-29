@@ -98,10 +98,9 @@ def join(source: str, work: str) -> Dict:
     long = sum(_length(c) for c in clips)
     if long > MAX_MINUTES * 60:
         raise SystemExit(f"FAILED: {long / 60:.0f} minutes of video; the long edit takes up to {MAX_MINUTES}")
-    for c in clips:
-        w, h = _shape(c)
-        if h > w:
-            raise SystemExit(f"FAILED: {os.path.basename(c)} is upright (9:16). The long edit needs a wide video; use the short video edit for it.")
+    tall = {c for c in clips for w, h in [_shape(c)] if h > w}
+    if len(tall) == len(clips):
+        raise SystemExit(f"FAILED: {os.path.basename(clips[0])} is upright (9:16). The long edit needs a wide video; use the short video edit for it.")
     parts = []
     for n, c in enumerate(clips):
         print(f"[long] joining {n + 1}/{len(clips)}: {os.path.basename(c)}", flush=True)
@@ -110,7 +109,11 @@ def join(source: str, work: str) -> Dict:
             sound = "a:0" in _run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=codec_type", "-of", "csv=p=0", c]).replace("audio", "a:0")
             if not sound:
                 raise SystemExit(f"FAILED: {os.path.basename(c)} has no sound")
-            _run(["ffmpeg", "-y", "-v", "error", "-i", c, "-map", "0:v:0", "-map", "0:a:0", "-vf", f"scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H}:(iw-{W})/2:(ih-{H})*0.35,setsar=1,fps=30,format=yuv420p",
+            look = f"scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H}:(iw-{W})/2:(ih-{H})*0.35,setsar=1,fps=30,format=yuv420p"
+            if c in tall:  # an upright clip among wide ones: whole, over a soft copy of itself
+                look = (f"fps=30,split[a][b];[a]scale=480:270:force_original_aspect_ratio=increase,crop=480:270,gblur=sigma=14,eq=brightness=-0.12,scale={W}:{H}[back];"
+                        f"[b]scale=-2:{H}:flags=lanczos[front];[back][front]overlay=(W-w)/2:0,setsar=1,format=yuv420p")
+            _run(["ffmpeg", "-y", "-v", "error", "-i", c, "-map", "0:v:0", "-map", "0:a:0", "-vf", look,
                   "-af", "highpass=f=70,loudnorm=I=-16:TP=-1.5:LRA=9,aresample=48000,aformat=channel_layouts=stereo"] + ENC + ["-c:a", "aac", "-b:a", "256k", out])
             open(out + ".ok", "w").close()
         parts.append(out)

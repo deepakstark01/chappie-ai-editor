@@ -12,8 +12,10 @@ import subprocess
 import threading
 import time
 import urllib.request
+from functools import lru_cache
 from typing import Dict, List, Tuple
 
+from src.utils import recycle
 from src.utils.config import PROJECT_ROOT
 from src.utils.logger import get_logger
 from src.web import thumb_art
@@ -152,11 +154,44 @@ def make(request: str, model: str, words: str = "", no_text: bool = False, photo
     return name, words
 
 
-def recent(count: int = 24) -> List[str]:
+def page(skip: int = 0, find: str = "", count: int = 24) -> Tuple[List[str], int]:
+    """(names of one page of the list, newest first; how many there are in all)."""
+    asked = re.sub(r"[^a-z0-9]+", " ", find.lower()).split()
     try:
-        return sorted((f for f in os.listdir(FOLDER) if NAME.match(f)), reverse=True)[:count]
+        names = sorted((f for f in os.listdir(FOLDER) if NAME.match(f) and all(w in f.lower() for w in asked)), reverse=True)
     except OSError:
-        return []
+        names = []
+    return names[max(0, skip):max(0, skip) + count], len(names)
+
+
+@lru_cache(maxsize=200)
+def small(path: str, changed: float) -> bytes:
+    """A light JPEG for the list: the full pictures are more than 1 MB each. `changed` only keeps the cache true."""
+    from PIL import Image
+
+    with Image.open(path) as im:
+        pic = im.convert("RGB")
+    pic.thumbnail((640, 360))
+    out = io.BytesIO()
+    pic.save(out, "JPEG", quality=82)
+    return out.getvalue()
+
+
+def delete(names: List[str]) -> str:
+    """Move thumbnails to the Recycle Bin. Raises ValueError with a text for the user."""
+    paths = [path_of(n) for n in dict.fromkeys(names)]
+    if not paths or not all(paths):
+        raise ValueError("That thumbnail is not there any more. Refresh the page.")
+    gone = 0
+    for path in paths:
+        try:
+            recycle.send(path, os.path.getsize(path))
+            gone += 1
+        except (OSError, ValueError) as e:
+            logger.error(f"thumbnail not deleted: {path}: {e}")
+    if gone < len(paths):
+        raise ValueError(f"{gone} of {len(paths)} moved to the Recycle Bin. The others could not be deleted.")
+    return f"{gone} thumbnail{'s' if gone > 1 else ''} moved to the Recycle Bin."
 
 
 def path_of(name: str) -> str:

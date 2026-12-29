@@ -46,6 +46,7 @@ MAX_MESSAGES = 300
 INTERRUPTED = "Interrupted: Chappie web stopped while this job was running. Press Resume to go on."
 UPLOAD_EXTS = (".mp4", ".mkv", ".mov", ".webm", ".m4v")
 MAX_UPLOAD = 12 * 1024 ** 3   # one uploaded video
+MAX_CLIPS = 30                # videos picked together for one long video
 KEEP_FREE = 5 * 1024 ** 3     # disk space an upload must leave free
 UPLOAD_KEEP_DAYS = 7          # uploaded sources older than this are removed at start
 RUN_NAME = re.compile(r"\d{4}-?\d\d-?\d\d[ _]")  # "2026-12-26 16-51 — title", "20261226_135442_title"
@@ -257,7 +258,7 @@ def parse_progress(text: str) -> Dict[str, Any]:
     if chunks:
         a, b = int(chunks[-1][0]), max(1, int(chunks[-1][1]))
         return {"stage": "highlights", "part": a, "parts": b, "percent": 30 + int(9 * (a - 1) / b)}
-    if "[highlights]" in text:
+    if "[highlights]" in text or "[one short]" in text:
         return {"stage": "highlights", "percent": 30}
     if "[transcribe" in text:
         long = AUDIO_RE.search(text)
@@ -743,11 +744,13 @@ class App:
             try:
                 if os.path.isfile(full) and (name.endswith(".part") or os.path.getmtime(full) < limit):
                     os.remove(full)
+                elif re.fullmatch(r"[0-9]{8}_[0-9]{6}_[0-9]{3}_clips", name) and os.path.getmtime(full) < limit:  # videos picked together
+                    shutil.rmtree(full, ignore_errors=True)
             except OSError:
                 pass
 
-    def upload_target(self, name: str, size: int) -> str:
-        """Where an uploaded video is saved. Raises ValueError with a message for the user."""
+    def upload_target(self, name: str, size: int, batch: str = "", nr: int = 0) -> str:
+        """Where an uploaded video is saved: clips of one `batch` share a folder, numbered in the order the user chose. Raises ValueError with a message for the user."""
         base = os.path.basename(name.replace("\\", "/"))
         stem, ext = os.path.splitext(base)
         if ext.lower() not in UPLOAD_EXTS:
@@ -759,6 +762,12 @@ class App:
         if shutil.disk_usage(self.upload_dir).free - size < KEEP_FREE:
             raise ValueError("Not enough free disk space on the PC.")
         stem = re.sub(r"[^A-Za-z0-9 _-]+", "_", stem).strip(" ._")[:60] or "video"
+        if batch:
+            if not re.fullmatch(r"[0-9]{8}_[0-9]{6}_[0-9]{3}", batch) or not 1 <= nr <= MAX_CLIPS:
+                raise ValueError(f"Pick up to {MAX_CLIPS} videos.")
+            folder = os.path.join(self.upload_dir, batch + "_clips")
+            os.makedirs(folder, exist_ok=True)
+            return os.path.join(folder, f"{nr:02d}_{stem}{ext.lower()}")
         return os.path.join(self.upload_dir, f"{time.strftime('%Y%m%d_%H%M%S')}_{stem}{ext.lower()}")
 
     def make_from_file(self, path: str, num_clips: int, crop: str, watermark: str,
@@ -844,6 +853,7 @@ class App:
                 "crop": job.params.get("crop"),
                 "short": bool(job.params.get("short")),
                 "whole": bool(job.params.get("whole")),
+                "merge": len(job.params.get("merge") or []),
                 "raw": job.params.get("raw") or "",
                 "person": job.params.get("person") or "",
                 "reference": bool(job.params.get("reference")),
@@ -963,6 +973,23 @@ class App:
             raise ValueError(f"{gone} of {len(chosen)} videos moved to the Recycle Bin. The others could not be "
                              "deleted: close any video that is playing and try again.")
         return f"{gone} video{'s' if gone > 1 else ''} moved to the Recycle Bin. Recover under Recently deleted."
+
+    def merge_videos(self, rel: str, names: List[Any]) -> str:
+        """One new short out of chosen shorts of one folder. Raises ValueError for the user."""
+        full = self._own_folder(rel)
+        have = {f for f in os.listdir(full) if f.lower().endswith(".mp4") and os.path.isfile(os.path.join(full, f))}
+        chosen = list(dict.fromkeys(names))
+        if any(n not in have for n in chosen):
+            raise ValueError("Those videos are not in the folder any more. Refresh and pick again.")
+        if not 2 <= len(chosen) <= 30:
+            raise ValueError("Pick 2 to 30 videos to merge.")
+        parts = self._place(rel)[1]
+        person = parts[0] if len(parts) > 1 and not RUN_NAME.match(parts[0]) else ""
+        self.bot.shorts.make_merge(full, chosen, person, self._edit_model(""))
+        self.add_message("user", f"Merge {len(chosen)} shorts into one: {os.path.basename(full)}")
+        reply = self._queued_reply("Merge job added.")
+        self.add_message("chappie", reply)
+        return reply
 
     def delete_folder(self, rel: str) -> str:
         """Move one folder of the Shorts tab to the Recycle Bin. Raises ValueError for the user."""
@@ -1162,7 +1189,10 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/travel-folders":
             return self._json({"folders": self.app.travel_folders()})
         if url.path == "/api/thumbs":
-            return self._json({"thumbs": thumbs.recent(), "photo": thumbs.has_photo()})
+            q = parse_qs(url.query)
+            skip = q.get("skip", ["0"])[0]
+            names, total = thumbs.page(int(skip) if re.fullmatch(r"[0-9]{1,6}", skip) else 0, q.get("find", [""])[0][:80])
+            return self._json({"thumbs": names, "total": total, "photo": thumbs.has_photo()})
         if url.path == "/api/thumb-photo":
             if not thumbs.has_photo():
                 return self._json({"error": "not found"}, 404)
@@ -1172,6 +1202,8 @@ class Handler(BaseHTTPRequestHandler):
             path = thumbs.path_of(parse_qs(url.query).get("name", [""])[0])
             if not path:
                 return self._json({"error": "not found"}, 404)
+            if "small" in parse_qs(url.query):
+                return self._send(200, thumbs.small(path, os.path.getmtime(path)), "image/jpeg", {"Cache-Control": "private, max-age=86400"})
             with open(path, "rb") as f:
                 return self._send(200, f.read(), "image/png")
         if url.path == "/api/bots":
@@ -1244,6 +1276,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True, "reply": self.app.delete_videos(str(data.get("path") or ""), names)})
             except ValueError as e:
                 return self._json({"error": str(e)}, 400)
+        if url.path == "/api/merge":
+            names = data.get("names")
+            if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+                return self._json({"error": "bad names"}, 400)
+            try:
+                return self._json({"ok": True, "reply": self.app.merge_videos(str(data.get("path") or ""), names)})
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
         if url.path == "/api/recover-folder":
             try:
                 return self._json({"ok": True, "reply": self.app.recover_folder(
@@ -1256,6 +1296,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": "bad items"}, 400)
             try:
                 return self._json({"ok": True, "reply": self.app.purge_deleted(items[:100])})
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
+        if url.path == "/api/delete-thumbs":
+            names = data.get("names")
+            if not isinstance(names, list) or not 0 < len(names) <= 500 or not all(isinstance(n, str) for n in names):
+                return self._json({"error": "bad names"}, 400)
+            try:
+                return self._json({"ok": True, "reply": thumbs.delete(names)})
             except ValueError as e:
                 return self._json({"error": str(e)}, 400)
         if url.path == "/api/thumb-photo-remove":
@@ -1381,7 +1429,7 @@ class Handler(BaseHTTPRequestHandler):
             reference_link(arg("reference"))  # before the long upload
             size = int(self.headers.get("Content-Length") or 0)
             num = int(arg("num_clips", "3") or 3)
-            target = self.app.upload_target(arg("name"), size)
+            target = self.app.upload_target(arg("name"), size, arg("batch"), int(arg("nr", "0") or 0))
         except ValueError as e:
             return self._json({"error": str(e) if "invalid literal" not in str(e) else "bad number"}, 400)
         part, left = target + ".part", size

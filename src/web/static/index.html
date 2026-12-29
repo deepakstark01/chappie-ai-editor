@@ -207,8 +207,10 @@
             <div id="f-ownbox" class="hidden grid gap-3.5">
               <p id="o-about" class="hint !mt-0">For any video you talk in. Footage, captions and data cards are added.</p>
               <div>
-                <label class="label" for="o-file">Video file</label>
+                <label class="label" for="o-file" id="o-filelabel">Video file</label>
                 <input id="o-file" type="file" accept="video/*,.mkv" class="field !py-2 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-line file:px-3 file:py-1.5 file:font-medium file:text-white">
+                <p id="o-clipshint" class="hint hidden">Pick one or several videos. They are joined in the order of this list. Keep this page open while they upload.</p>
+                <div id="o-clips" class="mt-2 hidden grid gap-1.5"></div>
               </div>
               <div id="o-pathbox">
                 <label class="label" for="o-path">Or a folder on the PC</label>
@@ -331,8 +333,8 @@
 
     <!-- SHORTS -->
     <section id="thumbs" class="view absolute inset-0 hidden overflow-y-auto overscroll-contain px-3 py-3 md:px-4 md:py-4">
-      <div class="mx-auto grid max-w-3xl gap-4">
-        <form id="t-form" class="card grid gap-4">
+      <div class="mx-auto grid max-w-6xl items-start gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
+        <form id="t-form" class="card grid gap-4 lg:sticky lg:top-0">
           <div><label class="label" for="t-text">What should be seen?</label>
             <textarea id="t-text" class="field" rows="3" maxlength="600" required placeholder="A Free Fire player with an AWM, explosion behind, angry face"></textarea></div>
           <div><label class="label" for="t-words">Words on it</label>
@@ -349,7 +351,16 @@
           <label class="flex cursor-pointer items-center gap-2.5 text-sm"><input id="t-none" type="checkbox" class="size-4 accent-accent">No words</label>
           <button id="t-go" class="btn-primary w-full !py-3.5 text-base">Make thumbnail</button>
         </form>
-        <div id="t-list" class="grid gap-3 sm:grid-cols-2"></div>
+        <div class="card min-w-0">
+          <div class="flex min-h-9 items-center gap-2">
+            <h3 class="head">Your thumbnails</h3><span id="t-count" class="text-xs text-dim"></span>
+            <button id="t-clear" type="button" class="btn-ghost btn-sm ml-auto" hidden>Cancel</button>
+            <button id="t-kill" type="button" class="btn-danger btn-sm" hidden></button>
+          </div>
+          <input id="t-find" type="search" class="field mt-3" autocomplete="off" placeholder="Search by the words on it" aria-label="Search thumbnails">
+          <div id="t-list"></div>
+          <button id="t-more" type="button" class="btn-ghost mt-4 w-full" hidden>Show more</button>
+        </div>
       </div>
     </section>
 
@@ -419,6 +430,14 @@
 </div>
 
 <!-- player -->
+<div id="t-big" class="fixed inset-0 z-30 hidden flex-col items-center justify-center gap-4 bg-black/90 p-4">
+  <img class="max-h-[78dvh] max-w-full rounded-xl object-contain" alt="">
+  <div class="flex flex-wrap justify-center gap-2">
+    <a class="btn-primary btn-sm" download>Download</a>
+    <button type="button" class="btn-danger btn-sm">Delete</button>
+    <button type="button" class="btn-ghost btn-sm">Close</button>
+  </div>
+</div>
 <div id="player" class="fixed inset-0 z-50 hidden place-items-center bg-black">
   <video controls playsinline class="max-h-dvh max-w-full"></video>
   <button id="close" class="absolute right-3 top-[max(12px,env(safe-area-inset-top))] grid size-10 cursor-pointer place-items-center rounded-full bg-white/15 text-lg backdrop-blur" aria-label="Close"><svg class="size-5 shrink-0" aria-hidden="true"><use href="#i-x"/></svg></button>
@@ -607,6 +626,7 @@ function stepsOf(j, p) {
   if (j.raw === "only") return [["Save the horizontal video", "Downloading the part in full quality.", 0]];
   if (s === "travel" || j.crop === "travel") { list = [["Look at your clips", "Finding the best scenes."], clip]; at = s === "clip" ? 1 : 0; }
   else if (s === "action" || j.crop === "action-pro") { list = [["Get the video", "Downloading it to the PC."], ["Watch for action scenes", "Looking for fights and cutscenes."], ["Cut out the chosen parts", ""], clip]; at = { download: 0, raw: 0, transcribe: 1, action: 1, highlights: 1, cut: 2, clip: 3 }[s]; }
+  else if (j.merge) { list = [["Get the footage", "Without the old captions, if it is still there."], clip]; at = s === "clip" ? 1 : 0; }
   else if (own) { list = [["Listen to your video", "Every spoken word is written down."], clip]; at = s === "clip" ? 1 : 0; }
   else { list = [["Get the video", s === "raw" ? "Saving the horizontal video first." : "Downloading it to the PC."], ["Listen to it", talk], ["Pick the best moments", p.parts ? `Part ${p.part} of ${p.parts} of the video` : ""], ["Cut out the chosen parts", "Downloading them in full quality."], clip]; at = { download: 0, raw: 0, transcribe: 1, highlights: 2, cut: 3, clip: 4 }[s]; }
   return list.map((x, i) => [...x, i - (at ?? 0)]);
@@ -812,6 +832,20 @@ function showWho() {
 $("#f-who").onchange = showWho;
 const who = () => $("#f-who").value === "+" ? $("#f-whonew").value.trim() : $("#f-who").value;
 async function loadPeople() { try { fillWho((await api("/api/people")).people); } catch (err) {} }
+// several clips for one long video: joined in the order of this list
+let clips = [];
+function renderClips() {
+  const l = $("#o-clips"); l.textContent = ""; show(l, clips.length > 1); show($("#o-clipshint"), src === "long");
+  if (clips.length < 2) return;
+  clips.forEach((f, i) => {
+    const row = el("div", "flex items-center gap-2 rounded-lg border border-line px-3 py-1.5 text-sm"), name = el("span", "min-w-0 flex-1 truncate", `${i + 1}. ${f.name}`);
+    const btn = (text, title, off, act) => { const b = el("button", "btn-ghost btn-sm", text); b.type = "button"; b.title = title; b.setAttribute("aria-label", `${title}: ${f.name}`); b.disabled = off || $("#f-go").disabled; b.onclick = () => { act(); renderClips(); }; return b; };
+    const swap = (a, b) => { [clips[a], clips[b]] = [clips[b], clips[a]]; };
+    row.append(name, btn("↑", "Move up", i === 0, () => swap(i, i - 1)), btn("↓", "Move down", i === clips.length - 1, () => swap(i, i + 1)), btn("✕", "Remove", false, () => clips.splice(i, 1)));
+    l.append(row);
+  });
+}
+$("#o-file").onchange = () => { clips = [...$("#o-file").files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })); renderClips(); };
 const KINDS = { gaming: "Shorts from a stream or video. Paste a link or pick a file.", long: "Your whole wide video, fully edited. Your words are never cut.",
                 short: "Your whole video as one short, up to 3 minutes. Nothing is cut out.", clips: "The best moments of a longer video become shorts.", travel: "Cinematic shorts from a folder of travel clips." };
 $("#f-kind").onchange = () => {
@@ -823,6 +857,8 @@ $("#f-kind").onchange = () => {
   show($("#f-numrow"), !own); show($("#f-modelbox"), cut); show($("#f-more"), cut); show($("#f-donebox"), false);
   $("#f-filelabel").textContent = src === "gaming" ? "Or a video file" : "Video file";
   $("#f-go").textContent = own ? "Edit my video" : "Make shorts";
+  if ($("#o-file").multiple !== (src === "long")) { $("#o-file").multiple = src === "long"; $("#o-file").value = ""; clips = []; }
+  $("#o-filelabel").textContent = src === "long" ? "Video files" : "Video file"; renderClips();
   showUpload(); showBroll(); showRef(); showWhole(); showOne(); fillWho();
   if (travel) loadTravelFolders();
   if (src === "clips") loadFinished();
@@ -956,7 +992,7 @@ $("#f-brollon").onchange = () => { $("#f-broll").disabled = !$("#f-brollon").che
 
 function note(text, bad) { const n = $("#f-note"); n.textContent = text; n.className = "hint !mt-0 text-center " + (bad ? "!text-bad" : ""); }
 // the texts belong to one job: empty them once it is accepted, so none slips into the next one
-function clearJobTexts() { $("#f-caps").checked = true; $("#f-who").value = ""; $("#f-whonew").value = ""; loadPeople(); for (const id of ["#f-url", "#f-file", "#f-wm", "#f-sec", "#f-ref", "#f-folder", "#f-title", "#f-sub", "#o-file", "#o-path", "#o-facts", "#o-names"]) $(id).value = ""; loadPart(); fileSeconds = 0; showWhole(); }
+function clearJobTexts() { clips = []; renderClips(); $("#f-caps").checked = true; $("#f-who").value = ""; $("#f-whonew").value = ""; loadPeople(); for (const id of ["#f-url", "#f-file", "#f-wm", "#f-sec", "#f-ref", "#f-folder", "#f-title", "#f-sub", "#o-file", "#o-path", "#o-facts", "#o-names"]) $(id).value = ""; loadPart(); fileSeconds = 0; showWhole(); }
 $("#jobform").onsubmit = async (e) => {
   e.preventDefault();
   const common = { num_clips: +$("#f-num").value || 3, crop: $("#f-crop").value, watermark: $("#f-wm").value,
@@ -986,7 +1022,8 @@ $("#jobform").onsubmit = async (e) => {
   // the long texts of the form are read now: the upload can take a while
   const long = own && { short: src === "short", facts: $("#o-facts").value, names: $("#o-names").value, reference: common.reference, captions: common.captions, person: common.person, seconds: $("#o-sample").checked ? 60 : 0 };
   const startLong = async (source) => { const r = await api("/api/make-long", { ...long, source }); note(r.reply); toast(r.reply); clearJobTexts(); poll(); };
-  const file = $(own ? "#o-file" : "#f-file").files[0];
+  const file = own ? clips[0] : $("#f-file").files[0];
+  if (own && clips.length > 1) return sendClips([...clips], common.reference, startLong);
   if (own && !file) {
     if (src === "short" || !$("#o-path").value.trim()) return note(src === "short" ? "Pick a video file first." : "Pick a video file or type a folder first.", true);
     try { await startLong($("#o-path").value); } catch (err) { if (err.message !== "login") note(err.message, true); }
@@ -1014,6 +1051,35 @@ $("#jobform").onsubmit = async (e) => {
   note("Upload starting…"); $("#f-bar").style.width = "0"; show($("#f-barbox"), true); go.disabled = true;
   xhr.send(file);
 };
+async function sendClips(files, reference, startLong) {
+  if (files.length > 30) return note("Pick up to 30 videos.", true);
+  const go = $("#f-go"), all = files.reduce((n, f) => n + f.size, 0), d = new Date(), two = (n) => String(n).padStart(2, "0");
+  const batch = `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}_${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}_${String(d.getMilliseconds()).padStart(3, "0")}`;
+  let sent = 0, folder = "";
+  const one = (f, nr) => new Promise((ok, bad) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/upload?" + new URLSearchParams({ name: f.name, crop: "file-only", reference, batch, nr }));
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    xhr.upload.onprogress = (ev) => {
+      $("#f-bar").style.width = Math.min(100, (sent + ev.loaded) / all * 100) + "%";
+      note(`Uploading video ${nr} of ${files.length}: ${Math.round((sent + ev.loaded) / 1048576)} / ${Math.round(all / 1048576)} MB`);
+    };
+    xhr.onload = () => {
+      let data = {}; try { data = JSON.parse(xhr.responseText); } catch (err) {}
+      if (xhr.status === 401) { showLogin(); return bad(new Error("Log in, then upload again.")); }
+      if (xhr.status !== 200) return bad(new Error(`${f.name}: ${data.error || "Error " + xhr.status}`));
+      sent += f.size; folder = data.path.replace(/[\\/][^\\/]+$/, ""); ok();
+    };
+    xhr.onerror = () => bad(new Error("The upload stopped. Check the connection."));
+    xhr.send(f);
+  });
+  note("Upload starting…"); $("#f-bar").style.width = "0"; show($("#f-barbox"), true); go.disabled = true; renderClips();
+  try {
+    for (let i = 0; i < files.length; i++) await one(files[i], i + 1);
+    note("Starting…"); await startLong(folder);
+  } catch (err) { if (err.message !== "login") note(err.message, true); }
+  show($("#f-barbox"), false); go.disabled = false; renderClips();
+}
 window.addEventListener("beforeunload", (e) => { if ($("#f-go").disabled) { e.preventDefault(); e.returnValue = ""; } });
 
 // ---------------------------------------------------------------- shorts gallery
@@ -1036,6 +1102,11 @@ async function deleteVideos(f, names) {
   try { const r = await api("/api/delete-videos", { path: f.path, names }); toast(r.reply); }
   catch (err) { if (err.message !== "login") toast(err.message, true); }
   loadShorts();
+}
+async function mergeVideos(f, names) {
+  if (!await ask(`Merge ${names.length} videos?`, `They are joined into one new short of up to 3 minutes, with a new edit. Nothing is cut out. The ${names.length} videos stay as they are.`, "Merge")) return;
+  try { const r = await api("/api/merge", { path: f.path, names }); toast(r.reply); }
+  catch (err) { if (err.message !== "login") toast(err.message === "not found" ? "Restart Chappie web first." : err.message, true); }
 }
 function tick(label) {
   const c = el("input", ""); c.type = "checkbox"; c.setAttribute("aria-label", label);
@@ -1147,11 +1218,13 @@ async function loadShorts() {
       const pickBar = el("div", "flex min-h-14 items-center gap-3 border-t border-line px-4 py-2.5");
       const allBox = el("label", "flex cursor-pointer items-center gap-3 text-xs text-dim"); allBox.append(all, el("span", "", "Select all"));
       const kill = button("btn-danger btn-sm ml-auto", "trash", "Delete"); kill.hidden = true;
+      const join = button("btn-ghost btn-sm ml-auto", "film", "Merge"); join.hidden = true;
       const chosen = () => f.files.filter((_, k) => ticks[k].checked).map((v) => v.name);
-      const count = () => { const n = chosen().length; kill.hidden = !n; kill.lastChild.textContent = `Delete ${n} selected`; all.checked = n === ticks.length; all.indeterminate = n > 0 && n < ticks.length; };
+      const count = () => { const n = chosen().length; kill.hidden = !n; join.hidden = n < 2; kill.classList.toggle("ml-auto", n < 2); join.lastChild.textContent = `Merge ${n}`; kill.lastChild.textContent = `Delete ${n} selected`; all.checked = n === ticks.length; all.indeterminate = n > 0 && n < ticks.length; };
       all.onchange = () => { for (const t of ticks) t.checked = all.checked; count(); };
       kill.onclick = () => deleteVideos(f, chosen());
-      pickBar.append(allBox, kill); d.append(pickBar);
+      join.onclick = () => mergeVideos(f, chosen());
+      pickBar.append(allBox, join, kill); d.append(pickBar);
       for (const v of f.files) {
         const t = tick("Select " + v.name); t.onchange = count; ticks.push(t);
         const row = el("div", "flex items-center gap-3 border-t border-line px-4 py-2.5");
@@ -1200,14 +1273,70 @@ $("#t-photo").onchange = async () => {
   $("#t-photo").value = ""; loadThumbs();
 };
 $("#t-drop").onclick = async () => { try { await api("/api/thumb-photo-remove", {}); } catch (err) { if (err.message !== "login") toast(err.message, true); } loadThumbs(); };
-async function loadThumbs() {
+// the list: one page at a time, light pictures, a heading per day; a tick on some of them deletes them together
+const thumbUrl = (n) => "/api/thumb?name=" + encodeURIComponent(n), thumbName = (n) => n.slice(20, -4).replace(/-/g, " ") || "Thumbnail";
+let thumbsShown = 0, thumbAsk = 0; const thumbsPicked = new Set();
+function thumbDay(n) {
+  const d = new Date(n.slice(0, 10) + "T00:00"), days = Math.round((new Date().setHours(0, 0, 0, 0) - d) / 864e5);
+  return isNaN(d) ? "Other" : days === 0 ? "Today" : days === 1 ? "Yesterday" : d.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
+}
+function paintPicked() {
+  const n = thumbsPicked.size; $("#t-kill").hidden = $("#t-clear").hidden = !n; $("#t-kill").textContent = `Delete ${n}`;
+}
+async function deleteThumbs(names) {
+  if (!await ask(names.length > 1 ? `Delete ${names.length} thumbnails?` : "Delete this thumbnail?", "It goes to the Recycle Bin of the PC and can be restored from there.", "Delete")) return;
+  try { const r = await api("/api/delete-thumbs", { names }); toast(r.reply); closeThumb(); }
+  catch (err) { if (err.message !== "login") toast(err.message, true); }
+  loadThumbs();
+}
+function closeThumb() { const b = $("#t-big"); b.classList.add("hidden"); b.classList.remove("flex"); b.querySelector("img").removeAttribute("src"); }
+function openThumb(n) {
+  const b = $("#t-big"), [kill, close] = b.querySelectorAll("button"), pic = b.querySelector("img"), a = b.querySelector("a");
+  pic.src = a.href = thumbUrl(n); pic.alt = thumbName(n); a.download = n;
+  kill.onclick = () => deleteThumbs([n]); close.onclick = closeThumb;
+  b.onclick = (e) => { if (e.target === b) closeThumb(); };
+  b.classList.remove("hidden"); b.classList.add("flex");
+}
+function thumbCard(n) {
+  const card = el("div", "group overflow-hidden rounded-xl border border-line bg-panel2"), frame = el("div", "relative aspect-video animate-pulse bg-line");
+  const open = el("button", "block size-full cursor-pointer"), pic = el("img", "size-full object-cover opacity-0 transition-opacity"); open.type = "button"; open.setAttribute("aria-label", "Open " + thumbName(n));
+  pic.loading = "lazy"; pic.decoding = "async"; pic.alt = thumbName(n);
+  pic.onload = () => { frame.classList.remove("animate-pulse"); pic.classList.remove("opacity-0"); };
+  pic.onerror = () => { frame.classList.remove("animate-pulse"); pic.classList.remove("opacity-0"); };
+  pic.src = thumbUrl(n) + "&small=1"; open.append(pic); open.onclick = () => openThumb(n);
+  const box = el("label", "absolute left-2 top-2 grid size-8 cursor-pointer place-items-center rounded-lg bg-black/60"), t = tick("Select " + thumbName(n));
+  t.checked = thumbsPicked.has(n); t.onchange = () => { t.checked ? thumbsPicked.add(n) : thumbsPicked.delete(n); paintPicked(); };
+  box.append(t); frame.append(open, box);
+  const foot = el("div", "flex items-center gap-1 py-1.5 pl-3 pr-1.5"), dl = el("a", "grid size-9 shrink-0 place-items-center rounded-lg text-dim hover:text-white"), kill = el("button", "grid size-9 shrink-0 cursor-pointer place-items-center rounded-lg text-dim hover:text-bad");
+  dl.append(icon("down", "size-4")); dl.href = thumbUrl(n); dl.download = n; dl.title = "Download"; dl.setAttribute("aria-label", "Download");
+  kill.append(icon("trash", "size-4")); kill.type = "button"; kill.title = "Delete"; kill.setAttribute("aria-label", "Delete"); kill.onclick = () => deleteThumbs([n]);
+  const words = el("div", "min-w-0 flex-1"); words.append(el("div", "truncate text-sm font-medium", thumbName(n)), el("div", "text-xs text-dim", n.slice(11, 16).replace("-", ":")));
+  foot.append(words, dl, kill); card.append(frame, foot); return card;
+}
+async function loadThumbs(more) {
+  const mine = ++thumbAsk, box = $("#t-list"), find = $("#t-find").value.trim();
   try {
-    const d = await api("/api/thumbs"), box = $("#t-list"); box.textContent = "";
-    for (const n of d.thumbs) box.append(thumbLink(n));
+    const d = await api(`/api/thumbs?skip=${more === true ? thumbsShown : 0}&find=${encodeURIComponent(find)}`);
+    if (mine !== thumbAsk) return;  // a newer search is on its way
+    if (more !== true) { box.textContent = ""; thumbsShown = 0; thumbsPicked.clear(); paintPicked(); }
+    for (const n of d.thumbs) {
+      const day = thumbDay(n); let grid = box.lastElementChild;
+      if (!grid || grid.dataset.day !== day) {
+        box.append(el("h4", "mb-2 mt-4 text-xs font-semibold text-dim", day));
+        grid = el("div", "grid gap-3 sm:grid-cols-2 xl:grid-cols-3"); grid.dataset.day = day; box.append(grid);
+      }
+      grid.append(thumbCard(n));
+    }
+    thumbsShown += d.thumbs.length;
+    $("#t-count").textContent = d.total ? `${d.total}` : ""; $("#t-more").hidden = thumbsShown >= d.total;
     showFace(d.photo);
-    if (!d.thumbs.length) box.append(el("p", "p-4 text-center text-sm text-dim sm:col-span-2", "Your thumbnails appear here. Tap one to download it."));
+    if (!thumbsShown) box.append(el("p", "py-10 text-center text-sm text-dim", find ? "Nothing found." : "Your thumbnails appear here."));
   } catch (err) { if (err.message !== "login") toast(err.message, true); }
 }
+$("#t-more").onclick = () => loadThumbs(true);
+$("#t-kill").onclick = () => deleteThumbs([...thumbsPicked]);
+$("#t-clear").onclick = () => { thumbsPicked.clear(); for (const c of document.querySelectorAll("#t-list input")) c.checked = false; paintPicked(); };
+let thumbWait; $("#t-find").oninput = () => { clearTimeout(thumbWait); thumbWait = setTimeout(loadThumbs, 250); };
 $("#t-none").onchange = () => { $("#t-words").disabled = $("#t-none").checked; };
 $("#t-form").onsubmit = async (e) => {
   e.preventDefault(); const go = $("#t-go"), text = $("#t-text").value.trim(); if (!text) return;
@@ -1219,13 +1348,13 @@ $("#t-form").onsubmit = async (e) => {
 
 // ---------------------------------------------------------------- bots
 let botBusy = "", botNext = false;
-function ago(ms) { const m = Math.floor((Date.now() - ms) / 60000); return m < 1 ? "just now" : m < 60 ? m + " min" : m < 1440 ? Math.floor(m / 60) + " h " + (m % 60) + " min" : Math.floor(m / 1440) + " days"; }
+function onFor(ms) { const m = Math.floor((Date.now() - ms) / 60000); return m < 1 ? "just now" : m < 60 ? m + " min" : m < 1440 ? Math.floor(m / 60) + " h " + (m % 60) + " min" : Math.floor(m / 1440) + " days"; }
 function renderBots(list) {
   const box = $("#botlist"); box.textContent = "";
   for (const b of list) {
     const busy = botBusy === b.name, on = busy ? botNext : b.on, card = el("div", "card flex items-center gap-4"), words = el("div", "min-w-0 flex-1");
     words.append(el("p", "font-semibold", b.title), el("p", "mt-0.5 text-sm text-dim", b.about),
-      el("p", "mt-1.5 text-xs " + (busy ? "text-dim" : b.on ? "text-ok" : b.failed ? "text-bad" : "text-dim"), busy ? (botNext ? "Starting…" : "Stopping…") : b.on ? "On · " + ago(b.since) : b.failed ? "Stopped by an error" : "Off"));
+      el("p", "mt-1.5 text-xs " + (busy ? "text-dim" : b.on ? "text-ok" : b.failed ? "text-bad" : "text-dim"), busy ? (botNext ? "Starting…" : "Stopping…") : b.on ? "On · " + onFor(b.since) : b.failed ? "Stopped by an error" : "Off"));
     const sw = el("button", "relative h-8 w-14 shrink-0 cursor-pointer rounded-full transition-colors disabled:opacity-60 " + (on ? "bg-accent" : "bg-line"));
     sw.type = "button"; sw.disabled = !!botBusy; sw.setAttribute("role", "switch"); sw.setAttribute("aria-checked", on); sw.setAttribute("aria-label", b.title);
     sw.append(el("span", "absolute left-1 top-1 size-6 rounded-full bg-white shadow transition-transform " + (on ? "translate-x-6" : "")));

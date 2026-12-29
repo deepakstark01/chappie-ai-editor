@@ -84,7 +84,7 @@ def _run_local(
         from .local import raw_part
 
         return raw_part.only(youtube_url, section)
-    from .local import editor
+    from .local import editor, merge_shorts
     from .local.checkpoint import Checkpoint
     from .local.clipper import crop_highlights_local
     from .local.downloader import download_clip_ranges, job_channel, prepare_source
@@ -97,6 +97,8 @@ def _run_local(
         src = saved.data["src"]
         if src["kind"] == "video" and not os.path.isfile(src["video"]):
             raise RuntimeError(f"Cannot resume: the source video is gone ({src['video']})")
+    elif merge_shorts.wanted():
+        src = merge_shorts.build(merge_shorts.wanted(), download_format)
     else:
         src = prepare_source(
             youtube_url, fmt=download_format, section=section,

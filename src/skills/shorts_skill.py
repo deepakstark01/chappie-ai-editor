@@ -293,6 +293,43 @@ class ShortsSkill:
                                  "names": str(names or "").strip()[:3000], "reference": reference_link(reference),
                                  "seconds": max(0, min(600, int(seconds or 0))), "no_captions": not captions, "person": person})
 
+    def origins(self) -> Dict[str, Dict]:
+        """{finished short: where its footage without captions is}, for every run whose progress is still saved."""
+        out: Dict[str, Dict] = {}
+        for path in glob.glob(os.path.join(glob.escape(self.resume_dir), "*.json")):
+            try:
+                with open(path, encoding="utf-8") as f:
+                    data = json.load(f)
+                src = data["src"]
+                for i, made in data["done"].items():
+                    h = data["highlights"][int(i) - 1]
+                    d = {"title": str(h.get("title") or "")[:90], "score": h.get("score") or 0, "start": float(h["start_time"]),
+                         "end": float(h["end_time"]), "channel": data.get("channel") or ""}
+                    if src["kind"] == "audio":  # the times of a link's shorts count from the start of the part that was heard
+                        off = float(src.get("offset") or 0)
+                        d.update(url=src["url"], id=src["id"], start=d["start"] + off, end=d["end"] + off)
+                    else:
+                        d["video"] = src["video"]
+                    out[os.path.normcase(made["clip_url"])] = d
+            except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError):
+                continue
+        return out
+
+    def make_merge(self, folder: str, names: List[str], person: str = "", model: str = "") -> str:
+        """Finished shorts of one folder joined into one new short, in the order of `names`."""
+        known = self.origins()
+        parts = [{"title": os.path.splitext(n)[0].replace("_", " ")[:90], **known.get(os.path.normcase(os.path.join(folder, n)), {}),
+                  "file": os.path.join(folder, n)} for n in names]
+        # a file that is gone from the disk cannot be cut again, a link can
+        clean = all(p.get("id") or os.path.isfile(p.get("video") or "") for p in parts)
+        if not clean:
+            parts = [{k: v for k, v in p.items() if k not in ("id", "url", "video")} for p in parts]
+        total = sum(p["end"] - p["start"] for p in parts) if clean else 0
+        if total > 180:  # nothing is cut out, and a short can be up to 3 minutes
+            raise ValueError(f"These shorts are {total / 60:.1f} minutes together. Pick fewer: one short can be up to 3 minutes.")
+        return self.start_saved({"source": folder, "num_clips": 1, "crop": "auto-pro" if clean else "raw", "merge": parts, "model": model or "",
+                                 "watermark": next((p["channel"] for p in parts if p.get("channel")), ""), "person": person})
+
     def _args_for(self, p: Dict) -> List[str]:
         if p.get("crop") == "long":
             args = [self.python, os.path.join("tools", "long_video.py"), p["source"]]
@@ -342,7 +379,8 @@ class ShortsSkill:
         plain = {**({"NO_CAPTIONS": "1"} if p.get("no_captions") else {}), **({"SHORTS_PERSON": p["person"]} if p.get("person") else {})}
         if p.get("crop") == "long":
             return {**plain, "LONG_KIND": "short" if p.get("short") else "", "LONG_FACTS": p.get("facts") or "", "LONG_NAMES": p.get("names") or ""}
-        env = {**plain, **({"SHORTS_BROLL": "off"} if p.get("no_broll") else {})}
+        env = {**plain, **({"SHORTS_BROLL": "off"} if p.get("no_broll") else {}),
+               **({"MERGE_SHORTS": json.dumps(p["merge"], ensure_ascii=False)} if p.get("merge") else {})}
         if p.get("model") != "gemma4:12b":
             return env or None
         return {**env, "OLLAMA_MODEL": p["model"], "CAPTION_CHECK_LLM": os.getenv("CAPTION_CHECK_LLM") or "gemma4:12b"}
